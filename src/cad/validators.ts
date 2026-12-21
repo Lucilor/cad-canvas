@@ -1,0 +1,428 @@
+import { CadEntityError } from './errors'
+import { parseCadColor } from './color'
+import type {
+  CadEntityData,
+  CadEntityDataBase,
+  CadEntityType,
+  CadInteractionOptions,
+  CadLineCap,
+  CadLineJoin,
+  CadPoint,
+  CadStateStyles,
+  CadStyle,
+} from './types'
+
+type Fail = (reason: string) => never
+
+const ENTITY_TYPES = ['line', 'polyline', 'circle', 'arc', 'ellipse'] as const
+const LINE_CAPS: readonly CadLineCap[] = ['butt', 'round', 'square']
+const LINE_JOINS: readonly CadLineJoin[] = ['miter', 'round', 'bevel']
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+function isEntityType(value: unknown): value is CadEntityType {
+  return (
+    typeof value === 'string' &&
+    (ENTITY_TYPES as readonly string[]).includes(value)
+  )
+}
+
+function readFiniteNumber(value: unknown, fail: Fail, field: string): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) {
+    return fail(`${field} must be a finite number`)
+  }
+  return value
+}
+
+function readPositiveNumber(value: unknown, fail: Fail, field: string): number {
+  const number = readFiniteNumber(value, fail, field)
+  if (number <= 0) return fail(`${field} must be greater than 0`)
+  return number
+}
+
+function readPoint(value: unknown, fail: Fail, field: string): CadPoint {
+  if (!Array.isArray(value) || value.length !== 2) {
+    return fail(`${field} must be an [x, y] tuple`)
+  }
+  return [
+    readFiniteNumber(value[0], fail, `${field}[0]`),
+    readFiniteNumber(value[1], fail, `${field}[1]`),
+  ]
+}
+
+function readColor(value: unknown, fail: Fail, field: string): string {
+  if (typeof value !== 'string' || value.trim() === '') {
+    return fail(`${field} must be a non-empty string`)
+  }
+  return value
+}
+
+function readStyle(
+  input: Record<string, unknown>,
+  fail: Fail,
+  prefix = 'style',
+): CadStyle {
+  const style: CadStyle = {}
+
+  if (input.stroke !== undefined) {
+    style.stroke = readColor(input.stroke, fail, `${prefix}.stroke`)
+  }
+  if (input.fill !== undefined) {
+    style.fill = readColor(input.fill, fail, `${prefix}.fill`)
+  }
+  if (input.strokeWidth !== undefined) {
+    style.strokeWidth = readPositiveNumber(
+      input.strokeWidth,
+      fail,
+      `${prefix}.strokeWidth`,
+    )
+  }
+  if (input.lineCap !== undefined) {
+    if (!(LINE_CAPS as readonly unknown[]).includes(input.lineCap)) {
+      return fail(`${prefix}.lineCap must be one of ${LINE_CAPS.join(', ')}`)
+    }
+    style.lineCap = input.lineCap as CadLineCap
+  }
+  if (input.lineJoin !== undefined) {
+    if (!(LINE_JOINS as readonly unknown[]).includes(input.lineJoin)) {
+      return fail(`${prefix}.lineJoin must be one of ${LINE_JOINS.join(', ')}`)
+    }
+    style.lineJoin = input.lineJoin as CadLineJoin
+  }
+  if (input.opacity !== undefined) {
+    const opacity = readFiniteNumber(input.opacity, fail, `${prefix}.opacity`)
+    if (opacity < 0 || opacity > 1) {
+      return fail(`${prefix}.opacity must be between 0 and 1`)
+    }
+    style.opacity = opacity
+  }
+
+  return style
+}
+
+function readOptionalStyle(
+  value: unknown,
+  fail: Fail,
+  label: string,
+): CadStyle | undefined {
+  if (value === undefined) return undefined
+  if (!isRecord(value)) return fail(`${label} must be an object`)
+  return readStyle(value, fail, label)
+}
+
+export function validateDefaultStyle(value: unknown): Partial<CadStyle> {
+  if (value === undefined) return {}
+  if (!isRecord(value)) {
+    throw new TypeError('Invalid CadCanvas defaultStyle: expected an object')
+  }
+  return readStyle(value, (reason) => {
+    throw new TypeError(`Invalid CadCanvas defaultStyle: ${reason}`)
+  })
+}
+
+export function validateStateStyles(value: unknown): CadStateStyles {
+  if (value === undefined) return {}
+  if (!isRecord(value)) {
+    throw new TypeError('Invalid CadCanvas stateStyles: expected an object')
+  }
+  const stateStyles: CadStateStyles = {}
+  const fail: Fail = (reason) => {
+    throw new TypeError(`Invalid CadCanvas stateStyles: ${reason}`)
+  }
+
+  for (const key of ['hover', 'selected', 'dragging'] as const) {
+    const style = readOptionalStyle(value[key], fail, key)
+    if (style !== undefined) stateStyles[key] = style
+  }
+  return stateStyles
+}
+
+const DEFAULT_INTERACTION: Required<CadInteractionOptions> = {
+  hover: true,
+  click: true,
+  doubleClick: true,
+  drag: true,
+  contextMenu: true,
+  boxSelect: true,
+  hitTolerance: 6,
+  dragThreshold: 4,
+}
+
+export function validateInteractionOptions(
+  value: unknown,
+): Required<CadInteractionOptions> {
+  if (value === undefined || value === true) return { ...DEFAULT_INTERACTION }
+  if (value === false) {
+    return {
+      ...DEFAULT_INTERACTION,
+      hover: false,
+      click: false,
+      doubleClick: false,
+      drag: false,
+      contextMenu: false,
+      boxSelect: false,
+    }
+  }
+  if (!isRecord(value)) {
+    throw new TypeError(
+      'Invalid CadCanvas interaction: expected a boolean or an object',
+    )
+  }
+
+  const interaction = { ...DEFAULT_INTERACTION }
+  for (const key of [
+    'hover',
+    'click',
+    'doubleClick',
+    'drag',
+    'contextMenu',
+    'boxSelect',
+  ] as const) {
+    if (value[key] === undefined) continue
+    if (typeof value[key] !== 'boolean') {
+      throw new TypeError(
+        `Invalid CadCanvas interaction.${key}: expected a boolean`,
+      )
+    }
+    interaction[key] = value[key]
+  }
+  for (const key of ['hitTolerance', 'dragThreshold'] as const) {
+    if (value[key] === undefined) continue
+    if (
+      typeof value[key] !== 'number' ||
+      !Number.isFinite(value[key]) ||
+      value[key] < 0
+    ) {
+      throw new TypeError(
+        `Invalid CadCanvas interaction.${key}: expected a finite number >= 0`,
+      )
+    }
+    interaction[key] = value[key]
+  }
+  return interaction
+}
+
+export function validateEntity(
+  input: unknown,
+  seen?: Set<string>,
+): CadEntityData {
+  if (!isRecord(input)) {
+    throw new CadEntityError('<unknown>', 'entity must be an object')
+  }
+
+  if (typeof input.id !== 'string' || input.id.trim() === '') {
+    throw new CadEntityError('<unknown>', 'id must be a non-empty string')
+  }
+
+  const id = input.id
+  const fail: Fail = (reason) => {
+    throw new CadEntityError(id, reason)
+  }
+
+  if (seen?.has(id)) return fail(`duplicate entity id "${id}"`)
+
+  if (!isEntityType(input.type)) {
+    return fail(`type must be one of ${ENTITY_TYPES.join(', ')}`)
+  }
+
+  const base: CadEntityDataBase = { id }
+
+  for (const key of ['groupId', 'blockInstanceId', 'blockName'] as const) {
+    if (input[key] === undefined) continue
+    if (typeof input[key] !== 'string' || input[key].trim() === '') {
+      return fail(`${key} must be a non-empty string`)
+    }
+    base[key] = input[key]
+  }
+  if ((base.blockInstanceId === undefined) !== (base.blockName === undefined)) {
+    return fail('blockInstanceId and blockName must be provided together')
+  }
+
+  if (input.layer !== undefined) {
+    if (typeof input.layer !== 'string' || input.layer.trim() === '') {
+      return fail('layer must be a non-empty string')
+    }
+    base.layer = input.layer.trim()
+  }
+
+  if (input.color !== undefined) {
+    try {
+      base.color = parseCadColor(input.color, 'color')
+    } catch (error) {
+      return fail(error instanceof Error ? error.message : 'color is invalid')
+    }
+  }
+
+  if (input.visible !== undefined) {
+    if (typeof input.visible !== 'boolean') {
+      return fail('visible must be a boolean')
+    }
+    base.visible = input.visible
+  }
+
+  for (const key of ['interactive', 'draggable'] as const) {
+    if (input[key] !== undefined) {
+      if (typeof input[key] !== 'boolean') {
+        return fail(`${key} must be a boolean`)
+      }
+      base[key] = input[key]
+    }
+  }
+
+  const style = readOptionalStyle(input.style, fail, 'style')
+  if (style !== undefined) base.style = style
+  for (const key of [
+    'hoverStyle',
+    'selectedStyle',
+    'draggingStyle',
+  ] as const) {
+    const stateStyle = readOptionalStyle(input[key], fail, key)
+    if (stateStyle !== undefined) base[key] = stateStyle
+  }
+
+  let entity: CadEntityData
+
+  switch (input.type) {
+    case 'line':
+      entity = {
+        ...base,
+        type: 'line',
+        start: readPoint(input.start, fail, 'start'),
+        end: readPoint(input.end, fail, 'end'),
+      }
+      break
+    case 'polyline': {
+      if (!Array.isArray(input.points) || input.points.length < 2) {
+        return fail('points must contain at least two [x, y] points')
+      }
+      const points = input.points.map((point, index) =>
+        readPoint(point, fail, `points[${index}]`),
+      )
+      let closed: boolean | undefined
+      if (input.closed !== undefined) {
+        if (typeof input.closed !== 'boolean') {
+          return fail('closed must be a boolean')
+        }
+        closed = input.closed
+      }
+      entity = {
+        ...base,
+        type: 'polyline',
+        points,
+        ...(closed === undefined ? {} : { closed }),
+      }
+      break
+    }
+    case 'circle':
+      entity = {
+        ...base,
+        type: 'circle',
+        center: readPoint(input.center, fail, 'center'),
+        radius: readPositiveNumber(input.radius, fail, 'radius'),
+      }
+      break
+    case 'arc':
+      entity = {
+        ...base,
+        type: 'arc',
+        center: readPoint(input.center, fail, 'center'),
+        radius: readPositiveNumber(input.radius, fail, 'radius'),
+        startAngle: readFiniteNumber(input.startAngle, fail, 'startAngle'),
+        endAngle: readFiniteNumber(input.endAngle, fail, 'endAngle'),
+      }
+      break
+    case 'ellipse': {
+      let rotation: number | undefined
+      if (input.rotation !== undefined) {
+        rotation = readFiniteNumber(input.rotation, fail, 'rotation')
+      }
+      entity = {
+        ...base,
+        type: 'ellipse',
+        center: readPoint(input.center, fail, 'center'),
+        radiusX: readPositiveNumber(input.radiusX, fail, 'radiusX'),
+        radiusY: readPositiveNumber(input.radiusY, fail, 'radiusY'),
+        ...(rotation === undefined ? {} : { rotation }),
+      }
+      break
+    }
+  }
+
+  seen?.add(id)
+  return entity
+}
+
+export function validateEntities(input: unknown): CadEntityData[] {
+  if (!Array.isArray(input)) {
+    throw new TypeError('Invalid CadCanvas entities: expected an array')
+  }
+  const seen = new Set<string>()
+  return input.map((entity) => validateEntity(entity, seen))
+}
+
+/** Returns a deep copy so callers cannot mutate CadCanvas state by reference. */
+export function cloneCadEntity(entity: CadEntityData): CadEntityData {
+  const base: CadEntityDataBase = { id: entity.id }
+  if (entity.groupId !== undefined) base.groupId = entity.groupId
+  if (entity.blockInstanceId !== undefined) {
+    base.blockInstanceId = entity.blockInstanceId
+  }
+  if (entity.blockName !== undefined) base.blockName = entity.blockName
+  if (entity.layer !== undefined) base.layer = entity.layer
+  if (entity.color !== undefined) base.color = parseCadColor(entity.color)
+  if (entity.visible !== undefined) base.visible = entity.visible
+  if (entity.style !== undefined) base.style = { ...entity.style }
+  if (entity.interactive !== undefined) base.interactive = entity.interactive
+  if (entity.draggable !== undefined) base.draggable = entity.draggable
+  if (entity.hoverStyle !== undefined) base.hoverStyle = { ...entity.hoverStyle }
+  if (entity.selectedStyle !== undefined) {
+    base.selectedStyle = { ...entity.selectedStyle }
+  }
+  if (entity.draggingStyle !== undefined) {
+    base.draggingStyle = { ...entity.draggingStyle }
+  }
+
+  switch (entity.type) {
+    case 'line':
+      return {
+        ...base,
+        type: 'line',
+        start: [entity.start[0], entity.start[1]],
+        end: [entity.end[0], entity.end[1]],
+      }
+    case 'polyline':
+      return {
+        ...base,
+        type: 'polyline',
+        points: entity.points.map(([x, y]) => [x, y]),
+        ...(entity.closed === undefined ? {} : { closed: entity.closed }),
+      }
+    case 'circle':
+      return {
+        ...base,
+        type: 'circle',
+        center: [entity.center[0], entity.center[1]],
+        radius: entity.radius,
+      }
+    case 'arc':
+      return {
+        ...base,
+        type: 'arc',
+        center: [entity.center[0], entity.center[1]],
+        radius: entity.radius,
+        startAngle: entity.startAngle,
+        endAngle: entity.endAngle,
+      }
+    case 'ellipse':
+      return {
+        ...base,
+        type: 'ellipse',
+        center: [entity.center[0], entity.center[1]],
+        radiusX: entity.radiusX,
+        radiusY: entity.radiusY,
+        ...(entity.rotation === undefined ? {} : { rotation: entity.rotation }),
+      }
+  }
+}

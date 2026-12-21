@@ -1,0 +1,69 @@
+import type { CadCircleData, CadMirrorAxis, CadPoint } from '../types'
+import {
+  applyTransform,
+  assertRadius,
+  mirrorMatrix,
+  rotationMatrix,
+  scalingMatrix,
+  translationMatrix,
+  type CadTransformMatrix,
+} from '../transforms'
+import { validateEntity } from '../validators'
+import { CadEntity } from './CadEntity'
+
+export type CadCircleProps = Omit<CadCircleData, 'type'>
+
+export class CadCircle extends CadEntity {
+  readonly type = 'circle' as const
+  center: CadPoint
+  radius: number
+
+  constructor(props: CadCircleProps) {
+    const data = validateEntity({ ...props, type: 'circle' })
+    if (data.type !== 'circle') throw new Error('Expected circle entity data')
+    super(data)
+    this.center = [data.center[0], data.center[1]]
+    this.radius = data.radius
+  }
+
+  clone(): CadCircle {
+    return new CadCircle(this.toObject())
+  }
+
+  toObject(): CadCircleData {
+    return {
+      ...this.copyBaseData(),
+      type: 'circle',
+      center: [this.center[0], this.center[1]],
+      radius: this.radius,
+    }
+  }
+
+  translate(dx: number, dy: number): this {
+    const matrix = translationMatrix(dx, dy)
+    this.center = applyTransform(matrix, this.center)
+    return this
+  }
+
+  rotate(angle: number, origin?: CadPoint): this {
+    return this.applyMatrix(rotationMatrix(angle, origin))
+  }
+
+  scale(factor: number, origin?: CadPoint): this {
+    const matrix = scalingMatrix(factor, origin)
+    const center = applyTransform(matrix, this.center)
+    const radius = assertRadius(this.radius * factor)
+    this.center = center
+    this.radius = radius
+    return this
+  }
+
+  mirror(axis: CadMirrorAxis): this {
+    return this.applyMatrix(mirrorMatrix(axis))
+  }
+
+  private applyMatrix(matrix: CadTransformMatrix): this {
+    this.center = applyTransform(matrix, this.center)
+    return this
+  }
+}

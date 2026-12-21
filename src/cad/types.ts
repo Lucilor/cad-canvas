@@ -1,0 +1,340 @@
+import type { CadEntity } from './entities/CadEntity'
+import type { CadBounds } from './geometry'
+import type { CadColor, CadColorInput } from './color'
+
+export type CadPoint = [x: number, y: number]
+
+export type CadLineCap = 'butt' | 'round' | 'square'
+export type CadLineJoin = 'miter' | 'round' | 'bevel'
+
+export interface CadStyle {
+  /** CSS color used for the outline. Defaults to `#1f2937`. */
+  stroke?: string
+  /** CSS color used to fill closed shapes. Closed shapes have no fill by default. */
+  fill?: string
+  /** Stroke width in CSS pixels. Defaults to `1`. */
+  strokeWidth?: number
+  lineCap?: CadLineCap
+  lineJoin?: CadLineJoin
+  /** Entity opacity in the range 0..1. Defaults to `1`. */
+  opacity?: number
+}
+
+/** Styles layered over an entity while it is hovered, selected, or dragged. */
+export interface CadStateStyles {
+  hover?: CadStyle
+  selected?: CadStyle
+  dragging?: CadStyle
+}
+
+export interface CadEntityDataBase {
+  id: string
+  /** Entities sharing a group id are selected, hovered, dragged, and transformed as one unit. */
+  groupId?: string
+  /** Identifies the block instance that owns this member entity. */
+  blockInstanceId?: string
+  /** Name of the block definition used to create this member entity. */
+  blockName?: string
+  /** CAD layer name. Defaults to `'0'`. */
+  layer?: string
+  /**
+   * CAD color: ACI index `0..256` (0 = ByBlock, 256 = ByLayer), `#rgb`/`#rrggbb`,
+   * `"ByLayer"`, `"ByBlock"`, or an RGB object. When set, it overrides the
+   * canvas default stroke; an explicit `style.stroke` still takes precedence.
+   */
+  color?: CadColorInput
+  visible?: boolean
+  style?: CadStyle
+  /** When `false`, the entity ignores hover, click, and drag interactions. Defaults to `true`. */
+  interactive?: boolean
+  /** When `false`, the entity can still be clicked but cannot be dragged. Defaults to `true`. */
+  draggable?: boolean
+  /** Per-entity hover style, applied after the canvas-level hover style. */
+  hoverStyle?: CadStyle
+  /** Per-entity selected style, applied after the canvas-level selected style. */
+  selectedStyle?: CadStyle
+  /** Per-entity dragging style, applied after the canvas-level dragging style. */
+  draggingStyle?: CadStyle
+}
+
+export interface CadLineData extends CadEntityDataBase {
+  type: 'line'
+  start: CadPoint
+  end: CadPoint
+}
+
+export interface CadPolylineData extends CadEntityDataBase {
+  type: 'polyline'
+  points: CadPoint[]
+  closed?: boolean
+}
+
+export interface CadCircleData extends CadEntityDataBase {
+  type: 'circle'
+  center: CadPoint
+  radius: number
+}
+
+export interface CadArcData extends CadEntityDataBase {
+  type: 'arc'
+  center: CadPoint
+  radius: number
+  /** Degrees, measured counter-clockwise from the CAD +X axis. */
+  startAngle: number
+  /** Degrees, measured counter-clockwise from the CAD +X axis. */
+  endAngle: number
+}
+
+export interface CadEllipseData extends CadEntityDataBase {
+  type: 'ellipse'
+  center: CadPoint
+  radiusX: number
+  radiusY: number
+  /** Rotation in degrees, counter-clockwise in CAD coordinates. */
+  rotation?: number
+}
+
+export type CadEntityType = CadLineData['type'] | CadPolylineData['type'] | CadCircleData['type'] | CadArcData['type'] | CadEllipseData['type']
+
+/** Plain, serialisable entity data accepted by the canvas and entity factory. */
+export type CadEntityData =
+  | CadLineData
+  | CadPolylineData
+  | CadCircleData
+  | CadArcData
+  | CadEllipseData
+
+/** A CadEntity subclass instance or the equivalent plain entity data. */
+export type CadEntityInput = CadEntity | CadEntityData
+
+export type CadMirrorAxis =
+  | 'x'
+  | 'y'
+  | {
+      /** A point on the mirror line, in CAD coordinates. */
+      point: CadPoint
+      /** Mirror line direction in degrees, counter-clockwise from +X. */
+      angle: number
+    }
+
+export interface CadViewport {
+  /** CAD coordinate shown at the center of the canvas. */
+  center: CadPoint
+  /** CSS pixels per CAD unit. */
+  zoom: number
+}
+
+/** A CAD layer. Layer colors are concrete: ACI `1..255` or RGB. */
+export interface CadLayerData {
+  name: string
+  /** Concrete layer color. Defaults to ACI 7 (white). */
+  color?: CadColorInput
+  /** Hidden layers are not rendered and do not take part in hit testing or selection. Defaults to `true`. */
+  visible?: boolean
+  /** Locked layers still render, but their entities cannot be hovered, clicked, box-selected, or dragged. */
+  locked?: boolean
+}
+
+export interface CadLayerUpdate {
+  color?: CadColorInput
+  visible?: boolean
+  locked?: boolean
+}
+
+/** A named block definition with geometry stored relative to `basePoint`. */
+export interface CadBlockDefinition {
+  name: string
+  basePoint: CadPoint
+  entities: CadEntityData[]
+}
+
+export interface CadBlockInstance {
+  id: string
+  blockName: string
+  entityIds: string[]
+  /** Layer of the block reference, used when its color resolves to ByLayer. */
+  layer: string
+  /** Normalized reference color used by members with `color: 'ByBlock'`. */
+  color: CadColor
+}
+
+export interface CadGroupOptions {
+  /** Explicit group id. When omitted, the canvas generates `group-1`, `group-2`, ... */
+  id?: string
+}
+
+export interface CadGroupInput extends CadGroupOptions {
+  entityIds: string[]
+}
+
+export interface CadBlockInsertOptions {
+  /** Counter-clockwise rotation in degrees, applied around the insertion point. Defaults to `0`. */
+  rotation?: number
+  /** Uniform scale factor applied around the insertion point. Defaults to `1`. */
+  scale?: number
+  /** Explicit instance id. When omitted, the canvas generates `block-1`, `block-2`, ... */
+  instanceId?: string
+  /** Reference color inherited by members with `color: 'ByBlock'`. Defaults to ByLayer. */
+  color?: CadColorInput
+  /** Insert layer for the reference and its members. Defaults to each definition entity's layer. */
+  layer?: string
+}
+
+export interface CadBlockInstanceInput extends CadBlockInsertOptions {
+  blockName: string
+  point: CadPoint
+}
+
+export interface CadScreenPoint {
+  x: number
+  y: number
+}
+
+export type CadInteractionEventType =
+  | 'hover'
+  | 'hoverEnd'
+  | 'click'
+  | 'doubleClick'
+  | 'dragStart'
+  | 'drag'
+  | 'dragEnd'
+  | 'contextMenu'
+
+export type CadBoxSelectMode = 'window' | 'crossing'
+
+/** Fired after a marquee drag on empty canvas space has updated the selection. */
+export interface CadBoxSelectEvent {
+  type: 'boxSelect'
+  /** Left-to-right selects fully enclosed entities; right-to-left selects touched entities. */
+  mode: CadBoxSelectMode
+  /** Selection rectangle in CAD coordinates. */
+  bounds: CadBounds
+  /** Entities (expanded to whole groups/blocks) matched by the rectangle. */
+  entityIds: string[]
+  selectedIds: string[]
+  addedIds: string[]
+  removedIds: string[]
+  additive: boolean
+  altKey: boolean
+  ctrlKey: boolean
+  metaKey: boolean
+  shiftKey: boolean
+  screenStart: CadScreenPoint
+  screenEnd: CadScreenPoint
+  originalEvent: PointerEvent
+}
+
+export interface CadInteractionOptions {
+  /** Enable hover highlighting and hover events. Defaults to `true`. */
+  hover?: boolean
+  /** Enable click events and automatic selection. Defaults to `true`. */
+  click?: boolean
+  /** Enable double-click events. Defaults to `true`. */
+  doubleClick?: boolean
+  /** Enable dragging for entities whose `draggable` flag is not `false`. Defaults to `true`. */
+  drag?: boolean
+  /** Enable right-click events on entities. Defaults to `true`. */
+  contextMenu?: boolean
+  /** Enable drag-selection on empty canvas space. Defaults to `true`. */
+  boxSelect?: boolean
+  /** Extra hit-test tolerance around outlines, in CSS pixels. Defaults to `6`. */
+  hitTolerance?: number
+  /** Pointer travel, in CSS pixels, required before a press becomes a drag. Defaults to `4`. */
+  dragThreshold?: number
+}
+
+/**
+ * Payload shared by entity interaction events.
+ *
+ * `entity` is the live, canvas-owned instance. `delta` is the total CAD-space
+ * translation since the drag started (and is `[0, 0]` for non-drag events).
+ */
+export interface CadEntityInteractionEvent {
+  type: CadInteractionEventType
+  entity: CadEntity
+  entityId: string
+  /** All entity ids moved together for drag events, including group and block members. */
+  affectedIds: string[]
+  /** Pointer position in CAD coordinates. */
+  point: CadPoint
+  /** Pointer position where a drag started, in CAD coordinates. */
+  startPoint: CadPoint
+  /** Total applied drag translation in CAD coordinates. */
+  delta: CadPoint
+  /** Pointer position in CSS pixels, relative to the canvas host. */
+  screenPoint: CadScreenPoint
+  button: number
+  buttons: number
+  altKey: boolean
+  ctrlKey: boolean
+  metaKey: boolean
+  shiftKey: boolean
+  originalEvent: MouseEvent | PointerEvent | KeyboardEvent
+  /** `true` for a drag cancelled with Escape, pointercancel, or lost capture. */
+  canceled: boolean
+  readonly defaultPrevented: boolean
+  /** Prevents the default selection for `click`, or the drag for `dragStart`. */
+  preventDefault(): void
+}
+
+export interface CadSelectionChangeEvent {
+  type: 'selectionChange'
+  selectedIds: string[]
+  addedIds: string[]
+  removedIds: string[]
+  /** `null` for programmatic selection changes or entity-list reconciliation. */
+  originalEvent: Event | null
+}
+
+export interface CadCanvasEventMap {
+  hover: CadEntityInteractionEvent
+  hoverEnd: CadEntityInteractionEvent
+  click: CadEntityInteractionEvent
+  doubleClick: CadEntityInteractionEvent
+  dragStart: CadEntityInteractionEvent
+  drag: CadEntityInteractionEvent
+  dragEnd: CadEntityInteractionEvent
+  contextMenu: CadEntityInteractionEvent
+  boxSelect: CadBoxSelectEvent
+  selectionChange: CadSelectionChangeEvent
+}
+
+export type CadCanvasEventName = keyof CadCanvasEventMap
+
+export type CadCanvasEventHandler<
+  T extends CadCanvasEventName = CadCanvasEventName,
+> = (event: CadCanvasEventMap[T]) => void
+
+export type CadCanvasEventHandlers = {
+  [T in CadCanvasEventName]?: CadCanvasEventHandler<T>
+}
+
+export interface CadCanvasOptions {
+  entities?: readonly CadEntityInput[]
+  /** Named CAD layers. Layer `'0'` (ACI 7) is added automatically when omitted. */
+  layers?: readonly CadLayerData[]
+  /** Initial named block definitions, stored in block-local coordinates. */
+  blocks?: readonly CadBlockDefinition[]
+  /** Initial groups. Every member is selected, hovered, and dragged as one unit. */
+  groups?: readonly CadGroupInput[]
+  /** Block instances inserted after `entities` and `blocks` are prepared. */
+  blockInstances?: readonly CadBlockInstanceInput[]
+  /** CSS background color. Defaults to `#ffffff`. */
+  background?: string
+  defaultStyle?: Partial<CadStyle>
+  viewport?: Partial<CadViewport>
+  /** Canvas-level styles for hovered, selected, and dragged entities. */
+  stateStyles?: CadStateStyles
+  /** Set to `false` to turn off all pointer interactions, or tune individual features. */
+  interaction?: boolean | CadInteractionOptions
+  /** Initial event handlers; equivalent to calling `canvas.on(...)` for each entry. */
+  on?: CadCanvasEventHandlers
+}
+
+/* Backwards-compatible names for the plain-data model. */
+export type CadEntityBase = CadEntityDataBase
+export type CadLineEntity = CadLineData
+export type CadPolylineEntity = CadPolylineData
+export type CadCircleEntity = CadCircleData
+export type CadArcEntity = CadArcData
+export type CadEllipseEntity = CadEllipseData

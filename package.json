@@ -1,0 +1,67 @@
+{
+  "name": "@lucilor/cad-canvas",
+  "version": "0.1.0-beta.0",
+  "description": "A TypeScript CAD entity renderer built on Leafer UI.",
+  "type": "module",
+  "packageManager": "bun@1.4.3",
+  "license": "MIT",
+  "author": "Lucilor",
+  "homepage": "https://github.com/Lucilor/cad-canvas#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Lucilor/cad-canvas.git"
+  },
+  "bugs": {
+    "url": "https://github.com/Lucilor/cad-canvas/issues"
+  },
+  "keywords": [
+    "cad",
+    "canvas",
+    "leafer",
+    "typescript",
+    "2d"
+  ],
+  "files": [
+    "dist"
+  ],
+  "main": "./dist/index.js",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
+    }
+  },
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org"
+  },
+  "engines": {
+    "bun": ">=1.4.3"
+  },
+  "scripts": {
+    "dev": "vite",
+    "build": "bun run typecheck && vite build && bun run build:types",
+    "build:types": "tsc -p tsconfig.lib.json",
+    "build:demo": "vite build --mode demo",
+    "typecheck": "tsc -b",
+    "test": "vitest run",
+    "lint": "oxlint",
+    "preview": "vite preview --outDir dist-demo",
+    "prepack": "bun run lint && bun run build"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "oxlint": "^1.97.0",
+    "typescript": "~7.0.2",
+    "vite": "^8.4.3",
+    "vitest": "^5.1.2"
+  },
+  "dependencies": {
+    "@leafer-in/scale-fixed": "2.3.5",
+    "@leafer-in/viewport": "2.3.5",
+    "leafer-ui": "2.3.5"
+  }
+}
