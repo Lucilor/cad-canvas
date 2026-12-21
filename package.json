@@ -1,6 +1,6 @@
 {
   "name": "@lucilor/cad-canvas",
-  "version": "0.1.0-beta.0",
+  "version": "0.1.0-beta.1",
   "description": "A TypeScript CAD entity renderer built on Leafer UI.",
   "type": "module",
   "packageManager": "bun@1.4.3",

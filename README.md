@@ -466,7 +466,7 @@ bun run prepack      # lint + 完整类库构建（打包前自动执行）
 
 ## 发布
 
-包名为 `@lucilor/cad-canvas`，当前版本 `0.1.0-beta.0`（beta）。推送到 npm 由 [`.github/workflows/publish.yml`](.github/workflows/publish.yml) 自动完成：推送 `v*` 标签后，workflow 会校验标签与 `package.json` 版本一致，依次运行类型检查、测试、lint、类库与演示构建，再通过 npm Trusted Publishing（OIDC）执行带 provenance 的 `npm publish`。
+包名为 `@lucilor/cad-canvas`，当前版本 `0.1.0-beta.1`（beta）。推送到 npm 由 [`.github/workflows/publish.yml`](.github/workflows/publish.yml) 自动完成：推送 `v*` 标签后，workflow 会校验标签与 `package.json` 版本一致，依次运行类型检查、测试、lint、类库与演示构建，再通过 npm Trusted Publishing（OIDC）执行带 provenance 的 `npm publish`。
 
 当前 beta 版本使用 `beta` dist-tag（`npm install @lucilor/cad-canvas@beta`）；正式版本自动发布到 `latest`，beta 不会覆盖 `latest`。
 
