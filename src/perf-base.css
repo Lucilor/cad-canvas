@@ -1,3 +1,5 @@
+/* Shared base for the static performance lab (perf.html): design tokens,
+   topbar, brand and stage chrome. The demo page uses React + Tailwind. */
 :root {
   color: #e7f0f9;
   background: #070c12;

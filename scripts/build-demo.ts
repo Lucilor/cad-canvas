@@ -1,5 +1,6 @@
 import { rm } from 'node:fs/promises'
 import { join, relative } from 'node:path'
+import tailwind from 'bun-plugin-tailwind'
 
 const root = join(import.meta.dir, '..')
 const outdir = join(root, 'dist-demo')
@@ -10,6 +11,7 @@ const result = await Bun.build({
   entrypoints: [join(root, 'index.html'), join(root, 'perf.html')],
   outdir,
   target: 'browser',
+  plugins: [tailwind],
   minify: true,
   sourcemap: 'linked',
   splitting: true,

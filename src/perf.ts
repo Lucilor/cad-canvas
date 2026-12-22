@@ -1,4 +1,4 @@
-import './demo.css'
+import './perf-base.css'
 import './perf.css'
 import { CadCanvas } from './cad/CadCanvas'
 import type {

@@ -1,6 +1,9 @@
 [test]
 preload = ["./tests/setup.ts"]
 
+[serve.static]
+plugins = ["bun-plugin-tailwind"]
+
 [fmt]
 printWidth = 80
 semi = false

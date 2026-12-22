@@ -105,13 +105,13 @@ canvas.render(entities)
 
 每个实体类在构造时接收对应的几何字段（省略 `type`），例如 `new CadCircle({ center, radius, style })`。`type`、`visible`、`style`、交互开关、状态样式和组织元数据由基类统一管理。可选的 `id` 省略时自动生成 UUID v4；显式 `id` 须为非空字符串，旧图纸中的 `profile:stepped` 等标识原样保留。自定义 `properties` 是该实体专属的 JSON 对象。
 
-| 类 | `type` | 几何字段 | 说明 |
-| --- | --- | --- | --- |
-| `CadLine` | `'line'` | `start`, `end` | 两点间的直线段 |
-| `CadPolyline` | `'polyline'` | `points`, `closed?` | 至少两个点；`closed: true` 时闭合 |
-| `CadCircle` | `'circle'` | `center`, `radius` | 圆 |
-| `CadArc` | `'arc'` | `center`, `radius`, `startAngle`, `endAngle` | 角度为度，自 CAD +X 轴逆时针；从 `startAngle` 逆时针扫到 `endAngle`，起止相同表示整圆 |
-| `CadEllipse` | `'ellipse'` | `center`, `radiusX`, `radiusY`, `rotation?` | `rotation` 为度，在 CAD 坐标系中逆时针 |
+| 类            | `type`       | 几何字段                                     | 说明                                                                                  |
+| ------------- | ------------ | -------------------------------------------- | ------------------------------------------------------------------------------------- |
+| `CadLine`     | `'line'`     | `start`, `end`                               | 两点间的直线段                                                                        |
+| `CadPolyline` | `'polyline'` | `points`, `closed?`                          | 至少两个点；`closed: true` 时闭合                                                     |
+| `CadCircle`   | `'circle'`   | `center`, `radius`                           | 圆                                                                                    |
+| `CadArc`      | `'arc'`      | `center`, `radius`, `startAngle`, `endAngle` | 角度为度，自 CAD +X 轴逆时针；从 `startAngle` 逆时针扫到 `endAngle`，起止相同表示整圆 |
+| `CadEllipse`  | `'ellipse'`  | `center`, `radiusX`, `radiusY`, `rotation?`  | `rotation` 为度，在 CAD 坐标系中逆时针                                                |
 
 所有坐标、半径都以 CAD 单位表示。`radius`、`radiusX`、`radiusY` 必须大于 0，否则会抛出 `CadEntityError`。构造字段分别由 `CadLineProps`、`CadPolylineProps`、`CadCircleProps`、`CadArcProps` 和 `CadEllipseProps` 描述。
 
@@ -140,12 +140,32 @@ abstract class CadEntity {
   rotate(angle: number, origin?: CadPoint): this
   scale(factor: number, origin?: CadPoint): this
   mirror(axis: CadMirrorAxis): this
-  setTransform(transform?: IMatrixData, resize?: boolean, transition?: ITransition, boundsType?: IBoundsType): void
+  setTransform(
+    transform?: IMatrixData,
+    resize?: boolean,
+    transition?: ITransition,
+    boundsType?: IBoundsType,
+  ): void
   getTransform(relative?: ILocationType | ILeaf | CadEntity): IMatrixData
-  transform(transform?: IMatrixData, resize?: boolean, transition?: ITransition, boundsType?: IBoundsType): void
-  getBounds(type?: IBoundsType, relative?: ILocationType | ILeaf | CadEntity): IBoundsData
-  getLayoutBounds(type?: IBoundsType, relative?: ILocationType | ILeaf | CadEntity, unscale?: boolean): ILayoutBoundsData
-  getLayoutPoints(type?: IBoundsType, relative?: ILocationType | ILeaf | CadEntity): IPointData[]
+  transform(
+    transform?: IMatrixData,
+    resize?: boolean,
+    transition?: ITransition,
+    boundsType?: IBoundsType,
+  ): void
+  getBounds(
+    type?: IBoundsType,
+    relative?: ILocationType | ILeaf | CadEntity,
+  ): IBoundsData
+  getLayoutBounds(
+    type?: IBoundsType,
+    relative?: ILocationType | ILeaf | CadEntity,
+    unscale?: boolean,
+  ): ILayoutBoundsData
+  getLayoutPoints(
+    type?: IBoundsType,
+    relative?: ILocationType | ILeaf | CadEntity,
+  ): IPointData[]
 }
 ```
 
@@ -425,16 +445,16 @@ unsubscribe()
 
 `canvas.on()` 支持以下事件：
 
-| 事件 | 负载 | 说明 |
-| --- | --- | --- |
-| `hover` / `hoverEnd` | `CadEntityInteractionEvent` | 进入实体 / 离开实体；`hoverEnd` 的 `entity` 是离开的那个实体 |
-| `click` / `doubleClick` | `CadEntityInteractionEvent` | 单击与双击；`click` 可用 `preventDefault()` 阻止默认选择 |
-| `dragStart` | `CadEntityInteractionEvent` | 越过阈值、开始平移前触发；可用 `preventDefault()` 阻止拖动 |
-| `drag` | `CadEntityInteractionEvent` | 每次拖动更新触发，`entity` 为实时内部实例 |
-| `dragEnd` | `CadEntityInteractionEvent` | 正常结束或取消；用 `canceled` 区分 |
-| `contextMenu` | `CadEntityInteractionEvent` | 右键命中实体 |
-| `boxSelect` | `CadBoxSelectEvent` | 框选完成；包含 `mode`、CAD 坐标 `bounds`、扩展后的 `entityIds`、`selectedIds`、`addedIds`、`removedIds`、修饰键与起止屏幕坐标 |
-| `selectionChange` | `CadSelectionChangeEvent` | `{ selectedIds, addedIds, removedIds, originalEvent }` |
+| 事件                    | 负载                        | 说明                                                                                                                          |
+| ----------------------- | --------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| `hover` / `hoverEnd`    | `CadEntityInteractionEvent` | 进入实体 / 离开实体；`hoverEnd` 的 `entity` 是离开的那个实体                                                                  |
+| `click` / `doubleClick` | `CadEntityInteractionEvent` | 单击与双击；`click` 可用 `preventDefault()` 阻止默认选择                                                                      |
+| `dragStart`             | `CadEntityInteractionEvent` | 越过阈值、开始平移前触发；可用 `preventDefault()` 阻止拖动                                                                    |
+| `drag`                  | `CadEntityInteractionEvent` | 每次拖动更新触发，`entity` 为实时内部实例                                                                                     |
+| `dragEnd`               | `CadEntityInteractionEvent` | 正常结束或取消；用 `canceled` 区分                                                                                            |
+| `contextMenu`           | `CadEntityInteractionEvent` | 右键命中实体                                                                                                                  |
+| `boxSelect`             | `CadBoxSelectEvent`         | 框选完成；包含 `mode`、CAD 坐标 `bounds`、扩展后的 `entityIds`、`selectedIds`、`addedIds`、`removedIds`、修饰键与起止屏幕坐标 |
+| `selectionChange`       | `CadSelectionChangeEvent`   | `{ selectedIds, addedIds, removedIds, originalEvent }`                                                                        |
 
 `CadEntityInteractionEvent` 除了 `type` 和 `entity`/`entityId`，还提供随单元扩展的 `affectedIds`、CAD 坐标 `point`、`startPoint`、累计位移 `delta`，相对画布左上角的 CSS 像素 `screenPoint`，鼠标 `button`/`buttons`、修饰键状态 `altKey`/`ctrlKey`/`metaKey`/`shiftKey`、`originalEvent` 与 `canceled`。`entity` 是画布内部的实时类实例，调用其 `translate()` 等方法会修改画布内几何；如需给外部状态做快照，请使用 `getEntities()` 或复制 `event.delta`。调用正在进行中的 `render()` 会先取消活动拖动（触发 `canceled: true` 的 `dragEnd`），再整体替换实体，并保留仍存在的选中 id，移除已消失实体的选中与悬停状态。
 
@@ -447,7 +467,11 @@ unsubscribe()
 const [profile, rotated] = canvas.getEntities()
 const groupId = canvas.group([profile!.id, rotated!.id])
 
-const definition = canvas.createBlock('WIDGET', [profile!.id, rotated!.id], [780, 380])
+const definition = canvas.createBlock(
+  'WIDGET',
+  [profile!.id, rotated!.id],
+  [780, 380],
+)
 const instance = canvas.insertBlock('WIDGET', [1130, 210], {
   rotation: 15,
   scale: 0.9,
@@ -488,7 +512,7 @@ bun run preview    # Bun.serve 预览 dist-demo/（默认 :4173）
 
 `bun run dev` 由 `scripts/dev.ts` 使用 `Bun.serve({ development: true })` 直接托管 `index.html` 和 `perf.html`，源文件改动后自动热更新。`bun run preview` 需要先执行 `bun run build:demo`；同样支持 `PORT` 环境变量，并以 `dist-demo/` 为根目录、拒绝路径穿越。
 
-演示页（`index.html` + `src/main.ts` + `src/demo.css`）展示：
+演示页（`index.html` + `src/main.tsx` + `src/demo/` + `src/index.css`）使用 React 19 与 Tailwind CSS v4 实现：`App.tsx` 负责整体布局，各面板拆分为独立组件，`useCadDemo.ts` 负责挂载 `CadCanvas` 并桥接其事件，`model.ts` 保存纯函数展示模型；样式全部采用 Tailwind 工具类（主题变量与基础层在 `src/index.css` 中定义，跨组件复用的类名集中在 `src/demo/styles.ts`）。Bun 开发服务器与 `build:demo` 都通过 `bun-plugin-tailwind` 直接编译 Tailwind，无需额外的 CSS 构建步骤。性能测试页仍保持纯 DOM 实现，使用重命名后的 `src/perf-base.css` 与 `src/perf.css`。演示页展示：
 
 - 初始场景来自 `src/demo-data.ts` 的 7 个演示图层（含初始为空的“块实例”层；画布还会自动提供默认 `'0'` 层）、22 个初始实体；此后画布是场景、图层、实体 id 和块引用的唯一事实来源；
 - 图层独立显示/隐藏与“全部隐藏/显示”；点击图层左侧色块循环切换 ACI 颜色，点击锁头在显示与锁定之间切换；演示默认锁定“图纸边框”图层；对象选择器可以选择任意实体，自动解除其图层的隐藏/锁定并选中它；
@@ -554,11 +578,11 @@ bun run prepack      # lint + 完整类库构建（打包前自动执行）
 
 Windows 原生环境同样可用：需要安装 Bun for Windows 并确保 `bun` 在 PATH 中，Git for Windows 会用自带的 `sh` 执行 hooks。仓库的 `.gitattributes` 强制使用 LF 换行，避免 shell hook 的 shebang 在 Windows 检出时被转换成 CRLF。在 WSL 中开发时，则应在当前 Linux 发行版内安装 Bun。
 
-| Hook | 执行的检查 | 说明 |
-| --- | --- | --- |
-| `pre-commit` | `bun run hooks:check` | `bun fmt --check src tests scripts`、`bun lint --no-script`、`bun check` |
+| Hook         | 执行的检查                        | 说明                                                                                                                                                                             |
+| ------------ | --------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `pre-commit` | `bun run hooks:check`             | `bun fmt --check src tests scripts`、`bun lint --no-script`、`bun check`                                                                                                         |
 | `commit-msg` | `scripts/check-commit-message.ts` | 要求 Conventional Commits 标题，如 `feat(canvas): add layer visibility controls`；允许 `feat!:`、`fix(scope)!:` 以及 Merge、Revert、`fixup!`、`squash!`、`amend!` 自动生成的消息 |
-| `pre-push` | `bun run hooks:verify` | 先重复 pre-commit 检查，再运行 `bun test`、`bun run build` 和 `bun run build:demo` |
+| `pre-push`   | `bun run hooks:verify`            | 先重复 pre-commit 检查，再运行 `bun test`、`bun run build` 和 `bun run build:demo`                                                                                               |
 
 提交信息允许的 `type` 为 `build`、`chore`、`ci`、`docs`、`feat`、`fix`、`perf`、`refactor`、`revert`、`style`、`test`。紧急情况下可以临时使用 `git commit --no-verify` 或 `git push --no-verify` 跳过本地检查；推送到 GitHub 后，发布工作流仍会执行对应的格式、类型、测试、lint 和构建检查。
 
@@ -624,8 +648,23 @@ src/
     errors.ts         # CadEntityError 与 CadDocumentError
     types.ts          # 公开类型
   demo-data.ts        # 演示实体与图层定义
-  main.ts             # 演示页交互
-  demo.css            # 演示页样式
+  main.tsx            # 演示页 React 挂载入口
+  index.css           # Tailwind CSS v4 入口、主题变量与基础层
+  demo/
+    App.tsx           # 演示页整体布局
+    TopBar.tsx        # 顶栏与导航
+    Sidebar.tsx       # 侧栏容器
+    LayerPanel.tsx    # 图层列表
+    TransformPanel.tsx # 变形、样式与对象选择
+    OrganizationPanel.tsx # 框选、编组与块
+    DataPanel.tsx     # JSON 导入导出
+    Snippet.tsx       # 用法示例
+    Stage.tsx         # 画布宿主、工具栏与状态提示
+    model.ts          # 纯函数展示模型
+    useCadDemo.ts     # CadCanvas 生命周期与事件桥接
+    styles.ts         # 复用的 Tailwind 类名
+    icons.tsx         # 内联 SVG 图标
+  perf-base.css       # 性能测试页基础样式
   perf-data.ts        # 性能测试用的随机实体生成与抽样函数
   perf.ts             # 性能测试页交互与指标面板
   perf.css            # 性能测试页样式
