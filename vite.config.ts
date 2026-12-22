@@ -1,5 +1,5 @@
 import { resolve } from 'node:path'
-import { defineConfig } from 'vite'
+import { defineConfig } from 'vitest/config'
 
 const LEAFLER_MODULES = [
   /^leafer-ui($|\/)/,
@@ -25,6 +25,13 @@ export default defineConfig(({ mode }) => {
   }
 
   return {
+    // Node tests use Leafer's DOM-free display build; the library itself
+    // imports the browser build so shapes share Leafer's plugin registry.
+    resolve: mode === 'test' ? { alias: { 'leafer-ui': '@leafer-ui/core' } } : undefined,
+    test: {
+      // The DOM-free display build does not install a layout engine itself.
+      setupFiles: ['./tests/setup.ts'],
+    },
     build: {
       copyPublicDir: false,
       lib: {

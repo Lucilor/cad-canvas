@@ -116,6 +116,7 @@ type CadMirrorAxis = 'x' | 'y' | { point: CadPoint; angle: number }
 abstract class CadEntity {
   readonly id: string
   readonly type: CadEntityType
+  readonly element: Line | Ellipse
   properties: CadDocumentProperties
   visible: boolean
   layer: string
@@ -133,9 +134,16 @@ abstract class CadEntity {
   rotate(angle: number, origin?: CadPoint): this
   scale(factor: number, origin?: CadPoint): this
   mirror(axis: CadMirrorAxis): this
+  setTransform(transform?: IMatrixData, resize?: boolean, transition?: ITransition, boundsType?: IBoundsType): void
+  getTransform(relative?: ILocationType | ILeaf | CadEntity): IMatrixData
+  transform(transform?: IMatrixData, resize?: boolean, transition?: ITransition, boundsType?: IBoundsType): void
+  getBounds(type?: IBoundsType, relative?: ILocationType | ILeaf | CadEntity): IBoundsData
+  getLayoutBounds(type?: IBoundsType, relative?: ILocationType | ILeaf | CadEntity, unscale?: boolean): ILayoutBoundsData
+  getLayoutPoints(type?: IBoundsType, relative?: ILocationType | ILeaf | CadEntity): IPointData[]
 }
 ```
 
+- `element` 是表示该实体几何的原生 Leafer `Line` 或 `Ellipse` 元素，几何字段与它保持同步。`getTransform`、`getBounds`、`getLayoutBounds`、`getLayoutPoints` 直接转发给 `element`，签名、默认值与语义和 Leafer UI 相同：边界查询默认 `type = 'box'`、`relative = 'world'`；`relative` 除 Leafer 的 `ILocationType | ILeaf` 外也可传另一个 `CadEntity`。`setTransform`、`transform` 保留相同的参数签名，但会校验矩阵并立即写回几何字段，结果可随 `toObject()` 导出并随 `clone()` 保留；详见[变形操作](#变形操作)。
 - `clone(options?)` 返回同类型类实例的深拷贝，默认保留原 `id`；传 `{ resetId: true }` 时只为副本生成新 UUID，源对象不变。`resetIds()` 原地替换当前实例的 UUID 并返回 `this`；画布事件给出的活实体也可直接重置，画布会同步块成员引用、选择、悬停和拖动所用的 id，而 `getEntities()` 的副本重置后不会影响画布。`toObject()` 返回包含当前 `id` 和自定义属性的普通 `CadEntityData` 对象，适合序列化或传给几何辅助函数。
 - `properties` 是独立的普通 JSON 对象，可修改其中的业务数据；空对象在 `toObject()` / JSON 输出中省略，读取实例时始终为对象。传入、克隆、读取和导出都会深拷贝并校验其内容，非法运行期值会在下一次需要验证的操作中抛错。
 - `interactive` 默认为 `true`；设为 `false` 后实体忽略指针命中（不参与悬停、点击、双击、右键或拖动）。`draggable` 默认为 `true`；设为 `false` 后仍可被选择，但不能拖动。
@@ -160,12 +168,13 @@ arc.translate(24, 0).rotate(15, [100, 100]).scale(1.12)
 const copy = arc.clone().mirror({ point: [100, 100], angle: 30 })
 ```
 
-- **原地 + 链式**：所有变形方法直接修改当前实体并返回 `this`，因此可以任意顺序串联。它们不会自动重绘画布；修改后调用 `canvas.render(entities)`。
+- **原地 + 链式**：`translate` / `rotate` / `scale` / `mirror` 直接修改当前实体并返回 `this`，因此可以任意顺序串联。所有变形都不会自动重绘画布；修改后调用 `canvas.render(entities)`。
 - **`translate(dx, dy)`**：沿 CAD 坐标轴平移。
 - **`rotate(angle, origin = [0, 0])`**：绕 `origin` 逆时针旋转 `angle` 度。线段与折线旋转端点，圆与圆弧旋转圆心，圆弧角度同步增加，椭圆增加自身旋转角。
 - **`scale(factor, origin = [0, 0])`**：绕 `origin` 等比缩放，`factor` 必须为 `(0, 1_000_000]` 内的有限数。圆的半径、椭圆的半径轴按比例缩放，圆弧角度不变。
 - **`mirror(axis)`**：`'x'` 表示沿 X 轴反射（翻转 Y），`'y'` 表示沿 Y 轴反射（翻转 X）；`{ point, angle }` 表示沿经过 `point`、方向角为 `angle` 度的直线反射。圆弧镜像时会重排起止角以保持正确的逆时针扫掠几何，整圆保持整圆；椭圆旋转角重新归一化。
-- **错误处理**：变形参数类型错误抛 `TypeError`，数值非有限、缩放系数不在允许范围或坐标超出限制抛 `RangeError`；单次调用失败不会留下部分修改。
+- **`setTransform(matrix, …)` / `transform(matrix, …)`**：Leafer 风格的矩阵入口，两者都把 `{ a, b, c, d, e, f }` 指定的仿射变换立即写回几何字段并同步 `element`；后续查询、`toObject()`、`clone()` 和普通变形都会基于变换后的几何。线段和折线支持任意有限仿射矩阵；圆和圆弧仅支持等比缩放、旋转、反射及其组合，非等比、错切或退化矩阵抛 `RangeError`；椭圆支持任意非退化仿射矩阵，结果以新的半径轴和归一化旋转角表示。省略 `matrix` 时不做任何事；矩阵字段缺失或非有限、或结果超出坐标/半径限制时抛 `RangeError`，且失败不会修改实体。为兼容 Leafer 签名而保留的 `resize`、`transition`、`boundsType` 参数不产生额外效果。
+- **错误处理**：普通变形参数类型错误抛 `TypeError`；矩阵无效或字段非有限、普通变形数值非有限、缩放系数不在允许范围、圆/圆弧遇到非等比/错切/退化矩阵，或坐标/半径超出限制时抛 `RangeError`；单次调用失败不会留下部分修改。
 
 ### 样式
 

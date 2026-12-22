@@ -1,3 +1,4 @@
+import { Ellipse } from 'leafer-ui'
 import type {
   CadCloneOptions,
   CadEllipseData,
@@ -15,7 +16,9 @@ import {
   resolveMirrorAxis,
   rotationMatrix,
   scalingMatrix,
+  transformEllipseShape,
   translationMatrix,
+  type CadTransformMatrix,
 } from '../transforms'
 import { validateEntity } from '../validators'
 import { CadEntity } from './CadEntity'
@@ -24,28 +27,69 @@ export type CadEllipseProps = Omit<CadEllipseInputData, 'type'>
 
 export class CadEllipse extends CadEntity {
   readonly type = 'ellipse' as const
-  center: CadPoint
-  radiusX: number
-  radiusY: number
-  private rotationValue: number
+  readonly element: Ellipse
 
   constructor(props: CadEllipseProps) {
     const data = validateEntity({ ...props, type: 'ellipse' })
     if (data.type !== 'ellipse') throw new Error('Expected ellipse entity data')
     super(data)
-    this.center = [data.center[0], data.center[1]]
-    this.radiusX = data.radiusX
-    this.radiusY = data.radiusY
-    this.rotationValue = normalizeEllipseRotation(data.rotation ?? 0)
+    this.element = new Ellipse({
+      x: data.center[0] - data.radiusX,
+      y: data.center[1] - data.radiusY,
+      width: data.radiusX * 2,
+      height: data.radiusY * 2,
+      rotation: normalizeEllipseRotation(data.rotation ?? 0),
+      origin: 'center',
+    })
+  }
+
+  get center(): CadPoint {
+    return [
+      Number(this.element.x) + Number(this.element.width) / 2,
+      Number(this.element.y) + Number(this.element.height) / 2,
+    ]
+  }
+
+  set center(point: CadPoint) {
+    const radiusX = this.radiusX
+    const radiusY = this.radiusY
+    this.element.set({
+      x: point[0] - radiusX,
+      y: point[1] - radiusY,
+    })
+  }
+
+  get radiusX(): number {
+    return Number(this.element.width) / 2
+  }
+
+  set radiusX(value: number) {
+    const center = this.center
+    this.element.set({
+      x: center[0] - value,
+      width: value * 2,
+    })
+  }
+
+  get radiusY(): number {
+    return Number(this.element.height) / 2
+  }
+
+  set radiusY(value: number) {
+    const center = this.center
+    this.element.set({
+      y: center[1] - value,
+      height: value * 2,
+    })
   }
 
   /** Rotation of the major-axis frame, in degrees counter-clockwise from +X. */
   get rotation(): number {
-    return this.rotationValue
+    return normalizeEllipseRotation(Number(this.element.rotation ?? 0))
   }
 
   set rotation(angle: number) {
-    this.rotationValue = normalizeEllipseRotation(angle)
+    this.element.rotation = normalizeEllipseRotation(angle)
   }
 
   clone(options?: CadCloneOptions): CadEllipse {
@@ -62,7 +106,7 @@ export class CadEllipse extends CadEntity {
       center: [this.center[0], this.center[1]],
       radiusX: this.radiusX,
       radiusY: this.radiusY,
-      rotation: this.rotationValue,
+      rotation: this.rotation,
     }
   }
 
@@ -75,9 +119,9 @@ export class CadEllipse extends CadEntity {
   rotate(angle: number, origin?: CadPoint): this {
     const matrix = rotationMatrix(angle, origin)
     const center = applyTransform(matrix, this.center)
-    const rotation = normalizeEllipseRotation(this.rotationValue + angle)
+    const rotation = normalizeEllipseRotation(this.rotation + angle)
     this.center = center
-    this.rotationValue = rotation
+    this.rotation = rotation
     return this
   }
 
@@ -97,10 +141,28 @@ export class CadEllipse extends CadEntity {
     const { angle } = resolveMirrorAxis(axis)
     const center = applyTransform(matrix, this.center)
     const rotation = normalizeEllipseRotation(
-      mirrorDirection(this.rotationValue, angle),
+      mirrorDirection(this.rotation, angle),
     )
     this.center = center
-    this.rotationValue = rotation
+    this.rotation = rotation
+    return this
+  }
+
+  protected applyTransformMatrix(matrix: CadTransformMatrix): this {
+    const center = applyTransform(matrix, this.center)
+    const shape = transformEllipseShape(
+      this.radiusX,
+      this.radiusY,
+      this.rotation,
+      matrix,
+    )
+    this.element.set({
+      x: center[0] - shape.radiusX,
+      y: center[1] - shape.radiusY,
+      width: shape.radiusX * 2,
+      height: shape.radiusY * 2,
+      rotation: shape.rotation,
+    })
     return this
   }
 }

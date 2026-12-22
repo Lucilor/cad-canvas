@@ -1,3 +1,4 @@
+import { Ellipse } from 'leafer-ui'
 import type {
   CadCircleData,
   CadCircleInputData,
@@ -10,6 +11,7 @@ import {
   applyTransform,
   assertRadius,
   mirrorMatrix,
+  readSimilarityTransform,
   rotationMatrix,
   scalingMatrix,
   translationMatrix,
@@ -22,15 +24,48 @@ export type CadCircleProps = Omit<CadCircleInputData, 'type'>
 
 export class CadCircle extends CadEntity {
   readonly type = 'circle' as const
-  center: CadPoint
-  radius: number
+  readonly element: Ellipse
 
   constructor(props: CadCircleProps) {
     const data = validateEntity({ ...props, type: 'circle' })
     if (data.type !== 'circle') throw new Error('Expected circle entity data')
     super(data)
-    this.center = [data.center[0], data.center[1]]
-    this.radius = data.radius
+    this.element = new Ellipse({
+      x: data.center[0] - data.radius,
+      y: data.center[1] - data.radius,
+      width: data.radius * 2,
+      height: data.radius * 2,
+      origin: 'center',
+    })
+  }
+
+  get center(): CadPoint {
+    return [
+      Number(this.element.x) + Number(this.element.width) / 2,
+      Number(this.element.y) + Number(this.element.height) / 2,
+    ]
+  }
+
+  set center(point: CadPoint) {
+    const radius = this.radius
+    this.element.set({
+      x: point[0] - radius,
+      y: point[1] - radius,
+    })
+  }
+
+  get radius(): number {
+    return Number(this.element.width) / 2
+  }
+
+  set radius(value: number) {
+    const center = this.center
+    this.element.set({
+      x: center[0] - value,
+      y: center[1] - value,
+      width: value * 2,
+      height: value * 2,
+    })
   }
 
   clone(options?: CadCloneOptions): CadCircle {
@@ -70,6 +105,24 @@ export class CadCircle extends CadEntity {
 
   mirror(axis: CadMirrorAxis): this {
     return this.applyMatrix(mirrorMatrix(axis))
+  }
+
+  protected applyTransformMatrix(matrix: CadTransformMatrix): this {
+    const similarity = readSimilarityTransform(matrix)
+    if (similarity === undefined) {
+      throw new RangeError(
+        'circle transforms must use a uniform scale, rotation, or reflection',
+      )
+    }
+    const center = applyTransform(matrix, this.center)
+    const radius = assertRadius(this.radius * similarity.scale)
+    this.element.set({
+      x: center[0] - radius,
+      y: center[1] - radius,
+      width: radius * 2,
+      height: radius * 2,
+    })
+    return this
   }
 
   private applyMatrix(matrix: CadTransformMatrix): this {

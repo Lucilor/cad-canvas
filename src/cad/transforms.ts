@@ -1,3 +1,4 @@
+import { Matrix, type IMatrixData } from 'leafer-ui'
 import type { CadMirrorAxis, CadPoint } from './types'
 
 export interface CadTransformMatrix {
@@ -14,9 +15,25 @@ export interface ResolvedMirrorAxis {
   angle: number
 }
 
+export interface CadSimilarityTransform {
+  scale: number
+  /** Counter-clockwise rotation in degrees for orientation-preserving matrices. */
+  rotation: number
+  reflected: boolean
+  /** Angle of the reflection axis in degrees when `reflected` is true. */
+  reflectionAxis: number
+}
+
+export interface CadEllipseShape {
+  radiusX: number
+  radiusY: number
+  rotation: number
+}
+
 const COORDINATE_LIMIT = 1e9
 const MAX_SCALE_FACTOR = 1e6
-const DEG_TO_RAD = Math.PI / 180
+const SIMILARITY_TOLERANCE = 1e-9
+const ROTATION_TOLERANCE = 1e-12
 
 function assertFinite(value: number, label: string): number {
   if (typeof value !== 'number' || !Number.isFinite(value)) {
@@ -43,11 +60,19 @@ function assertPoint(value: CadPoint, label: string): CadPoint {
   ]
 }
 
-function snapUnit(value: number): number {
-  if (Math.abs(value) < 1e-12) return 0
-  if (Math.abs(value - 1) < 1e-12) return 1
-  if (Math.abs(value + 1) < 1e-12) return -1
-  return value
+/** Reads the affine fields of a Leafer matrix and validates them for writeback. */
+export function readTransformMatrix(matrix: IMatrixData): CadTransformMatrix {
+  if (typeof matrix !== 'object' || matrix === null) {
+    throw new RangeError('transform must be a matrix with finite a, b, c, d, e, and f fields')
+  }
+  return {
+    a: assertFinite(matrix.a, 'transform.a'),
+    b: assertFinite(matrix.b, 'transform.b'),
+    c: assertFinite(matrix.c, 'transform.c'),
+    d: assertFinite(matrix.d, 'transform.d'),
+    e: assertFinite(matrix.e, 'transform.e'),
+    f: assertFinite(matrix.f, 'transform.f'),
+  }
 }
 
 export function assertRadius(value: number, label = 'radius'): number {
@@ -58,11 +83,106 @@ export function assertRadius(value: number, label = 'radius'): number {
   return value
 }
 
+/**
+ * Returns the uniform scale and rotation/reflection of a similarity matrix.
+ * Returns undefined for non-uniform scale, shear, or singular matrices.
+ */
+export function readSimilarityTransform(
+  matrix: CadTransformMatrix,
+): CadSimilarityTransform | undefined {
+  const xLength = Math.hypot(matrix.a, matrix.b)
+  const yLength = Math.hypot(matrix.c, matrix.d)
+  const scale = (xLength + yLength) / 2
+  if (!Number.isFinite(scale) || scale === 0) return undefined
+  if (Math.abs(xLength - yLength) > scale * SIMILARITY_TOLERANCE) {
+    return undefined
+  }
+  const dot =
+    (matrix.a / scale) * (matrix.c / scale) +
+    (matrix.b / scale) * (matrix.d / scale)
+  if (Math.abs(dot) > SIMILARITY_TOLERANCE) return undefined
+  const rotation = (Math.atan2(matrix.b, matrix.a) * 180) / Math.PI
+  const determinant =
+    (matrix.a / scale) * (matrix.d / scale) -
+    (matrix.b / scale) * (matrix.c / scale)
+  if (determinant < 0) {
+    return {
+      scale,
+      rotation: 0,
+      reflected: true,
+      reflectionAxis: rotation / 2,
+    }
+  }
+  return { scale, rotation, reflected: false, reflectionAxis: 0 }
+}
+
 export function normalizeEllipseRotation(angle: number): number {
   assertFinite(angle, 'ellipse rotation')
   let normalized = ((angle % 180) + 180) % 180
   if (normalized > 90) normalized -= 180
-  return Object.is(normalized, -0) ? 0 : normalized
+  if (Math.abs(normalized) < ROTATION_TOLERANCE) return 0
+  if (
+    Math.abs(normalized - 90) < ROTATION_TOLERANCE ||
+    Math.abs(normalized + 90) < ROTATION_TOLERANCE
+  ) {
+    return 90
+  }
+  return normalized
+}
+
+/**
+ * Maps an axis-aligned ellipse (with a rotation frame) through an affine
+ * matrix and recovers the radii and major-axis rotation of the image ellipse.
+ */
+export function transformEllipseShape(
+  radiusX: number,
+  radiusY: number,
+  rotation: number,
+  matrix: CadTransformMatrix,
+): CadEllipseShape {
+  const similarity = readSimilarityTransform(matrix)
+  if (similarity !== undefined) {
+    const nextRotation = similarity.reflected
+      ? 2 * similarity.reflectionAxis - rotation
+      : rotation + similarity.rotation
+    return {
+      radiusX: assertRadius(radiusX * similarity.scale, 'radiusX'),
+      radiusY: assertRadius(radiusY * similarity.scale, 'radiusY'),
+      rotation: normalizeEllipseRotation(nextRotation),
+    }
+  }
+
+  const angle = (rotation * Math.PI) / 180
+  const cos = Math.cos(angle)
+  const sin = Math.sin(angle)
+  const majorSquared = radiusX * radiusX
+  const minorSquared = radiusY * radiusY
+  const qxx = majorSquared * cos * cos + minorSquared * sin * sin
+  const qyy = majorSquared * sin * sin + minorSquared * cos * cos
+  const qxy = (majorSquared - minorSquared) * sin * cos
+
+  // Q' = L Q Lᵀ, where Q describes the ellipse's shape before the transform.
+  const nextXX =
+    matrix.a * matrix.a * qxx +
+    2 * matrix.a * matrix.c * qxy +
+    matrix.c * matrix.c * qyy
+  const nextYY =
+    matrix.b * matrix.b * qxx +
+    2 * matrix.b * matrix.d * qxy +
+    matrix.d * matrix.d * qyy
+  const nextXY =
+    matrix.a * matrix.b * qxx +
+    (matrix.a * matrix.d + matrix.b * matrix.c) * qxy +
+    matrix.c * matrix.d * qyy
+
+  const halfTrace = (nextXX + nextYY) / 2
+  const spread = Math.hypot((nextXX - nextYY) / 2, nextXY)
+  const nextRadiusX = assertRadius(Math.sqrt(halfTrace + spread), 'radiusX')
+  const nextRadiusY = assertRadius(Math.sqrt(halfTrace - spread), 'radiusY')
+  const nextRotation = normalizeEllipseRotation(
+    (Math.atan2(2 * nextXY, nextXX - nextYY) * 90) / Math.PI,
+  )
+  return { radiusX: nextRadiusX, radiusY: nextRadiusY, rotation: nextRotation }
 }
 
 function resolveOrigin(origin: CadPoint | undefined): CadPoint {
@@ -84,7 +204,7 @@ export function resolveMirrorAxis(axis: CadMirrorAxis): ResolvedMirrorAxis {
 export function translationMatrix(dx: number, dy: number): CadTransformMatrix {
   assertCoordinate(dx, 'dx')
   assertCoordinate(dy, 'dy')
-  return { a: 1, b: 0, c: 0, d: 1, e: dx, f: dy }
+  return new Matrix().translate(dx, dy)
 }
 
 export function rotationMatrix(
@@ -93,17 +213,7 @@ export function rotationMatrix(
 ): CadTransformMatrix {
   assertFinite(angle, 'rotation angle')
   const [ox, oy] = resolveOrigin(origin)
-  const radians = angle * DEG_TO_RAD
-  const cos = snapUnit(Math.cos(radians))
-  const sin = snapUnit(Math.sin(radians))
-  return {
-    a: cos,
-    b: sin,
-    c: -sin,
-    d: cos,
-    e: ox - cos * ox + sin * oy,
-    f: oy - sin * ox - cos * oy,
-  }
+  return new Matrix().rotateOfOuter({ x: ox, y: oy }, angle)
 }
 
 export function scalingMatrix(
@@ -116,38 +226,38 @@ export function scalingMatrix(
     throw new RangeError('scale factor exceeds the supported range')
   }
   const [ox, oy] = resolveOrigin(origin)
-  return {
-    a: factor,
-    b: 0,
-    c: 0,
-    d: factor,
-    e: ox * (1 - factor),
-    f: oy * (1 - factor),
-  }
+  return new Matrix().scaleOfOuter({ x: ox, y: oy }, factor)
 }
 
 export function mirrorMatrix(axis: CadMirrorAxis): CadTransformMatrix {
   const { point, angle } = resolveMirrorAxis(axis)
-  const radians = angle * DEG_TO_RAD
-  const cos2 = snapUnit(Math.cos(2 * radians))
-  const sin2 = snapUnit(Math.sin(2 * radians))
-  return {
-    a: cos2,
-    b: sin2,
-    c: sin2,
-    d: -cos2,
-    e: point[0] - cos2 * point[0] - sin2 * point[1],
-    f: point[1] - sin2 * point[0] + cos2 * point[1],
+  const [px, py] = point
+  // Rotate into the mirror frame, flip Y, then rotate back.
+  const result = new Matrix()
+  for (const operation of [
+    new Matrix().translate(px, py),
+    new Matrix().rotate(angle),
+    new Matrix().scale(1, -1),
+    new Matrix().rotate(-angle),
+    new Matrix().translate(-px, -py),
+  ]) {
+    result.multiply(operation)
   }
+  return result
 }
 
 export function applyTransform(
   matrix: CadTransformMatrix,
   point: CadPoint,
 ): CadPoint {
-  const x = matrix.a * point[0] + matrix.c * point[1] + matrix.e
-  const y = matrix.b * point[0] + matrix.d * point[1] + matrix.f
-  return [assertCoordinate(x, 'transformed x'), assertCoordinate(y, 'transformed y')]
+  const result = { x: 0, y: 0 }
+  new Matrix(matrix).toOuterPoint({ x: point[0], y: point[1] }, result)
+  const clean = (value: number): number => {
+    const rounded = Math.round(value)
+    if (Math.abs(value - rounded) < 1e-12) return rounded
+    return Object.is(value, -0) ? 0 : value
+  }
+  return [assertCoordinate(clean(result.x), 'transformed x'), assertCoordinate(clean(result.y), 'transformed y')]
 }
 
 /** Reflects a direction angle (degrees) across a line at `axisAngle`. */

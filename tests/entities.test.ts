@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { Ellipse, Line, Matrix, type IMatrixData } from 'leafer-ui'
 
 import { testUuid } from './helpers'
 import { CadEntityError } from '../src/cad/errors'
@@ -13,6 +14,7 @@ import {
   createCadEntity,
 } from '../src/cad/entities'
 import type { CadMirrorAxis, CadPoint } from '../src/cad/types'
+import { applyTransform } from '../src/cad/transforms'
 
 function expectPoint(actual: CadPoint, expected: CadPoint): void {
   expect(actual[0]).toBeCloseTo(expected[0], 9)
@@ -79,6 +81,30 @@ function makeEllipse(): CadEllipse {
     rotation: 30,
     style: { stroke: '#fbbf24' },
   })
+}
+
+function sampleEllipseBoundary(ellipse: CadEllipse): CadPoint[] {
+  const [cx, cy] = ellipse.center
+  const theta = (ellipse.rotation * Math.PI) / 180
+  const cos = Math.cos(theta)
+  const sin = Math.sin(theta)
+  return [0, 35, 80, 130, 200, 280].map((angle) => {
+    const radians = (angle * Math.PI) / 180
+    const lx = ellipse.radiusX * Math.cos(radians)
+    const ly = ellipse.radiusY * Math.sin(radians)
+    return [cx + lx * cos - ly * sin, cy + lx * sin + ly * cos]
+  })
+}
+
+function expectPointOnEllipse(ellipse: CadEllipse, point: CadPoint): void {
+  const theta = (ellipse.rotation * Math.PI) / 180
+  const cos = Math.cos(theta)
+  const sin = Math.sin(theta)
+  const dx = point[0] - ellipse.center[0]
+  const dy = point[1] - ellipse.center[1]
+  const lx = dx * cos + dy * sin
+  const ly = -dx * sin + dy * cos
+  expect((lx / ellipse.radiusX) ** 2 + (ly / ellipse.radiusY) ** 2).toBeCloseTo(1, 8)
 }
 
 describe('CadEntity classes', () => {
@@ -197,6 +223,325 @@ describe('CadEntity classes', () => {
     expect(
       () => new CadLine({ id: testUuid('bad'), start: [NaN, 0], end: [1, 1] }),
     ).toThrow(CadEntityError)
+  })
+})
+
+describe('Leafer element composition', () => {
+  it('keeps every CAD entity a CadEntity and exposes its corresponding Leafer element', () => {
+    const line = makeLine()
+    const polyline = makePolyline()
+    const circle = makeCircle()
+    const arc = makeArc()
+    const ellipse = makeEllipse()
+
+    for (const entity of [line, polyline, circle, arc, ellipse]) {
+      expect(entity).toBeInstanceOf(CadEntity)
+    }
+    expect(line.element).toBeInstanceOf(Line)
+    expect(polyline.element).toBeInstanceOf(Line)
+    expect(circle.element).toBeInstanceOf(Ellipse)
+    expect(arc.element).toBeInstanceOf(Ellipse)
+    expect(ellipse.element).toBeInstanceOf(Ellipse)
+
+    expect(line.element.points).toEqual([2, 1, 3, 2])
+    expect(polyline.element.points).toEqual([1, 1, 3, 1, 3, 4])
+    expect(polyline.element.closed).toBe(true)
+    expect([circle.element.x, circle.element.y, circle.element.width, circle.element.height]).toEqual([-2, -1, 10, 10])
+    expect([arc.element.startAngle, arc.element.endAngle]).toEqual([20, 160])
+    expect([ellipse.element.x, ellipse.element.y, ellipse.element.width, ellipse.element.height, ellipse.element.rotation, ellipse.element.origin]).toEqual([-2, -1, 16, 6, 30, 'center'])
+  })
+
+  it('keeps element geometry synchronized through edits, transforms, and clones', () => {
+    const line = makeLine()
+    const ellipse = makeEllipse()
+    const lineElement = line.element
+    const ellipseElement = ellipse.element
+
+    line.start = [5, 6]
+    line.translate(10, -2)
+    ellipse.rotation = 100
+    ellipse.scale(2, [6, 2])
+
+    expect(line.element).toBe(lineElement)
+    expect(line.element.points).toEqual([15, 4, 13, 0])
+    expect(ellipse.element).toBe(ellipseElement)
+    expect([ellipse.center[0], ellipse.center[1], ellipse.radiusX, ellipse.radiusY, ellipse.rotation]).toEqual([6, 2, 16, 6, -80])
+    expect(ellipse.element.rotation).toBe(-80)
+    expect(ellipse.clone().element).not.toBe(ellipse.element)
+  })
+})
+
+describe('Leafer-compatible transform and bounds methods', () => {
+  it('forwards transform and bounds queries to the underlying element', () => {
+    const line = makeLine()
+    const ellipse = makeEllipse()
+    const entities = [
+      line,
+      makePolyline(),
+      makeCircle(),
+      makeArc(),
+      ellipse,
+    ]
+
+    for (const entity of entities) {
+      for (const relative of ['local', 'world', 'inner'] as const) {
+        expect(entity.getTransform(relative)).toEqual(
+          entity.element.getTransform(relative),
+        )
+      }
+      for (const type of ['box', 'stroke'] as const) {
+        expect(entity.getBounds(type)).toEqual(entity.element.getBounds(type))
+        expect(entity.getBounds(type, 'local')).toEqual(
+          entity.element.getBounds(type, 'local'),
+        )
+        expect(entity.getLayoutBounds(type)).toEqual(
+          entity.element.getLayoutBounds(type),
+        )
+        expect(entity.getLayoutBounds(type, 'local', true)).toEqual(
+          entity.element.getLayoutBounds(type, 'local', true),
+        )
+        expect(entity.getLayoutPoints(type)).toEqual(
+          entity.element.getLayoutPoints(type),
+        )
+      }
+    }
+
+    expect(ellipse.getTransform(line)).toEqual(
+      ellipse.element.getTransform(line.element),
+    )
+    expect(ellipse.getBounds('box', line)).toEqual(
+      ellipse.element.getBounds('box', line.element),
+    )
+    expect(ellipse.getLayoutPoints('box', line)).toEqual(
+      ellipse.element.getLayoutPoints('box', line.element),
+    )
+  })
+
+  it('writes setTransform and transform matrices back into line and polyline geometry', () => {
+    const line = makeLine()
+
+    expect(line.setTransform(new Matrix().translate(10, 20))).toBeUndefined()
+    const translated = line.getTransform('local')
+    expect(translated.e).toBe(0)
+    expect(translated.f).toBe(0)
+    expect(line.start).toEqual([12, 21])
+    expect(line.end).toEqual([13, 22])
+    expect(line.element.points).toEqual([12, 21, 13, 22])
+    expect(line.getBounds()).toEqual({ x: 12, y: 21, width: 1, height: 1 })
+    expect(line.getBounds('box', 'inner')).toEqual({
+      x: 12,
+      y: 21,
+      width: 1,
+      height: 1,
+    })
+    expect(line.toObject()).toMatchObject({
+      start: [12, 21],
+      end: [13, 22],
+    })
+    expect(line.clone().toObject()).toEqual(line.toObject())
+
+    expect(
+      line.transform(new Matrix().scaleOfOuter({ x: 0, y: 0 }, 2)),
+    ).toBeUndefined()
+    expect(line.start).toEqual([24, 42])
+    expect(line.end).toEqual([26, 44])
+    expect(line.getBounds()).toEqual({ x: 24, y: 42, width: 2, height: 2 })
+
+    const beforeUndefined = line.toObject()
+    line.setTransform()
+    line.transform(undefined, true, undefined, 'box')
+    expect(line.toObject()).toEqual(beforeUndefined)
+
+    const polyline = makePolyline()
+    polyline.setTransform(new Matrix().rotateOfOuter({ x: 1, y: 1 }, 90))
+    expect(polyline.points).toEqual([
+      [1, 1],
+      [1, 3],
+      [-2, 3],
+    ])
+    polyline.transform(new Matrix().translate(5, -1))
+    expect(polyline.points).toEqual([
+      [6, 0],
+      [6, 2],
+      [3, 2],
+    ])
+    expect(polyline.closed).toBe(true)
+    expect(polyline.element.points).toEqual([6, 0, 6, 2, 3, 2])
+    expect(polyline.element.closed).toBe(true)
+  })
+
+  it('writes similarity matrices into circle and arc geometry', () => {
+    const circle = makeCircle()
+    expect(
+      circle.setTransform(new Matrix().translate(10, -2)),
+    ).toBeUndefined()
+    expectPoint(circle.center, [13, 2])
+    expect(circle.radius).toBe(5)
+
+    circle.transform(new Matrix().scaleOfOuter({ x: 0, y: 0 }, 2))
+    expectPoint(circle.center, [26, 4])
+    expect(circle.radius).toBeCloseTo(10, 9)
+    circle.transform(new Matrix().rotateOfOuter({ x: 0, y: 0 }, 90))
+    expectPoint(circle.center, [-4, 26])
+    expect(circle.radius).toBeCloseTo(10, 9)
+    circle.transform(new Matrix().scale(1, -1))
+    expectPoint(circle.center, [-4, -26])
+    expect(circle.element.width).toBeCloseTo(circle.radius * 2, 9)
+    expect(circle.element.height).toBeCloseTo(circle.radius * 2, 9)
+
+    const arc = makeArc()
+    arc.setTransform(new Matrix().translate(10, 20))
+    expectPoint(arc.center, [11, 20])
+    expect(arc.radius).toBe(10)
+    arc.transform(new Matrix().scaleOfOuter({ x: 0, y: 0 }, 2))
+    expectPoint(arc.center, [22, 40])
+    expect(arc.radius).toBeCloseTo(20, 9)
+    expect(arc.startAngle).toBe(20)
+    expect(arc.endAngle).toBe(160)
+
+    const rotate = new Matrix().rotateOfOuter({ x: 0, y: 0 }, 30)
+    const rotatedCenter = applyTransform(rotate, [22, 40])
+    arc.transform(rotate)
+    expectPoint(arc.center, rotatedCenter)
+    expect(arc.startAngle).toBeCloseTo(50, 9)
+    expect(arc.endAngle).toBeCloseTo(190, 9)
+
+    arc.transform(new Matrix().scale(1, -1))
+    expectPoint(arc.center, [rotatedCenter[0], -rotatedCenter[1]])
+    expect(arc.startAngle).toBeCloseTo(170, 9)
+    expect(arc.endAngle).toBeCloseTo(310, 9)
+    expect(arc.radius).toBeCloseTo(20, 9)
+    expect(arc.element.startAngle).toBe(arc.startAngle)
+    expect(arc.element.endAngle).toBe(arc.endAngle)
+    expect(arc.toObject()).toMatchObject({
+      startAngle: arc.startAngle,
+      endAngle: arc.endAngle,
+    })
+  })
+
+  it('writes affine matrices into ellipse geometry and recomputes its axes', () => {
+    const ellipse = makeEllipse()
+    expect(
+      ellipse.setTransform(new Matrix().translate(10, 20)),
+    ).toBeUndefined()
+    expectPoint(ellipse.center, [16, 22])
+    expect(ellipse.radiusX).toBe(8)
+    expect(ellipse.radiusY).toBe(3)
+    expect(ellipse.rotation).toBe(30)
+    expect(ellipse.element.x).toBe(8)
+    expect(ellipse.element.y).toBe(19)
+
+    ellipse.transform(new Matrix().rotateOfOuter({ x: 16, y: 22 }, 60))
+    expectPoint(ellipse.center, [16, 22])
+    expect(ellipse.radiusX).toBe(8)
+    expect(ellipse.radiusY).toBe(3)
+    expect(ellipse.rotation).toBeCloseTo(90, 9)
+    expect(ellipse.element.rotation).toBeCloseTo(90, 9)
+
+    const aligned = new CadEllipse({
+      id: testUuid('aligned-ellipse'),
+      center: [0, 0],
+      radiusX: 8,
+      radiusY: 3,
+      rotation: 30,
+    })
+    const cos = Math.cos(Math.PI / 6)
+    const sin = Math.sin(Math.PI / 6)
+    aligned.transform({
+      a: 2 * cos * cos + 0.5 * sin * sin,
+      b: 1.5 * sin * cos,
+      c: 1.5 * sin * cos,
+      d: 2 * sin * sin + 0.5 * cos * cos,
+      e: 0,
+      f: 0,
+    })
+    expectPoint(aligned.center, [0, 0])
+    expect(aligned.radiusX).toBeCloseTo(16, 9)
+    expect(aligned.radiusY).toBeCloseTo(1.5, 9)
+    expect(aligned.rotation).toBeCloseTo(30, 8)
+
+    const before = sampleEllipseBoundary(ellipse)
+    const centerBefore = ellipse.center
+    const shear = { a: 1.1, b: 0.35, c: -0.2, d: 0.8, e: 12, f: -5 }
+    ellipse.transform(shear)
+    expectPoint(ellipse.center, applyTransform(shear, centerBefore))
+    for (const point of before) {
+      expectPointOnEllipse(ellipse, applyTransform(shear, point))
+    }
+    expect(ellipse.element.width).toBeCloseTo(ellipse.radiusX * 2, 9)
+    expect(ellipse.element.height).toBeCloseTo(ellipse.radiusY * 2, 9)
+    expect(ellipse.clone().toObject()).toEqual(ellipse.toObject())
+  })
+
+  it('validates matrix transforms atomically', () => {
+    const line = makeLine()
+    const lineBefore = line.toObject()
+    const identity: IMatrixData = { a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 }
+    for (const run of [
+      () => line.setTransform(null as unknown as IMatrixData),
+      () => line.transform({ ...identity, a: Number.NaN }),
+      () => line.setTransform({ ...identity, f: Infinity }),
+      () => line.transform({ a: 1, b: 0, c: 0, d: 1, e: 0 } as IMatrixData),
+      () => line.setTransform({ ...identity, e: 1e9 }),
+    ]) {
+      expect(run).toThrow(RangeError)
+      expect(line.toObject()).toEqual(lineBefore)
+    }
+
+    const circle = makeCircle()
+    const arc = makeArc()
+    const circleBefore = circle.toObject()
+    const arcBefore = arc.toObject()
+    for (const matrix of [
+      new Matrix().scale(2, 1),
+      { a: 1, b: 0, c: 0.5, d: 1, e: 0, f: 0 },
+    ]) {
+      expect(() => circle.setTransform(matrix)).toThrow(RangeError)
+      expect(() => circle.transform(matrix)).toThrow(RangeError)
+      expect(() => arc.setTransform(matrix)).toThrow(RangeError)
+      expect(() => arc.transform(matrix)).toThrow(RangeError)
+      expect(circle.toObject()).toEqual(circleBefore)
+      expect(arc.toObject()).toEqual(arcBefore)
+    }
+    expect(() => circle.transform({ ...identity, a: 0, d: 0 })).toThrow(RangeError)
+    expect(circle.toObject()).toEqual(circleBefore)
+
+    const ellipse = makeEllipse()
+    const ellipseBefore = ellipse.toObject()
+    expect(() =>
+      ellipse.transform(new Matrix().scaleOfOuter({ x: 6, y: 2 }, 1e9)),
+    ).toThrow(RangeError)
+    expect(() => ellipse.transform({ ...identity, a: 0, d: 0 })).toThrow(RangeError)
+    expect(ellipse.toObject()).toEqual(ellipseBefore)
+  })
+
+  it('reports Leafer layout bounds and corner points for curved entities', () => {
+    const ellipse = makeEllipse()
+    const bounds = ellipse.getBounds('box', 'world')
+    expect(bounds.x).toBeCloseTo(-2.428203, 5)
+    expect(bounds.y).toBeCloseTo(-4.598076, 5)
+    expect(bounds.width).toBeCloseTo(16.856406, 5)
+    expect(bounds.height).toBeCloseTo(13.196152, 5)
+
+    const layout = ellipse.getLayoutBounds('box', 'world')
+    expect(layout.x).toBeCloseTo(0.571797, 5)
+    expect(layout.y).toBeCloseTo(-4.598076, 5)
+    expect(layout.width).toBe(16)
+    expect(layout.height).toBe(6)
+    expect(layout.rotation).toBe(30)
+    expect(layout.scaleX).toBe(1)
+    expect(layout.scaleY).toBe(1)
+
+    const points = ellipse.getLayoutPoints('box', 'world')
+    expect(points).toHaveLength(4)
+    expect(points[0].x).toBeCloseTo(0.571797, 5)
+    expect(points[0].y).toBeCloseTo(-4.598076, 5)
+    expect(points[1].x).toBeCloseTo(14.428203, 5)
+    expect(points[1].y).toBeCloseTo(3.401924, 5)
+    expect(points[2].x).toBeCloseTo(11.428203, 5)
+    expect(points[2].y).toBeCloseTo(8.598076, 5)
+    expect(points[3].x).toBeCloseTo(-2.428203, 5)
+    expect(points[3].y).toBeCloseTo(0.598076, 5)
   })
 })
 

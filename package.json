@@ -53,6 +53,7 @@
     "prepack": "bun run lint && bun run build"
   },
   "devDependencies": {
+    "@leafer/layouter": "2.3.5",
     "@types/node": "^26.6.12",
     "oxlint": "^1.97.0",
     "typescript": "~7.0.2",
@@ -60,6 +61,7 @@
     "vitest": "^5.1.2"
   },
   "dependencies": {
+    "@leafer-ui/core": "2.3.5",
     "@leafer-in/scale-fixed": "2.3.5",
     "@leafer-in/viewport": "2.3.5",
     "leafer-ui": "2.3.5"

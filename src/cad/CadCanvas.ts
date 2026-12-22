@@ -1,14 +1,12 @@
-import { Group, Leafer, Path } from 'leafer-ui'
+import { Group, Leafer, Path, type IUI } from 'leafer-ui'
 import '@leafer-in/scale-fixed'
 import '@leafer-in/viewport'
 
 import {
-  buildPathData,
-  getEntityBounds,
   getSceneBounds,
+  buildPathData,
   type CadBounds,
 } from './geometry'
-import { hitTestEntity } from './hit-test'
 import { createCadEntities } from './entities/factory'
 import type { CadEntity } from './entities/CadEntity'
 import { CadLayer } from './CadLayer'
@@ -40,7 +38,6 @@ import {
   resetCadBlockDefinitionIds,
 } from './blocks'
 import {
-  isFillVisible,
   resolveCadStyle,
   selectionDelta,
   type CadResolvedStyle,
@@ -507,6 +504,13 @@ function measureHost(host: HTMLElement): { width: number; height: number } {
   }
 }
 
+interface CadEntityView {
+  hittable: boolean
+  set(data: Record<string, unknown>): void
+  updateLayout(): void
+  getBounds(type: 'box', relative?: unknown): { x: number; y: number; width: number; height: number }
+}
+
 /**
  * Renders CAD entities on a Leafer canvas with CAD (Y-up) coordinates.
  *
@@ -519,6 +523,8 @@ export class CadCanvas {
   private readonly viewportLayer: Group
   private readonly worldLayer: Group
   private readonly overlayLayer: Group
+  /** Native Leafer views used for rendering, bounds and picking. */
+  private readonly entityViews = new Map<string, CadEntityView>()
   private readonly resizeObserver: ResizeObserver
   private readonly abortController = new AbortController()
   private readonly listeners = new Map<CadCanvasEventName, Set<StoredListener>>()
@@ -652,8 +658,6 @@ export class CadCanvas {
     this.viewportLayer.add(this.worldLayer)
     this.viewportLayer.add(this.overlayLayer)
     leafer.add(this.viewportLayer)
-    leafer.zoomLayer = this.viewportLayer
-
     this.renderEntities()
 
     if (requestedViewport !== undefined) {
@@ -1411,13 +1415,12 @@ export class CadCanvas {
   getViewport(): CadViewport {
     this.assertAlive()
     const zoomX = Number(this.viewportLayer.scaleX) || 1
-    const zoomY = Number(this.viewportLayer.scaleY) || 1
     const offsetX = Number(this.viewportLayer.x) || 0
     const offsetY = Number(this.viewportLayer.y) || 0
     return {
       center: [
         (this.viewportWidth / 2 - offsetX) / zoomX,
-        (offsetY - this.viewportHeight / 2) / zoomY,
+        (offsetY - this.viewportHeight / 2) / zoomX,
       ],
       zoom: zoomX,
     }
@@ -1780,17 +1783,18 @@ export class CadCanvas {
 
   private renderEntities(): void {
     this.worldLayer.clear()
+    this.entityViews.clear()
 
     for (const entity of this.entities) {
       if (!this.isEntityRendered(entity)) continue
 
       const style = this.resolveEffectiveStyle(entity)
       const fill = style.fill === undefined ? {} : { fill: style.fill }
-      const data = entity.toObject()
-
-      const path = new Path({
+      // A native Leafer clone keeps the entity's element separate from its view.
+      const view = entity.element.clone() as unknown as CadEntityView
+      view.updateLayout()
+      view.set({
         name: entity.id,
-        path: buildPathData(data),
         stroke: style.stroke,
         strokeWidth: style.strokeWidth,
         strokeScaleFixed: true,
@@ -1801,7 +1805,8 @@ export class CadCanvas {
         hittable: false,
         ...fill,
       })
-      this.worldLayer.add(path)
+      this.entityViews.set(entity.id, view)
+      this.worldLayer.add(view as unknown as IUI)
     }
     this.renderOverlay()
   }
@@ -1955,7 +1960,18 @@ export class CadCanvas {
       const blockBounds = new Map<string, CadBounds>()
       for (const entity of this.entities) {
         if (!this.isEntityRendered(entity)) continue
-        const bounds = getEntityBounds(entity.toObject())
+        const view = this.entityViews.get(entity.id)
+        if (!view) continue
+        view.updateLayout()
+        // Resolve bounds relative to the world layer, not the zoomed viewport.
+        const box = view.getBounds('box', this.worldLayer)
+        if (box.width === null || box.height === null) continue
+        const bounds: CadBounds = {
+          minX: box.x,
+          minY: box.y,
+          maxX: box.x + box.width,
+          maxY: box.y + box.height,
+        }
         const targets: [Map<string, CadBounds>, string | undefined][] = [
           [groupBounds, entity.groupId],
           [blockBounds, entity.blockInstanceId],
@@ -2019,18 +2035,23 @@ export class CadCanvas {
   }
 
   private findHitEntity(point: CadPoint): CadEntity | null {
-    const tolerance = this.interaction.hitTolerance / this.getViewport().zoom
     for (let index = this.entities.length - 1; index >= 0; index -= 1) {
       const entity = this.entities[index]
       if (!this.isEntityRendered(entity) || !this.isEntityInteractive(entity)) {
         continue
       }
-      const baseStyle = resolveCadStyle([this.defaultStyle, entity.style])
-      if (
-        hitTestEntity(entity.toObject(), point, tolerance, {
-          includeFill: isFillVisible(baseStyle),
-        })
-      ) {
+      const view = this.entityViews.get(entity.id)
+      if (!view) continue
+      // Picking uses Leafer's own stroke/fill aware hit testing. The view is
+      // hidden from canvas-level pointer routing, so temporarily enable it.
+      view.hittable = true
+      view.updateLayout()
+      // Leafer picking takes a screen location and a screen-pixel hit radius.
+      const hit = this.worldLayer.pick(this.cadToScreen(point), {
+        hitRadius: this.interaction.hitTolerance,
+      })
+      view.hittable = false
+      if (hit.target === view) {
         return entity
       }
     }
@@ -2645,11 +2666,12 @@ export class CadCanvas {
 
   private applyViewport(viewport: CadViewport): void {
     const { zoom } = viewport
+    // CAD uses a Y-up coordinate system; Leafer's native axis is Y-down.
     this.viewportLayer.set({
       x: this.viewportWidth / 2 - viewport.center[0] * zoom,
       y: this.viewportHeight / 2 + viewport.center[1] * zoom,
       scaleX: zoom,
-      scaleY: zoom,
+      scaleY: -zoom,
     })
   }
 

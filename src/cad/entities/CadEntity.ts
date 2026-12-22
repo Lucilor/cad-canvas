@@ -8,6 +8,18 @@ import type {
   CadPoint,
   CadStyle,
 } from '../types'
+import type {
+  Ellipse,
+  IBoundsData,
+  IBoundsType,
+  ILeaf,
+  ILayoutBoundsData,
+  ILocationType,
+  IMatrixData,
+  IPointData,
+  ITransition,
+  Line,
+} from 'leafer-ui'
 import { parseCadColor } from '../color'
 import type { CadColor } from '../color'
 import { createCadUuid } from '../ids'
@@ -16,6 +28,7 @@ import {
   cloneOptionalCadProperties,
   isEmptyCadProperties,
 } from '../json'
+import { readTransformMatrix, type CadTransformMatrix } from '../transforms'
 
 /**
  * Base class for every CAD entity.
@@ -32,6 +45,8 @@ export abstract class CadEntity {
   /** Opaque JSON-only data, independent from CAD fields such as `layer`. */
   properties: CadDocumentProperties
   abstract readonly type: CadEntityType
+  /** Native Leafer element that represents this entity's geometry. */
+  abstract readonly element: CadLeaferElement
   groupId: string | undefined
   blockInstanceId: string | undefined
   blockName: string | undefined
@@ -119,8 +134,86 @@ export abstract class CadEntity {
   /** Mirrors the entity across the X axis, Y axis, or an arbitrary line. */
   abstract mirror(axis: CadMirrorAxis): this
 
+  /**
+   * Applies a Leafer matrix transform and writes it back into geometry fields.
+   *
+   * Geometry is updated synchronously. Leafer's `resize`, `transition`, and
+   * `boundsType` arguments are accepted for signature compatibility but do
+   * not add any extra resize or animation behavior.
+   */
+  setTransform(
+    transform?: IMatrixData,
+    resize?: boolean,
+    transition?: ITransition,
+    boundsType?: IBoundsType,
+  ): void {
+    this.writeTransform(transform, resize, transition, boundsType)
+  }
+
+  /** Returns the entity's transform matrix, matching Leafer's `getTransform`. */
+  getTransform(
+    relative?: ILocationType | ILeaf | CadEntity,
+  ): IMatrixData {
+    return this.element.getTransform(resolveLeaferRelative(relative))
+  }
+
+  /** Applies a Leafer matrix transform and writes it back into geometry fields. */
+  transform(
+    transform?: IMatrixData,
+    resize?: boolean,
+    transition?: ITransition,
+    boundsType?: IBoundsType,
+  ): void {
+    this.writeTransform(transform, resize, transition, boundsType)
+  }
+
+  /** Returns the entity's bounds in Leafer's coordinate space. */
+  getBounds(
+    type?: IBoundsType,
+    relative?: ILocationType | ILeaf | CadEntity,
+  ): IBoundsData {
+    return this.element.getBounds(type, resolveLeaferRelative(relative))
+  }
+
+  /** Returns the entity's layout bounds in Leafer's coordinate space. */
+  getLayoutBounds(
+    type?: IBoundsType,
+    relative?: ILocationType | ILeaf | CadEntity,
+    unscale?: boolean,
+  ): ILayoutBoundsData {
+    return this.element.getLayoutBounds(
+      type,
+      resolveLeaferRelative(relative),
+      unscale,
+    )
+  }
+
+  /** Returns the entity's layout corner points in Leafer's coordinate space. */
+  getLayoutPoints(
+    type?: IBoundsType,
+    relative?: ILocationType | ILeaf | CadEntity,
+  ): IPointData[] {
+    return this.element.getLayoutPoints(type, resolveLeaferRelative(relative))
+  }
+
   protected copyStyle(): CadStyle | undefined {
     return this.style === undefined ? undefined : { ...this.style }
+  }
+
+  /**
+   * Applies a validated affine matrix to the concrete geometry representation.
+   * Implementations must finish validation before mutating element fields.
+   */
+  protected abstract applyTransformMatrix(matrix: CadTransformMatrix): this
+
+  private writeTransform(
+    transform: IMatrixData | undefined,
+    _resize: boolean | undefined,
+    _transition: ITransition | undefined,
+    _boundsType: IBoundsType | undefined,
+  ): void {
+    if (transform === undefined) return
+    this.applyTransformMatrix(readTransformMatrix(transform))
   }
 
   /** Copies the plain base fields shared by every concrete entity. */
@@ -155,4 +248,13 @@ export abstract class CadEntity {
     }
     return data
   }
+}
+
+export type CadLeaferElement = Line | Ellipse
+
+/** Lets bounds queries treat another CAD entity as the relative Leafer leaf. */
+function resolveLeaferRelative(
+  relative: ILocationType | ILeaf | CadEntity | undefined,
+): ILocationType | ILeaf | undefined {
+  return relative instanceof CadEntity ? relative.element : relative
 }

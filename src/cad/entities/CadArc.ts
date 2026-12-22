@@ -1,3 +1,4 @@
+import { Ellipse } from 'leafer-ui'
 import type {
   CadArcData,
   CadArcInputData,
@@ -11,10 +12,12 @@ import {
   applyTransform,
   assertRadius,
   mirrorMatrix,
+  readSimilarityTransform,
   resolveMirrorAxis,
   rotationMatrix,
   scalingMatrix,
   translationMatrix,
+  type CadTransformMatrix,
 } from '../transforms'
 import { validateEntity } from '../validators'
 import { CadEntity } from './CadEntity'
@@ -23,21 +26,68 @@ export type CadArcProps = Omit<CadArcInputData, 'type'>
 
 export class CadArc extends CadEntity {
   readonly type = 'arc' as const
-  center: CadPoint
-  radius: number
-  /** Start angle in degrees, counter-clockwise from +X. */
-  startAngle: number
-  /** End angle in degrees, counter-clockwise from +X. */
-  endAngle: number
+  readonly element: Ellipse
 
   constructor(props: CadArcProps) {
     const data = validateEntity({ ...props, type: 'arc' })
     if (data.type !== 'arc') throw new Error('Expected arc entity data')
     super(data)
-    this.center = [data.center[0], data.center[1]]
-    this.radius = data.radius
-    this.startAngle = data.startAngle
-    this.endAngle = data.endAngle
+    this.element = new Ellipse({
+      x: data.center[0] - data.radius,
+      y: data.center[1] - data.radius,
+      width: data.radius * 2,
+      height: data.radius * 2,
+      startAngle: data.startAngle,
+      endAngle: data.endAngle,
+      origin: 'center',
+    })
+  }
+
+  get center(): CadPoint {
+    return [
+      Number(this.element.x) + Number(this.element.width) / 2,
+      Number(this.element.y) + Number(this.element.height) / 2,
+    ]
+  }
+
+  set center(point: CadPoint) {
+    const radius = this.radius
+    this.element.set({
+      x: point[0] - radius,
+      y: point[1] - radius,
+    })
+  }
+
+  get radius(): number {
+    return Number(this.element.width) / 2
+  }
+
+  set radius(value: number) {
+    const center = this.center
+    this.element.set({
+      x: center[0] - value,
+      y: center[1] - value,
+      width: value * 2,
+      height: value * 2,
+    })
+  }
+
+  /** Start angle in degrees, counter-clockwise from +X. */
+  get startAngle(): number {
+    return Number(this.element.startAngle ?? 0)
+  }
+
+  set startAngle(value: number) {
+    this.element.startAngle = value
+  }
+
+  /** End angle in degrees, counter-clockwise from +X. */
+  get endAngle(): number {
+    return Number(this.element.endAngle ?? 0)
+  }
+
+  set endAngle(value: number) {
+    this.element.endAngle = value
   }
 
   clone(options?: CadCloneOptions): CadArc {
@@ -102,4 +152,40 @@ export class CadArc extends CadEntity {
     return this
   }
 
+  protected applyTransformMatrix(matrix: CadTransformMatrix): this {
+    const similarity = readSimilarityTransform(matrix)
+    if (similarity === undefined) {
+      throw new RangeError(
+        'arc transforms must use a uniform scale, rotation, or reflection',
+      )
+    }
+    const center = applyTransform(matrix, this.center)
+    const radius = assertRadius(this.radius * similarity.scale)
+    let startAngle = this.startAngle
+    let endAngle = this.endAngle
+    if (similarity.reflected) {
+      if (normalizeDegrees(startAngle) !== normalizeDegrees(endAngle)) {
+        const reflectedStart = normalizeDegrees(
+          2 * similarity.reflectionAxis - endAngle,
+        )
+        const reflectedEnd = normalizeDegrees(
+          2 * similarity.reflectionAxis - startAngle,
+        )
+        startAngle = reflectedStart
+        endAngle = reflectedEnd
+      }
+    } else {
+      startAngle = normalizeDegrees(startAngle + similarity.rotation)
+      endAngle = normalizeDegrees(endAngle + similarity.rotation)
+    }
+    this.element.set({
+      x: center[0] - radius,
+      y: center[1] - radius,
+      width: radius * 2,
+      height: radius * 2,
+      startAngle,
+      endAngle,
+    })
+    return this
+  }
 }
