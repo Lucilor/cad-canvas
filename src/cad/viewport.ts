@@ -1,9 +1,5 @@
 import type { CadBounds } from './geometry'
-import type {
-  CadPoint,
-  CadScreenPoint,
-  CadViewport,
-} from './types'
+import type { CadPoint, CadScreenPoint, CadViewport } from './types'
 
 export const MIN_CAD_ZOOM = 0.01
 export const MAX_CAD_ZOOM = 256
@@ -50,11 +46,20 @@ export function fitBoundsToViewport(
   padding = 32,
 ): CadViewport | null {
   if (!bounds) return null
-  if (!Number.isFinite(width) || width <= 0 || !Number.isFinite(height) || height <= 0) {
-    throw new RangeError('Viewport dimensions must be finite numbers greater than 0')
+  if (
+    !Number.isFinite(width) ||
+    width <= 0 ||
+    !Number.isFinite(height) ||
+    height <= 0
+  ) {
+    throw new RangeError(
+      'Viewport dimensions must be finite numbers greater than 0',
+    )
   }
   if (!Number.isFinite(padding) || padding < 0) {
-    throw new RangeError('Viewport padding must be a finite number greater than or equal to 0')
+    throw new RangeError(
+      'Viewport padding must be a finite number greater than or equal to 0',
+    )
   }
 
   const paddingX = Math.min(padding, Math.max(0, width / 2 - 0.5))

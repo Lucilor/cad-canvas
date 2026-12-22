@@ -33,13 +33,9 @@ export function createCadEntity(input: CadEntityInput): CadEntity {
  * Creates validated entity instances while rejecting invalid and duplicate ids.
  * Instances and plain data can be mixed in the same input array.
  */
-export function createCadEntities(
-  input: readonly CadEntityInput[],
-): CadEntity[]
+export function createCadEntities(input: readonly CadEntityInput[]): CadEntity[]
 export function createCadEntities(input: unknown): CadEntity[]
-export function createCadEntities(
-  input: unknown,
-): CadEntity[] {
+export function createCadEntities(input: unknown): CadEntity[] {
   if (!Array.isArray(input)) {
     throw new TypeError('Invalid CadCanvas entities: expected an array')
   }

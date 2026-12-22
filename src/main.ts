@@ -692,19 +692,29 @@ function initDemo(): void {
       row.dataset.locked = String(locked)
 
       const swatch = row.querySelector<HTMLElement>('.layer-swatch')
-      swatch?.style.setProperty('--swatch', rgbToHex(resolveCadColor(state.color)))
+      swatch?.style.setProperty(
+        '--swatch',
+        rgbToHex(resolveCadColor(state.color)),
+      )
 
       const button = row.querySelector<HTMLButtonElement>('[data-layer]')
       if (button) {
         button.setAttribute('aria-pressed', String(visible))
-        button.setAttribute('aria-label', `${visible ? '隐藏' : '显示'}图层 ${label}`)
+        button.setAttribute(
+          'aria-label',
+          `${visible ? '隐藏' : '显示'}图层 ${label}`,
+        )
         button.title = visible ? '隐藏图层' : '显示图层'
       }
 
-      const lockButton = row.querySelector<HTMLButtonElement>('[data-layer-lock]')
+      const lockButton =
+        row.querySelector<HTMLButtonElement>('[data-layer-lock]')
       if (lockButton) {
         lockButton.setAttribute('aria-pressed', String(locked))
-        lockButton.setAttribute('aria-label', `${locked ? '解锁' : '锁定'}图层 ${label}`)
+        lockButton.setAttribute(
+          'aria-label',
+          `${locked ? '解锁' : '锁定'}图层 ${label}`,
+        )
         lockButton.title = locked
           ? '解锁图层（恢复悬停、选择与拖动）'
           : '锁定图层（禁止悬停、选择与拖动）'
@@ -759,7 +769,8 @@ function initDemo(): void {
       maxX = Math.max(maxX, bounds.maxX)
       maxY = Math.max(maxY, bounds.maxY)
     }
-    if (!Number.isFinite(minX)) return getEntityCenter(getTransformTarget().entity)
+    if (!Number.isFinite(minX))
+      return getEntityCenter(getTransformTarget().entity)
     return [(minX + maxX) / 2, (minY + maxY) / 2]
   }
 
@@ -836,7 +847,9 @@ function initDemo(): void {
       getTransformTarget()
     setTransformStatus(
       primary.entity,
-      selectedIds.length > 1 ? `${detail} · ${selectedIds.length} 个对象` : detail,
+      selectedIds.length > 1
+        ? `${detail} · ${selectedIds.length} 个对象`
+        : detail,
     )
     showPill(
       selectedIds.length > 1
@@ -845,7 +858,10 @@ function initDemo(): void {
     )
   }
 
-  function resetSelectedEntities(preferredId: string | undefined, detail: string): void {
+  function resetSelectedEntities(
+    preferredId: string | undefined,
+    detail: string,
+  ): void {
     const ids = canvas.getSelectedIds()
     if (ids.length === 0) return
     const entities = canvas.getEntities()
@@ -882,7 +898,9 @@ function initDemo(): void {
   function refreshBlockOptions(preferredName?: string): void {
     const blocks = canvas.getBlocks()
     const previous = preferredName ?? blockSelect.value
-    const key = blocks.map((block) => `${block.name}:${block.entities.length}`).join('|')
+    const key = blocks
+      .map((block) => `${block.name}:${block.entities.length}`)
+      .join('|')
     if (key !== blockOptionKey) {
       blockOptionKey = key
       blockSelect.innerHTML =
@@ -947,7 +965,10 @@ function initDemo(): void {
         targetById.get(targetSelect.value) ??
         targetById.get(selectedIds[0] ?? '') ??
         getTransformTarget()
-      setTransformStatus(primary.entity, `已组合 · ${groupId} · ${selectedIds.length} 个图元`)
+      setTransformStatus(
+        primary.entity,
+        `已组合 · ${groupId} · ${selectedIds.length} 个图元`,
+      )
       showPill(`已组合 · ${selectedIds.length} 个图元`)
     } catch (error) {
       showOrganizationError(error)
@@ -973,7 +994,10 @@ function initDemo(): void {
         targetById.get(targetSelect.value) ??
         targetById.get(canvas.getSelectedIds()[0] ?? '') ??
         getTransformTarget()
-      setTransformStatus(primary.entity, `已取消组合 · 释放 ${releasedCount} 个图元`)
+      setTransformStatus(
+        primary.entity,
+        `已取消组合 · 释放 ${releasedCount} 个图元`,
+      )
       showPill(`取消组合 · ${releasedCount} 个图元`)
     } catch (error) {
       showOrganizationError(error)
@@ -1028,7 +1052,8 @@ function initDemo(): void {
       // ByBlock, so they follow the reference's ByLayer color on that layer.
       const movedEntities = canvas.getEntities().map((entity) => {
         const copy = entity.clone()
-        if (copy.blockInstanceId === instance.id) copy.color = CAD_COLOR_BY_BLOCK
+        if (copy.blockInstanceId === instance.id)
+          copy.color = CAD_COLOR_BY_BLOCK
         return copy
       })
       canvas.render(movedEntities)
@@ -1295,9 +1320,8 @@ function initDemo(): void {
   layerList.addEventListener('click', (event) => {
     if (!(event.target instanceof Element)) return
 
-    const colorButton = event.target.closest<HTMLButtonElement>(
-      '[data-layer-color]',
-    )
+    const colorButton =
+      event.target.closest<HTMLButtonElement>('[data-layer-color]')
     if (colorButton && layerList.contains(colorButton)) {
       const layerName = colorButton.dataset.layerColor
       const layer = layerName ? canvas.getLayer(layerName) : undefined
@@ -1306,7 +1330,8 @@ function initDemo(): void {
         layerName,
         rgbToHex(resolveCadColor(layer.color)),
       )
-      const nextIndex = ((layerColorIndices.get(layerName) ?? 0) + 1) % cycle.length
+      const nextIndex =
+        ((layerColorIndices.get(layerName) ?? 0) + 1) % cycle.length
       const color = cycle[nextIndex] ?? cycle[0]
       if (color === undefined) return
       layerColorIndices.set(layerName, nextIndex)
@@ -1355,7 +1380,9 @@ function initDemo(): void {
     }
     const states = canvas
       .getLayers()
-      .filter((layer) => isDisplayedLayer(layer.name, counts.get(layer.name) ?? 0))
+      .filter((layer) =>
+        isDisplayedLayer(layer.name, counts.get(layer.name) ?? 0),
+      )
     const anyVisible = states.some((layer) => layer.visible)
     for (const layer of states) {
       canvas.updateLayer(layer.name, { visible: !anyVisible })
@@ -1387,7 +1414,9 @@ function initDemo(): void {
       const drawingNumber = canvas.getDocumentProperties().drawingNumber
       const baseName =
         typeof drawingNumber === 'string'
-          ? drawingNumber.replace(/[^a-zA-Z0-9_-]+/g, '-').replace(/^-+|-+$/g, '')
+          ? drawingNumber
+              .replace(/[^a-zA-Z0-9_-]+/g, '-')
+              .replace(/^-+|-+$/g, '')
           : ''
       const anchor = document.createElement('a')
       anchor.href = url
@@ -1452,7 +1481,8 @@ function initDemo(): void {
       if (primary) {
         setTransformStatus(primary.entity, '已导入 JSON · 请选择或拖动对象')
       } else {
-        transformStatus.textContent = 'CadCanvas · 已导入 JSON · 当前文档没有实体'
+        transformStatus.textContent =
+          'CadCanvas · 已导入 JSON · 当前文档没有实体'
       }
       showPill(`已导入 JSON · ${file.name}`)
     } catch (error) {
@@ -1479,7 +1509,10 @@ function initDemo(): void {
   getElement<HTMLButtonElement>('zoom-out').addEventListener('click', () => {
     zoomBy(0.8)
   })
-  getElement<HTMLButtonElement>('fit-view').addEventListener('click', fitVisible)
+  getElement<HTMLButtonElement>('fit-view').addEventListener(
+    'click',
+    fitVisible,
+  )
 
   let pendingViewportFrame: number | null = null
   host.addEventListener(
@@ -1511,7 +1544,12 @@ function initDemo(): void {
   })
 
   window.addEventListener('keydown', (event) => {
-    if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) {
+    if (
+      event.defaultPrevented ||
+      event.ctrlKey ||
+      event.metaKey ||
+      event.altKey
+    ) {
       return
     }
 

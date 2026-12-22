@@ -64,11 +64,16 @@ function between(random: PerfRandom, min: number, max: number): number {
 }
 
 function randomPoint(random: PerfRandom): [number, number] {
-  return [between(random, PERF_WORLD.minX, PERF_WORLD.maxX), between(random, PERF_WORLD.minY, PERF_WORLD.maxY)]
+  return [
+    between(random, PERF_WORLD.minX, PERF_WORLD.maxX),
+    between(random, PERF_WORLD.minY, PERF_WORLD.maxY),
+  ]
 }
 
 function randomStyle(random: PerfRandom): CadStyle {
-  return PERF_STYLES[Math.floor(random() * PERF_STYLES.length)] ?? PERF_STYLES[0]!
+  return (
+    PERF_STYLES[Math.floor(random() * PERF_STYLES.length)] ?? PERF_STYLES[0]!
+  )
 }
 
 /**
@@ -102,7 +107,9 @@ export function createRandomPerfEntities(
   for (let offset = 0; offset < count; offset += 1) {
     const id = `perf:${startIndex + offset}`
     const style = randomStyle(random)
-    const type = PERF_ENTITY_TYPES[Math.floor(random() * PERF_ENTITY_TYPES.length)] ?? 'line'
+    const type =
+      PERF_ENTITY_TYPES[Math.floor(random() * PERF_ENTITY_TYPES.length)] ??
+      'line'
 
     if (type === 'line') {
       const start = randomPoint(random)
@@ -112,7 +119,10 @@ export function createRandomPerfEntities(
         id,
         type,
         start,
-        end: [start[0] + Math.cos(angle) * length, start[1] + Math.sin(angle) * length],
+        end: [
+          start[0] + Math.cos(angle) * length,
+          start[1] + Math.sin(angle) * length,
+        ],
         style,
       })
       continue
@@ -123,7 +133,10 @@ export function createRandomPerfEntities(
       const points: [number, number][] = []
       const pointCount = 3 + Math.floor(random() * 4)
       for (let pointIndex = 0; pointIndex < pointCount; pointIndex += 1) {
-        points.push([x + between(random, -26, 26), y + between(random, -26, 26)])
+        points.push([
+          x + between(random, -26, 26),
+          y + between(random, -26, 26),
+        ])
       }
       entities.push({
         id,

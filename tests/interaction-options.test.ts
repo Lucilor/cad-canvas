@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'bun:test'
 import { testUuid } from './helpers'
 
 import { CadLine } from '../src/cad/entities/CadLine'
@@ -76,9 +76,9 @@ describe('validateInteractionOptions', () => {
     expect(() => validateInteractionOptions({ dragThreshold: -1 })).toThrow(
       'Invalid CadCanvas interaction.dragThreshold: expected a finite number >= 0',
     )
-    expect(() => validateInteractionOptions({ hitTolerance: Number.NaN })).toThrow(
-      TypeError,
-    )
+    expect(() =>
+      validateInteractionOptions({ hitTolerance: Number.NaN }),
+    ).toThrow(TypeError)
     expect(() => validateInteractionOptions({ hitTolerance: '6' })).toThrow(
       TypeError,
     )
@@ -167,9 +167,7 @@ describe('entity interaction fields', () => {
     )
     expect(() =>
       validateEntity({ ...lineInput, hoverStyle: { opacity: -0.1 } }),
-    ).toThrow(
-      `${prefix}hoverStyle.opacity must be between 0 and 1`,
-    )
+    ).toThrow(`${prefix}hoverStyle.opacity must be between 0 and 1`)
     expect(() =>
       validateEntity({ ...lineInput, draggingStyle: 'highlight' }),
     ).toThrow(`${prefix}draggingStyle must be an object`)

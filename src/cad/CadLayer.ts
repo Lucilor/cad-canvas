@@ -46,9 +46,7 @@ export class CadLayer {
       throw new TypeError('Layer must be an object with a name')
     }
     this._id =
-      data.id === undefined
-        ? createCadUuid()
-        : readCadUuid(data.id, 'Layer id')
+      data.id === undefined ? createCadUuid() : readCadUuid(data.id, 'Layer id')
     this.name = parseLayerName(data.name)
     this.color = parseLayerColor(
       data.color ?? CAD_DEFAULT_ACI_COLOR,
@@ -84,15 +82,18 @@ export class CadLayer {
       locked: this.locked,
     }
     if (update !== undefined) {
-      if (typeof update !== 'object' || update === null || Array.isArray(update)) {
+      if (
+        typeof update !== 'object' ||
+        update === null ||
+        Array.isArray(update)
+      ) {
         throw new TypeError('Layer update must be an object')
       }
       next = {
         id: this.id,
         name: this.name,
         color: update.color === undefined ? this.color : update.color,
-        visible:
-          update.visible === undefined ? this.visible : update.visible,
+        visible: update.visible === undefined ? this.visible : update.visible,
         locked: update.locked === undefined ? this.locked : update.locked,
       }
     }

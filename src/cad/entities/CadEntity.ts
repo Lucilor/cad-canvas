@@ -151,9 +151,7 @@ export abstract class CadEntity {
   }
 
   /** Returns the entity's transform matrix, matching Leafer's `getTransform`. */
-  getTransform(
-    relative?: ILocationType | ILeaf | CadEntity,
-  ): IMatrixData {
+  getTransform(relative?: ILocationType | ILeaf | CadEntity): IMatrixData {
     return this.element.getTransform(resolveLeaferRelative(relative))
   }
 

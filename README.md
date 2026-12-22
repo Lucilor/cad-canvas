@@ -24,15 +24,21 @@
 - **JSON 文档与自定义属性**：`exportDocument()` / `exportToJson()` 导出格式版本、画布、图层、块定义与实例、全部实体以及独立的自定义属性；CAD 颜色统一导出为小写六位 `#rrggbb` 字符串或 ACI 索引数字。`importJson()` / `importDocument()` 先完整校验再原子替换，失败不会改动当前文档。业务属性只保存在 `properties` 中，不会混入内置 CAD 字段。
 - **UUID 标识**：`CadCanvas`、`CadLayer` 和所有 `CadEntity` 都有 `id`，缺省时自动生成 UUID v4。图层和画布显式传入的 id 必须是 UUID；实体为兼容旧图纸仍接受调用方显式给出的任意非空字符串 id。`resetIds()` 为实例重新标识，`clone(..., { resetId: true })` 让副本使用新标识，默认克隆保留原标识。
 - **按需渲染**：单个实体可通过 `visible: false` 隐藏，整个图层可通过 `visible: false` 隐藏；隐藏实体和隐藏图层都不会进入渲染、命中或 `fitToView()` 的包围盒。
+- **Bun 工具链**：开发、构建、预览、类型检查、测试、lint 和格式化全部由 Bun 1.5 驱动（`Bun.serve`、`Bun.build`、`bun check`、`bun test`、`bun lint`、`bun fmt`），无需 Vite、Vitest 或 oxlint；仅在发布到 npm 时保留官方 `npm publish` 以满足 Trusted Publishing 的 OIDC 要求。
+- **Git hooks**：`.githooks/` 中版本化的 `pre-commit`、`commit-msg`、`pre-push` 由 `bun install` 的 `prepare` 自动启用，不依赖 Husky 等额外工具。
 
 ## 快速开始
+
+环境要求：**Bun 1.5 或更新版本**。仓库的脚本、测试和构建均以 Bun 为唯一运行时。
 
 ```bash
 bun install
 bun run dev
 ```
 
-打开 Vite 输出的本地地址即可查看演示页，访问 `/perf.html`（或点击顶栏“性能测试”）打开性能测试页。演示页包含 7 个演示图层（画布还会自动补齐默认 `'0'` 层）、22 个初始实体，支持图层显示/隐藏、锁定隔离、ACI 色切换、实体交互、框选、组合、块定义/插入/分解、样式切换、变形面板、工具栏缩放、适应视图以及实时 CAD 坐标读数。
+`bun install` 还会通过 `prepare` 自动把当前仓库的 `core.hooksPath` 设为 `.githooks`，从而启用 Git hooks；如果不需要 hooks，可运行 `git config --unset core.hooksPath` 并删除或改名 `prepare` 脚本。
+
+在终端输出的本地地址（默认 `http://localhost:5173`；可用 `PORT=xxxx bun run dev` 覆盖）查看演示页，访问 `/perf.html`（或点击顶栏“性能测试”）打开性能测试页。演示页包含 7 个演示图层（画布还会自动补齐默认 `'0'` 层）、22 个初始实体，支持图层显示/隐藏、锁定隔离、ACI 色切换、实体交互、框选、组合、块定义/插入/分解、样式切换、变形面板、工具栏缩放、适应视图以及实时 CAD 坐标读数。
 
 在项目中使用：
 
@@ -475,10 +481,12 @@ canvas.removeBlock('WIDGET') // 仅在没有任何实例引用该定义后允许
 ## 本地演示
 
 ```bash
-bun run dev        # Vite 开发服务器
-bun run build:demo # 输出静态演示到 dist-demo/
-bun run preview    # 预览 dist-demo/
+bun run dev        # Bun 全栈开发服务器（HTML 入口自动打包 + HMR，默认 :5173）
+bun run build:demo # Bun.build 多页生产构建，输出到 dist-demo/
+bun run preview    # Bun.serve 预览 dist-demo/（默认 :4173）
 ```
+
+`bun run dev` 由 `scripts/dev.ts` 使用 `Bun.serve({ development: true })` 直接托管 `index.html` 和 `perf.html`，源文件改动后自动热更新。`bun run preview` 需要先执行 `bun run build:demo`；同样支持 `PORT` 环境变量，并以 `dist-demo/` 为根目录、拒绝路径穿越。
 
 演示页（`index.html` + `src/main.ts` + `src/demo.css`）展示：
 
@@ -512,16 +520,27 @@ bun run preview    # 预览 dist-demo/
 
 ## 脚本与构建
 
+需要 Bun 1.5+，配置位于 `bunfig.toml`（`bun test` 预加载 `tests/setup.ts`，`bun fmt` 使用 80 列、无分号、单引号）。
+
 ```bash
-bun run typecheck    # TypeScript 项目引用检查
-bun run test         # Vitest（几何、视口、校验、实体类、变形、样式、颜色/图层与相交/交互辅助）
-bun run lint         # oxlint
-bun run build        # 类库构建：ESM + 类型声明 + source map
-bun run build:demo   # 演示页与性能测试页的多页生产构建（输出到 dist-demo/）
+bun run dev          # Bun.serve 开发服务器 + HTML 入口打包/HMR
+bun run typecheck    # bun check（TypeScript 项目引用检查）
+bun run test         # bun test（几何、视口、校验、实体类、变形、样式、颜色/图层与相交/交互辅助）
+bun run lint         # Bun 内置 linter（bun lint --no-script）
+bun run format       # bun fmt src tests scripts
+bun run format:check # bun fmt --check src tests scripts
+bun run build        # bun check + Bun.build 类库（ESM/source map）+ tsc 类型声明
+bun run build:lib    # 仅 Bun.build 类库脚本
+bun run build:types  # 仅生成类型声明
+bun run build:demo   # Bun.build 多页演示构建（输出到 dist-demo/）
+bun run preview      # Bun.serve 静态预览 dist-demo/
+bun run hooks:install # 启用 .githooks/（bun install 会通过 prepare 自动执行）
+bun run hooks:check   # Git pre-commit 使用：格式检查 + lint + 类型检查
+bun run hooks:verify  # Git pre-push 使用：hooks:check + 测试 + 类库/演示构建
 bun run prepack      # lint + 完整类库构建（打包前自动执行）
 ```
 
-类库会输出到 `dist/`，入口为 `dist/index.js`，类型入口为 `dist/index.d.ts`；`package.json` 的 `files` 仅包含 `dist/`。
+类库会输出到 `dist/`，入口为 `dist/index.js`，类型入口为 `dist/index.d.ts`；`package.json` 的 `files` 仅包含 `dist/`。类库由 `scripts/build-lib.ts` 调用 `Bun.build` 生成（关闭 tree-shaking 以保留 Leafer 插件的副作用导入），声明文件由 `tsc -p tsconfig.lib.json` 生成。演示页与性能测试页以 HTML 为入口由 `scripts/build-demo.ts` 一次性构建，资源带 hash 并拆分共享 chunk。
 
 类库构建将 Leafer 相关导入标记为 external，不会打进产物。运行时依赖为以下固定版本（均为 `2.3.5`）：
 
@@ -529,9 +548,23 @@ bun run prepack      # lint + 完整类库构建（打包前自动执行）
 - `@leafer-in/viewport`（视口平移/缩放）
 - `@leafer-in/scale-fixed`（缩放时保持线宽）
 
+### Git hooks
+
+仓库使用 Git 原生的 `core.hooksPath`，hook 文件位于 `.githooks/` 并随仓库版本化。安装依赖时根 `prepare` 会调用 `bun run hooks:install` 设置本地配置；也可以手动执行。安装脚本在不是 Git 工作树（例如从 npm tarball 解包）时会安静跳过。
+
+Windows 原生环境同样可用：需要安装 Bun for Windows 并确保 `bun` 在 PATH 中，Git for Windows 会用自带的 `sh` 执行 hooks。仓库的 `.gitattributes` 强制使用 LF 换行，避免 shell hook 的 shebang 在 Windows 检出时被转换成 CRLF。在 WSL 中开发时，则应在当前 Linux 发行版内安装 Bun。
+
+| Hook | 执行的检查 | 说明 |
+| --- | --- | --- |
+| `pre-commit` | `bun run hooks:check` | `bun fmt --check src tests scripts`、`bun lint --no-script`、`bun check` |
+| `commit-msg` | `scripts/check-commit-message.ts` | 要求 Conventional Commits 标题，如 `feat(canvas): add layer visibility controls`；允许 `feat!:`、`fix(scope)!:` 以及 Merge、Revert、`fixup!`、`squash!`、`amend!` 自动生成的消息 |
+| `pre-push` | `bun run hooks:verify` | 先重复 pre-commit 检查，再运行 `bun test`、`bun run build` 和 `bun run build:demo` |
+
+提交信息允许的 `type` 为 `build`、`chore`、`ci`、`docs`、`feat`、`fix`、`perf`、`refactor`、`revert`、`style`、`test`。紧急情况下可以临时使用 `git commit --no-verify` 或 `git push --no-verify` 跳过本地检查；推送到 GitHub 后，发布工作流仍会执行对应的格式、类型、测试、lint 和构建检查。
+
 ## 发布
 
-包名为 `@lucilor/cad-canvas`，当前版本 `0.1.0-beta.1`（beta）。推送到 npm 由 [`.github/workflows/publish.yml`](.github/workflows/publish.yml) 自动完成：推送 `v*` 标签后，workflow 会校验标签与 `package.json` 版本一致，依次运行类型检查、测试、lint、类库与演示构建，再通过 npm Trusted Publishing（OIDC）执行带 provenance 的 `npm publish`。
+包名为 `@lucilor/cad-canvas`，当前版本 `0.1.0-beta.1`（beta）。推送到 npm 由 [`.github/workflows/publish.yml`](.github/workflows/publish.yml) 自动完成：推送 `v*` 标签后，workflow 会校验标签与 `package.json` 版本一致，依次运行格式化检查、类型检查、测试、lint、类库与演示构建，再用 `bun pm pack --dry-run` 检查包内容，最后通过 npm Trusted Publishing（OIDC）执行带 provenance 的 `npm publish`。工作流的 Bun 步骤使用 Bun 1.5.0；由于 `bun publish` 暂不支持 npm Trusted Publishing，只有最后一步发布保留 Node.js 24 与 `npm publish`。
 
 当前 beta 版本使用 `beta` dist-tag（`npm install @lucilor/cad-canvas@beta`）；正式版本自动发布到 `latest`，beta 不会覆盖 `latest`。
 
@@ -555,6 +588,20 @@ git push origin main --follow-tags
 ## 项目结构
 
 ```text
+.githooks/
+  pre-commit          # 格式、lint、类型检查
+  commit-msg          # Conventional Commits 标题校验
+  pre-push            # 完整验证：pre-commit 检查 + 测试 + 构建
+bunfig.toml           # bun test 预加载与 bun fmt 配置
+index.html            # 演示页入口
+perf.html             # 性能测试页入口
+scripts/
+  check-commit-message.ts # commit-msg 校验器（可测试的纯函数 + CLI）
+  install-hooks.ts    # 设置 core.hooksPath=.githooks 并补齐执行权限
+  dev.ts              # Bun.serve 开发服务器（HTML 入口打包 + HMR）
+  build-lib.ts        # Bun.build 类库构建脚本
+  build-demo.ts       # Bun.build 演示与性能页多页构建脚本
+  preview.ts          # dist-demo/ 静态预览服务器
 src/
   index.ts            # 类库公开入口
   cad/
@@ -582,7 +629,8 @@ src/
   perf-data.ts        # 性能测试用的随机实体生成与抽样函数
   perf.ts             # 性能测试页交互与指标面板
   perf.css            # 性能测试页样式
-  index.html / perf.html # 演示页 / 性能测试页入口
+tests/
+  setup.ts            # bun test 预加载：Leafer 无 DOM 测试适配
 ```
 
 ## 当前范围

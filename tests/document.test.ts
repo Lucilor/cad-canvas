@@ -1,7 +1,10 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'bun:test'
 import { testUuid } from './helpers'
 
-import { createBlockDefinition, createBlockInstanceEntities } from '../src/cad/blocks'
+import {
+  createBlockDefinition,
+  createBlockInstanceEntities,
+} from '../src/cad/blocks'
 import { CadLayer } from '../src/cad/CadLayer'
 import {
   CAD_DOCUMENT_FORMAT,
@@ -24,7 +27,12 @@ function makeDocument(): CadDocument {
     radius: 0.5,
     properties: { role: 'definition-source' },
   })
-  const block = createBlockDefinition('BOLT', [depthSource], [depthSource.id], [1, 0])
+  const block = createBlockDefinition(
+    'BOLT',
+    [depthSource],
+    [depthSource.id],
+    [1, 0],
+  )
   const instanceId = 'insert-1'
   const [member] = createBlockInstanceEntities(block, instanceId, [20, 30], {
     layer: 'WALLS',
@@ -58,7 +66,12 @@ function makeDocument(): CadDocument {
     layer: 'WALLS',
     groupId: 'pair-1',
     color: 1,
-    style: { stroke: '#abcdef', fill: '#102030', strokeWidth: 2.5, lineCap: 'round' },
+    style: {
+      stroke: '#abcdef',
+      fill: '#102030',
+      strokeWidth: 2.5,
+      lineCap: 'round',
+    },
     hoverStyle: { stroke: '#ff0000', opacity: 0.75 },
     interactive: false,
     draggable: false,
@@ -69,11 +82,22 @@ function makeDocument(): CadDocument {
     canvasId: testUuid('canvas'),
     properties: {
       title: 'CAD 文档',
-      settings: { grid: true, unit: 'mm', count: 2, camera: null, revisions: [1, 2] },
+      settings: {
+        grid: true,
+        unit: 'mm',
+        count: 2,
+        camera: null,
+        revisions: [1, 2],
+      },
     },
     layers: [
       new CadLayer({ name: '0' }).toObject(),
-      new CadLayer({ id: testUuid('wall-layer'), name: 'WALLS', color: '#336699', locked: true }).toObject(),
+      new CadLayer({
+        id: testUuid('wall-layer'),
+        name: 'WALLS',
+        color: '#336699',
+        locked: true,
+      }).toObject(),
     ],
     blocks: [block],
     blockInstances: [
@@ -94,7 +118,9 @@ function clone<T>(value: T): T {
 }
 
 function expectInvalid(document: unknown, pattern?: RegExp): void {
-  expect(() => normalizeCadDocument(document)).toThrow(pattern ?? /Invalid CAD document/)
+  expect(() => normalizeCadDocument(document)).toThrow(
+    pattern ?? /Invalid CAD document/,
+  )
 }
 
 describe('CAD document normalization and serialization', () => {
@@ -115,10 +141,17 @@ describe('CAD document normalization and serialization', () => {
         settings: { revisions: [1, 2], camera: null },
       },
       blockInstances: [
-        { id: 'insert-1', blockName: 'BOLT', entityIds: [source.entities[2]!.id], layer: 'WALLS' },
+        {
+          id: 'insert-1',
+          blockName: 'BOLT',
+          entityIds: [source.entities[2]!.id],
+          layer: 'WALLS',
+        },
       ],
     })
-    const line = normalized.entities.find((entity) => entity.id === testUuid('first'))
+    const line = normalized.entities.find(
+      (entity) => entity.id === testUuid('first'),
+    )
     expect(line).toMatchObject({
       type: 'line',
       layer: 'WALLS',
@@ -130,7 +163,9 @@ describe('CAD document normalization and serialization', () => {
         metadata: { active: true, revision: 3, note: null, zero: 0 },
       },
     })
-    const polyline = normalized.entities.find((entity) => entity.id === testUuid('second'))
+    const polyline = normalized.entities.find(
+      (entity) => entity.id === testUuid('second'),
+    )
     expect(polyline).toMatchObject({
       closed: true,
       style: { fill: '#102030', strokeWidth: 2.5, lineCap: 'round' },
@@ -138,7 +173,9 @@ describe('CAD document normalization and serialization', () => {
       interactive: false,
       draggable: false,
     })
-    const member = normalized.entities.find((entity) => entity.id === source.entities[2]!.id)
+    const member = normalized.entities.find(
+      (entity) => entity.id === source.entities[2]!.id,
+    )
     expect(member).toMatchObject({
       type: 'circle',
       blockName: 'BOLT',
@@ -147,8 +184,12 @@ describe('CAD document normalization and serialization', () => {
       properties: { role: 'definition-source' },
     })
     expect('groupId' in member!).toBe(false)
-    expect(normalized.blocks[0]!.entities[0]!.properties).toEqual({ role: 'definition-source' })
-    expect(normalized.blocks[0]!.entities[0]!.id).not.toBe(testUuid('definition-source'))
+    expect(normalized.blocks[0]!.entities[0]!.properties).toEqual({
+      role: 'definition-source',
+    })
+    expect(normalized.blocks[0]!.entities[0]!.id).not.toBe(
+      testUuid('definition-source'),
+    )
   })
 
   it('exports every built-in CAD color as lowercase hex or an ACI index', () => {
@@ -201,9 +242,13 @@ describe('CAD document normalization and serialization', () => {
     expect(normalized.blocks).toEqual(snapshot.blocks)
     expect(normalized.layers[0]!.locked).toBe(false)
 
-    ;(normalized.properties.settings as { revisions: number[] }).revisions.push(100)
+    ;(normalized.properties.settings as { revisions: number[] }).revisions.push(
+      100,
+    )
     ;(normalized.entities[0]!.properties!.tags as string[]).push('changed')
-    ;(normalized.entities[1] as unknown as { points: number[][] }).points[0]![0] = 999
+    ;(
+      normalized.entities[1] as unknown as { points: number[][] }
+    ).points[0]![0] = 999
     normalized.layers[0]!.locked = true
     const parsed = parseCadDocument(snapshotText)
     expect(parsed).toEqual(snapshot)
@@ -236,9 +281,15 @@ describe('CAD document normalization and serialization', () => {
     const fixture = makeDocument()
     const compact = JSON.stringify(fixture)
     expect(parseCadDocument(compact)).toEqual(normalizeCadDocument(fixture))
-    expect(parseCadDocument(`\ufeff${compact}`)).toEqual(normalizeCadDocument(fixture))
-    expect(() => parseCadDocument(`\ufeff\ufeff${compact}`)).toThrow(/Invalid CAD document JSON/)
-    expect(parseCadDocument('\r\n\t  ' + compact + '\n')).toEqual(normalizeCadDocument(fixture))
+    expect(parseCadDocument(`\ufeff${compact}`)).toEqual(
+      normalizeCadDocument(fixture),
+    )
+    expect(() => parseCadDocument(`\ufeff\ufeff${compact}`)).toThrow(
+      /Invalid CAD document JSON/,
+    )
+    expect(parseCadDocument('\r\n\t  ' + compact + '\n')).toEqual(
+      normalizeCadDocument(fixture),
+    )
     expect(serializeCadDocument(fixture).endsWith('\n')).toBe(true)
   })
 
@@ -254,7 +305,8 @@ describe('CAD document normalization and serialization', () => {
     })
     expect(first.canvasId).toMatch(UUID_V4)
     expect(first.layers).toHaveLength(1)
-    expect(first.layers[0]).toMatchObject({ name: '0', id: expect.stringMatching(UUID_V4) })
+    expect(first.layers[0]).toMatchObject({ name: '0' })
+    expect(first.layers[0]!.id).toMatch(UUID_V4)
     expect(normalizeCadDocument(first)).toEqual(first)
   })
 
@@ -267,7 +319,9 @@ describe('CAD document normalization and serialization', () => {
     const parsed = parseCadDocument(text)
     expect(Object.getPrototypeOf(parsed.properties)).toBe(Object.prototype)
     expect(Object.hasOwn(parsed.properties, '__proto__')).toBe(true)
-    expect(Object.getOwnPropertyDescriptor(parsed.properties, '__proto__')?.value).toEqual({ polluted: 'yes' })
+    expect(
+      Object.getOwnPropertyDescriptor(parsed.properties, '__proto__')?.value,
+    ).toEqual({ polluted: 'yes' })
     expect(({} as Record<string, unknown>).polluted).toBeUndefined()
     expect(serializeCadDocument(parsed)).toContain('"__proto__": {')
     expect(parseCadDocument(serializeCadDocument(parsed))).toEqual(parsed)
@@ -275,9 +329,11 @@ describe('CAD document normalization and serialization', () => {
 })
 
 describe('CAD document validation', () => {
-  it.each([null, undefined, 42, 'text', [], true])('rejects non-object input %j', (input) => {
-    expectInvalid(input, /expected an object/)
-  })
+  for (const input of [null, undefined, 42, 'text', [], true]) {
+    it(`rejects non-object input ${JSON.stringify(input)}`, () => {
+      expectInvalid(input, /expected an object/)
+    })
+  }
 
   it('rejects unsupported format or version, unknown fields, and malformed structure', () => {
     const base = makeDocument()
@@ -304,12 +360,36 @@ describe('CAD document validation', () => {
       [{ ...base, layers: { length: 2 } }, /layers must be an array/],
       [{ ...base, layers: [base.layers[1]] }, /default layer "0"/],
       [{ ...base, layers: [{ ...base.layers[0], name: '  ' }] }, /Layer name/],
-      [{ ...base, layers: [base.layers[0], { ...base.layers[1], id: base.layers[0]!.id, name: 'OTHER' }] }, /duplicate layer id/],
-      [{ ...base, layers: [base.layers[0], { ...base.layers[1], name: '0' }] }, /duplicate layer name/],
+      [
+        {
+          ...base,
+          layers: [
+            base.layers[0],
+            { ...base.layers[1], id: base.layers[0]!.id, name: 'OTHER' },
+          ],
+        },
+        /duplicate layer id/,
+      ],
+      [
+        { ...base, layers: [base.layers[0], { ...base.layers[1], name: '0' }] },
+        /duplicate layer name/,
+      ],
       [{ ...base, layers: [{ ...base.layers[0], id: 'not-a-uuid' }] }, /UUID/],
-      [{ ...base, layers: [{ ...base.layers[0], custom: true }] }, /unknown field custom/],
-      [{ ...base, layers: [{ ...base.layers[0], color: 'not-a-color' }] }, /color/],
-      [{ ...base, layers: [base.layers[0], { ...base.layers[1], visible: 'yes' }] }, /visible must be a boolean/],
+      [
+        { ...base, layers: [{ ...base.layers[0], custom: true }] },
+        /unknown field custom/,
+      ],
+      [
+        { ...base, layers: [{ ...base.layers[0], color: 'not-a-color' }] },
+        /color/,
+      ],
+      [
+        {
+          ...base,
+          layers: [base.layers[0], { ...base.layers[1], visible: 'yes' }],
+        },
+        /visible must be a boolean/,
+      ],
     ]
     for (const [variant, pattern] of bad) expectInvalid(variant, pattern)
   })
@@ -319,16 +399,40 @@ describe('CAD document validation', () => {
     const line = base.entities[0]!
     const bad: Array<[unknown, RegExp]> = [
       [{ ...base, entities: 'none' }, /entities must be an array/],
-      [{ ...base, entities: [{ ...line, id: '   ' }] }, /id must be a non-empty string/],
+      [
+        { ...base, entities: [{ ...line, id: '   ' }] },
+        /id must be a non-empty string/,
+      ],
       [{ ...base, entities: [line, { ...line }] }, /duplicate entity id/],
-      [{ ...base, entities: [{ ...line, owner: 'nobody' }] }, /unknown field owner/],
-      [{ ...base, entities: [{ ...line, properties: { n: Infinity } }] }, /numbers must be finite/],
-      [{ ...base, entities: [{ ...line, properties: null }] }, /plain JSON object/],
-      [{ ...base, entities: [{ ...line, layer: 'UNKNOWN' }] }, /unknown layer "UNKNOWN"/],
-      [{ ...base, entities: [{ ...line, groupId: 'alone' }] }, /at least two entities/],
+      [
+        { ...base, entities: [{ ...line, owner: 'nobody' }] },
+        /unknown field owner/,
+      ],
+      [
+        { ...base, entities: [{ ...line, properties: { n: Infinity } }] },
+        /numbers must be finite/,
+      ],
+      [
+        { ...base, entities: [{ ...line, properties: null }] },
+        /plain JSON object/,
+      ],
+      [
+        { ...base, entities: [{ ...line, layer: 'UNKNOWN' }] },
+        /unknown layer "UNKNOWN"/,
+      ],
+      [
+        { ...base, entities: [{ ...line, groupId: 'alone' }] },
+        /at least two entities/,
+      ],
       [{ ...base, entities: [line] }, /group "pair-1"|at least two entities/],
-      [{ ...base, entities: [{ ...line, start: [0, Infinity] }] }, /finite number/],
-      [{ ...base, entities: [{ ...line, id: undefined }] }, /at least two entities/],
+      [
+        { ...base, entities: [{ ...line, start: [0, Infinity] }] },
+        /finite number/,
+      ],
+      [
+        { ...base, entities: [{ ...line, id: undefined }] },
+        /at least two entities/,
+      ],
     ]
     for (const [variant, pattern] of bad) expectInvalid(variant, pattern)
   })
@@ -360,28 +464,108 @@ describe('CAD document validation', () => {
     const base = makeDocument()
     const member = base.entities[2]!
     const instance = base.blockInstances[0]!
-    const replace = (change: Record<string, unknown>) => ({ ...base, ...change })
+    const replace = (change: Record<string, unknown>) => ({
+      ...base,
+      ...change,
+    })
     const bad: Array<[unknown, RegExp]> = [
-      [replace({ blocks: [{ ...base.blocks[0]!, custom: 1 }] }), /blocks\[0\] contains unknown field custom/],
-      [replace({ blocks: [{ ...base.blocks[0]!, name: '' }] }), /Block definition name/],
-      [replace({ blocks: [base.blocks[0]!, { ...base.blocks[0]! }] }), /duplicate block name/],
-      [replace({ blocks: [{ ...base.blocks[0]!, basePoint: [0, NaN] }] }), /finite \[x, y\]/],
-      [replace({ blocks: [{ ...base.blocks[0]!, entities: [] }] }), /entities must be a non-empty array|non-empty array/],
-      [replace({ blocks: [{ ...base.blocks[0]!, entities: [{ ...base.blocks[0]!.entities[0]!, custom: true }] }] }), /unknown field custom|blocks\[0\]/],
+      [
+        replace({ blocks: [{ ...base.blocks[0]!, custom: 1 }] }),
+        /blocks\[0\] contains unknown field custom/,
+      ],
+      [
+        replace({ blocks: [{ ...base.blocks[0]!, name: '' }] }),
+        /Block definition name/,
+      ],
+      [
+        replace({ blocks: [base.blocks[0]!, { ...base.blocks[0]! }] }),
+        /duplicate block name/,
+      ],
+      [
+        replace({ blocks: [{ ...base.blocks[0]!, basePoint: [0, NaN] }] }),
+        /finite \[x, y\]/,
+      ],
+      [
+        replace({ blocks: [{ ...base.blocks[0]!, entities: [] }] }),
+        /entities must be a non-empty array|non-empty array/,
+      ],
+      [
+        replace({
+          blocks: [
+            {
+              ...base.blocks[0]!,
+              entities: [{ ...base.blocks[0]!.entities[0]!, custom: true }],
+            },
+          ],
+        }),
+        /unknown field custom|blocks\[0\]/,
+      ],
       [replace({ blocks: [] }), /unknown block definition/],
-      [replace({ blockInstances: [{ ...instance, id: '' }] }), /blockInstances\[0\]\.id/],
-      [replace({ blockInstances: [{ ...instance, id: 'other' }] }), /unknown block instance|does not belong/],
-      [replace({ blockInstances: [instance, { ...instance }] }), /duplicate block instance id/],
-      [replace({ blockInstances: [{ ...instance, entityIds: [] }] }), /non-empty array/],
-      [replace({ blockInstances: [{ ...instance, entityIds: ['missing'] }] }), /missing|unknown entity/],
-      [replace({ blockInstances: [{ ...instance, entityIds: [member.id, member.id] }] }), /duplicate/],
-      [replace({ blockInstances: [{ ...instance, layer: 'UNKNOWN' }] }), /unknown layer/],
-      [replace({ blockInstances: [{ ...instance, color: 'bogus' }] }), /color|Color/],
-      [replace({ blockInstances: [{ ...instance, extra: true }] }), /contains unknown field extra/],
+      [
+        replace({ blockInstances: [{ ...instance, id: '' }] }),
+        /blockInstances\[0\]\.id/,
+      ],
+      [
+        replace({ blockInstances: [{ ...instance, id: 'other' }] }),
+        /unknown block instance|does not belong/,
+      ],
+      [
+        replace({ blockInstances: [instance, { ...instance }] }),
+        /duplicate block instance id/,
+      ],
+      [
+        replace({ blockInstances: [{ ...instance, entityIds: [] }] }),
+        /non-empty array/,
+      ],
+      [
+        replace({ blockInstances: [{ ...instance, entityIds: ['missing'] }] }),
+        /missing|unknown entity/,
+      ],
+      [
+        replace({
+          blockInstances: [{ ...instance, entityIds: [member.id, member.id] }],
+        }),
+        /duplicate/,
+      ],
+      [
+        replace({ blockInstances: [{ ...instance, layer: 'UNKNOWN' }] }),
+        /unknown layer/,
+      ],
+      [
+        replace({ blockInstances: [{ ...instance, color: 'bogus' }] }),
+        /color|Color/,
+      ],
+      [
+        replace({ blockInstances: [{ ...instance, extra: true }] }),
+        /contains unknown field extra/,
+      ],
       [replace({ blockInstances: [] }), /unknown block instance/],
-      [replace({ entities: base.entities.map((entity) => entity === member ? { ...entity, blockName: 'OTHER' } : entity) }), /mismatched blockName/],
-      [replace({ entities: base.entities.map((entity) => entity === member ? { ...entity, groupId: 'pair-1' } : entity) }), /both a group and a block/],
-      [replace({ entities: base.entities.map((entity) => entity === member ? { ...entity, blockInstanceId: 'missing' } : entity) }), /unknown block instance "missing"/],
+      [
+        replace({
+          entities: base.entities.map((entity) =>
+            entity === member ? { ...entity, blockName: 'OTHER' } : entity,
+          ),
+        }),
+        /mismatched blockName/,
+      ],
+      [
+        replace({
+          entities: base.entities.map((entity) =>
+            entity === member ? { ...entity, groupId: 'pair-1' } : entity,
+          ),
+        }),
+        /both a group and a block/,
+      ],
+      [
+        replace({
+          entities: base.entities.map((entity) =>
+            entity === member
+              ? { ...entity, blockInstanceId: 'missing' }
+              : entity,
+          ),
+        }),
+        /unknown block instance "missing"/,
+      ],
     ]
     for (const [variant, pattern] of bad) expectInvalid(variant, pattern)
   })
@@ -407,29 +591,42 @@ describe('CAD document validation', () => {
       return error
     }
 
-    expect(check(() => parseCadDocument(null as never), 'INVALID_JSON', '$'))
-      .toHaveProperty('message', expect.stringContaining('must be a string'))
-    expect(check(() => parseCadDocument(''), 'INVALID_JSON', '$').message)
-      .toContain('input is empty')
-    expect(check(() => parseCadDocument(' \n\t'), 'INVALID_JSON', '$').message)
-      .toContain('input is empty')
-    const malformed = check(() => parseCadDocument('{broken'), 'INVALID_JSON', '$')
+    expect(
+      check(() => parseCadDocument(null as never), 'INVALID_JSON', '$'),
+    ).toHaveProperty('message', expect.stringContaining('must be a string'))
+    expect(
+      check(() => parseCadDocument(''), 'INVALID_JSON', '$').message,
+    ).toContain('input is empty')
+    expect(
+      check(() => parseCadDocument(' \n\t'), 'INVALID_JSON', '$').message,
+    ).toContain('input is empty')
+    const malformed = check(
+      () => parseCadDocument('{broken'),
+      'INVALID_JSON',
+      '$',
+    )
     expect(malformed.message).toContain('Invalid CAD document JSON')
     expect(malformed.cause).toBeInstanceOf(SyntaxError)
-    expect(check(() => parseCadDocument('[]'), 'INVALID_DOCUMENT', '$').message)
-      .toContain('expected an object')
-    expect(check(() => parseCadDocument('null'), 'INVALID_DOCUMENT', '$').message)
-      .toContain('expected an object')
-    expect(check(
-      () => parseCadDocument('{"format":"other","version":1}'),
-      'UNSUPPORTED_FORMAT',
-      'format',
-    ).message).toContain('format must be "cad-canvas"')
-    expect(check(
-      () => parseCadDocument('{"format":"cad-canvas","version":999}'),
-      'UNSUPPORTED_VERSION',
-      'version',
-    ).message).toContain('version 999 is not supported')
+    expect(
+      check(() => parseCadDocument('[]'), 'INVALID_DOCUMENT', '$').message,
+    ).toContain('expected an object')
+    expect(
+      check(() => parseCadDocument('null'), 'INVALID_DOCUMENT', '$').message,
+    ).toContain('expected an object')
+    expect(
+      check(
+        () => parseCadDocument('{"format":"other","version":1}'),
+        'UNSUPPORTED_FORMAT',
+        'format',
+      ).message,
+    ).toContain('format must be "cad-canvas"')
+    expect(
+      check(
+        () => parseCadDocument('{"format":"cad-canvas","version":999}'),
+        'UNSUPPORTED_VERSION',
+        'version',
+      ).message,
+    ).toContain('version 999 is not supported')
     const nested = check(
       () => normalizeCadDocument({ ...makeDocument(), layers: 'none' }),
       'INVALID_DOCUMENT',
@@ -437,10 +634,11 @@ describe('CAD document validation', () => {
     )
     expect(nested.message).toContain('layers must be an array')
     const entity = check(
-      () => normalizeCadDocument({
-        ...makeDocument(),
-        entities: [{ type: 'circle', center: [0, 0], radius: 0 }],
-      }),
+      () =>
+        normalizeCadDocument({
+          ...makeDocument(),
+          entities: [{ type: 'circle', center: [0, 0], radius: 0 }],
+        }),
       'INVALID_DOCUMENT',
       'entities[0]',
     )

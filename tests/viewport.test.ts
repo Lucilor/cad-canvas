@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'bun:test'
 
 import {
   MAX_CAD_ZOOM,
@@ -99,17 +99,17 @@ describe('fitBoundsToViewport', () => {
     )
     expect(tiny?.zoom).toBe(MIN_CAD_ZOOM)
 
-    expect(() => fitBoundsToViewport(
-      { minX: 0, minY: 0, maxX: 10, maxY: 10 },
-      0,
-      100,
-    )).toThrow(RangeError)
-    expect(() => fitBoundsToViewport(
-      { minX: 0, minY: 0, maxX: 10, maxY: 10 },
-      100,
-      100,
-      -1,
-    )).toThrow(RangeError)
+    expect(() =>
+      fitBoundsToViewport({ minX: 0, minY: 0, maxX: 10, maxY: 10 }, 0, 100),
+    ).toThrow(RangeError)
+    expect(() =>
+      fitBoundsToViewport(
+        { minX: 0, minY: 0, maxX: 10, maxY: 10 },
+        100,
+        100,
+        -1,
+      ),
+    ).toThrow(RangeError)
   })
 
   it('caps the fitted zoom at the maximum supported zoom', () => {

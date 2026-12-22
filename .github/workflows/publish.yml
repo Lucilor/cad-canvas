@@ -26,9 +26,11 @@ jobs:
       - name: Set up Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
-          bun-version: 1.4.3
+          bun-version: 1.5.0
 
-      - name: Set up Node.js and npm registry
+      # `bun publish` does not support npm Trusted Publishing (OIDC) yet, so only
+      # the final publish step stays on npm. Everything else uses Bun.
+      - name: Set up Node.js for npm Trusted Publishing
         uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: '24'
@@ -37,6 +39,9 @@ jobs:
 
       - name: Install dependencies
         run: bun install --frozen-lockfile
+
+      - name: Check formatting
+        run: bun run format:check
 
       - name: Type check
         run: bun run typecheck
@@ -58,7 +63,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          version="$(node -p "require('./package.json').version")"
+          version="$(bun -e 'import pkg from "./package.json"; console.log(pkg.version)')"
           if [ "${GITHUB_REF_NAME}" != "v${version}" ]; then
             echo "::error::Tag ${GITHUB_REF_NAME} does not match package.json version v${version}"
             exit 1
@@ -77,7 +82,7 @@ jobs:
           echo "Publishing ${version} with npm dist-tag ${dist_tag}"
 
       - name: Inspect package contents
-        run: npm pack --dry-run
+        run: bun pm pack --dry-run
 
       - name: Publish with npm Trusted Publishing
         run: npm publish --access public --provenance --tag "${{ steps.release.outputs.dist_tag }}"

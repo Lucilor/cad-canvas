@@ -274,9 +274,14 @@ export function validateEntity(
   const base: CadEntityDataBase = { id }
   if (input.properties !== undefined) {
     try {
-      base.properties = cloneCadProperties(input.properties, 'entity properties')
+      base.properties = cloneCadProperties(
+        input.properties,
+        'entity properties',
+      )
     } catch (error) {
-      return fail(error instanceof Error ? error.message : 'properties is invalid')
+      return fail(
+        error instanceof Error ? error.message : 'properties is invalid',
+      )
     }
   }
 
@@ -324,11 +329,7 @@ export function validateEntity(
 
   const style = readOptionalStyle(input.style, fail, 'style')
   if (style !== undefined) base.style = style
-  for (const key of [
-    'hoverStyle',
-    'selectedStyle',
-    'draggingStyle',
-  ] as const) {
+  for (const key of ['hoverStyle', 'selectedStyle', 'draggingStyle'] as const) {
     const stateStyle = readOptionalStyle(input[key], fail, key)
     if (stateStyle !== undefined) base[key] = stateStyle
   }
@@ -432,7 +433,8 @@ export function cloneCadEntity(entity: CadEntityData): CadEntityData {
   if (entity.style !== undefined) base.style = { ...entity.style }
   if (entity.interactive !== undefined) base.interactive = entity.interactive
   if (entity.draggable !== undefined) base.draggable = entity.draggable
-  if (entity.hoverStyle !== undefined) base.hoverStyle = { ...entity.hoverStyle }
+  if (entity.hoverStyle !== undefined)
+    base.hoverStyle = { ...entity.hoverStyle }
   if (entity.selectedStyle !== undefined) {
     base.selectedStyle = { ...entity.selectedStyle }
   }

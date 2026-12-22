@@ -2,11 +2,7 @@ import { Group, Leafer, Path, type IUI } from 'leafer-ui'
 import '@leafer-in/scale-fixed'
 import '@leafer-in/viewport'
 
-import {
-  getSceneBounds,
-  buildPathData,
-  type CadBounds,
-} from './geometry'
+import { getSceneBounds, buildPathData, type CadBounds } from './geometry'
 import { createCadEntities } from './entities/factory'
 import type { CadEntity } from './entities/CadEntity'
 import { CadLayer } from './CadLayer'
@@ -166,7 +162,9 @@ function validateEventHandlers(value: unknown): CadCanvasEventHandlers {
       throw new TypeError(`Unknown CadCanvas event "${name}"`)
     }
     if (handler !== undefined && typeof handler !== 'function') {
-      throw new TypeError(`CadCanvas event handler "${name}" must be a function`)
+      throw new TypeError(
+        `CadCanvas event handler "${name}" must be a function`,
+      )
     }
   }
   return value as CadCanvasEventHandlers
@@ -204,7 +202,9 @@ function prepareInitialLayers(value: unknown): Map<string, CadLayer> {
         isRecord(input) &&
         input.id === undefined
       const layer =
-        input instanceof CadLayer ? input.clone() : new CadLayer(input as CadLayerData)
+        input instanceof CadLayer
+          ? input.clone()
+          : new CadLayer(input as CadLayerData)
       if (layers.has(layer.name)) {
         throw new RangeError(`CAD layer "${layer.name}" already exists`)
       }
@@ -217,15 +217,15 @@ function prepareInitialLayers(value: unknown): Map<string, CadLayer> {
     }
   }
   if (!layers.has('0')) {
-    layers.set(
-      '0',
-      new CadLayer({ name: '0', color: CAD_DEFAULT_ACI_COLOR }),
-    )
+    layers.set('0', new CadLayer({ name: '0', color: CAD_DEFAULT_ACI_COLOR }))
   }
   return layers
 }
 
-function assertKnownLayers(entities: readonly CadEntity[], layers: Map<string, CadLayer>): void {
+function assertKnownLayers(
+  entities: readonly CadEntity[],
+  layers: Map<string, CadLayer>,
+): void {
   for (const entity of entities) {
     if (!layers.has(entity.layer)) {
       throw new RangeError(
@@ -252,7 +252,9 @@ function prepareInitialOrganization(
 
   if (options.blocks !== undefined) {
     if (!Array.isArray(options.blocks)) {
-      throw new TypeError('CadCanvas blocks must be an array of block definitions')
+      throw new TypeError(
+        'CadCanvas blocks must be an array of block definitions',
+      )
     }
     for (const input of options.blocks) {
       const block = normalizeBlockDefinition(input)
@@ -478,7 +480,9 @@ function readViewportCenter(value: unknown, label: string): CadPoint {
   return [value[0], value[1]]
 }
 
-function parsePartialViewport(value: unknown): Partial<CadViewport> | undefined {
+function parsePartialViewport(
+  value: unknown,
+): Partial<CadViewport> | undefined {
   if (value === undefined) return undefined
   if (!isRecord(value)) {
     throw new TypeError('CadCanvas viewport must be an object')
@@ -508,7 +512,10 @@ interface CadEntityView {
   hittable: boolean
   set(data: Record<string, unknown>): void
   updateLayout(): void
-  getBounds(type: 'box', relative?: unknown): { x: number; y: number; width: number; height: number }
+  getBounds(
+    type: 'box',
+    relative?: unknown,
+  ): { x: number; y: number; width: number; height: number }
 }
 
 /**
@@ -527,7 +534,10 @@ export class CadCanvas {
   private readonly entityViews = new Map<string, CadEntityView>()
   private readonly resizeObserver: ResizeObserver
   private readonly abortController = new AbortController()
-  private readonly listeners = new Map<CadCanvasEventName, Set<StoredListener>>()
+  private readonly listeners = new Map<
+    CadCanvasEventName,
+    Set<StoredListener>
+  >()
   private interaction: Required<CadInteractionOptions>
   private readonly eventHandlers: CadCanvasEventHandlers
   private _id: string
@@ -587,7 +597,11 @@ export class CadCanvas {
     const background = options.background ?? '#ffffff'
     const eventHandlers = validateEventHandlers(options.on)
     const layers = prepareInitialLayers(options.layers)
-    const organization = prepareInitialOrganization(baseEntities, options, layers)
+    const organization = prepareInitialOrganization(
+      baseEntities,
+      options,
+      layers,
+    )
     const entities = organization.entities
 
     const host = document.createElement('div')
@@ -710,9 +724,7 @@ export class CadCanvas {
         layer._resetIds(usedLayerIds)
         usedLayerIds.add(layer.id)
       }
-      const usedEntityIds = new Set(
-        this.entities.map((entity) => entity.id),
-      )
+      const usedEntityIds = new Set(this.entities.map((entity) => entity.id))
       for (const entity of this.entities) {
         entity._resetIds(usedEntityIds)
         usedEntityIds.add(entity.id)
@@ -738,10 +750,7 @@ export class CadCanvas {
   /** Returns a detached copy of the custom document-level JSON data. */
   getDocumentProperties(): CadDocumentProperties {
     this.assertAlive()
-    return cloneCadProperties(
-      this._documentProperties,
-      'document properties',
-    )
+    return cloneCadProperties(this._documentProperties, 'document properties')
   }
 
   /** Atomically replaces the custom document-level JSON data. */
@@ -841,9 +850,7 @@ export class CadCanvas {
     this.assertAlive()
     const resetId = readCadCloneOptions(options, 'Document import')
     const normalized = normalizeCadDocument(document)
-    const nextDocument = resetId
-      ? resetCadDocumentIds(normalized)
-      : normalized
+    const nextDocument = resetId ? resetCadDocumentIds(normalized) : normalized
     const layers = new Map<string, CadLayer>()
     for (const data of nextDocument.layers) {
       layers.set(data.name, new CadLayer(data))
@@ -928,9 +935,7 @@ export class CadCanvas {
     type: T,
     listener: CadCanvasEventHandler<T>,
   ): void {
-    this.listeners
-      .get(type)
-      ?.delete(listener as unknown as StoredListener)
+    this.listeners.get(type)?.delete(listener as unknown as StoredListener)
   }
 
   /** Replaces all entities while preserving the current viewport. */
@@ -944,7 +949,9 @@ export class CadCanvas {
     this.entities = next
     this.bindIdentityListeners(next)
     this.syncBlockReferences()
-    const visibleEntities = next.filter((entity) => this.isEntityRendered(entity))
+    const visibleEntities = next.filter((entity) =>
+      this.isEntityRendered(entity),
+    )
     const liveIds = new Set(visibleEntities.map((entity) => entity.id))
     const previousSelection = this.selection
     const nextSelection = new Set(
@@ -1044,14 +1051,12 @@ export class CadCanvas {
       throw new RangeError(`Unknown CAD layer "${key}"`)
     }
     if (this.entities.some((entity) => entity.layer === key)) {
-      throw new RangeError(`Cannot remove CAD layer "${key}" while entities use it`)
+      throw new RangeError(
+        `Cannot remove CAD layer "${key}" while entities use it`,
+      )
     }
     for (const definition of this.blockDefinitions.values()) {
-      if (
-        definition.entities.some(
-          (entity) => (entity.layer ?? '0') === key,
-        )
-      ) {
+      if (definition.entities.some((entity) => (entity.layer ?? '0') === key)) {
         throw new RangeError(
           `Cannot remove CAD layer "${key}" while a block definition uses it`,
         )
@@ -1101,7 +1106,8 @@ export class CadCanvas {
       throw new TypeError('CadCanvas interaction options must be an object')
     }
     this.finishGestureForRender()
-    const hadSelectionMode = this.interaction.click || this.interaction.boxSelect
+    const hadSelectionMode =
+      this.interaction.click || this.interaction.boxSelect
     this.interaction = validateInteractionOptions({
       ...this.interaction,
       ...options,
@@ -1178,7 +1184,8 @@ export class CadCanvas {
     let id: string
     if (options.id !== undefined) {
       id = readNonEmptyString(options.id, 'Group id')
-      if (usedIds.has(id)) throw new RangeError(`Group id "${id}" already exists`)
+      if (usedIds.has(id))
+        throw new RangeError(`Group id "${id}" already exists`)
     } else {
       do {
         id = `group-${this.nextGroupNumber}`
@@ -1213,7 +1220,9 @@ export class CadCanvas {
   getBlock(name: string): CadBlockDefinition | undefined {
     this.assertAlive()
     const definition = this.blockDefinitions.get(name)
-    return definition === undefined ? undefined : cloneBlockDefinition(definition)
+    return definition === undefined
+      ? undefined
+      : cloneBlockDefinition(definition)
   }
 
   /**
@@ -1275,13 +1284,18 @@ export class CadCanvas {
         ? CAD_COLOR_BY_LAYER
         : parseCadColor(options.color, 'Block insert color')
     let instanceLayer = '0'
-    const insertOptions: CadBlockInsertOptions = { ...options, color: instanceColor }
+    const insertOptions: CadBlockInsertOptions = {
+      ...options,
+      color: instanceColor,
+    }
     if (options.layer !== undefined) {
       instanceLayer = readNonEmptyString(options.layer, 'Block insert layer')
       insertOptions.layer = instanceLayer
     }
     if (!this.layers.has(instanceLayer)) {
-      throw new RangeError(`Block insert layer "${instanceLayer}" does not exist`)
+      throw new RangeError(
+        `Block insert layer "${instanceLayer}" does not exist`,
+      )
     }
     for (const local of definition.entities) {
       const layerName = local.layer ?? '0'
@@ -1589,10 +1603,7 @@ export class CadCanvas {
     for (const entity of entities) entity._setIdentityListener(undefined)
   }
 
-  private handleEntityIdReset(
-    previousId: string,
-    nextId: string,
-  ): void {
+  private handleEntityIdReset(previousId: string, nextId: string): void {
     const previousSelection = new Set(this.selection)
     const replaceInSet = (set: Set<string>): boolean => {
       if (!set.has(previousId)) return false
@@ -1683,8 +1694,9 @@ export class CadCanvas {
       reference === undefined
         ? undefined
         : resolveCadColor(reference.color, {
-            layerColor: (this.layers.get(reference.layer) ?? this.getDefaultLayer())
-              .color,
+            layerColor: (
+              this.layers.get(reference.layer) ?? this.getDefaultLayer()
+            ).color,
           })
     return resolveCadColor(entity.color, {
       layerColor,
@@ -1815,7 +1827,9 @@ export class CadCanvas {
     return this.entities.find((entity) => entity.id === id)
   }
 
-  private expandSelectionIdsPreservingOrder(seedIds: readonly string[]): string[] {
+  private expandSelectionIdsPreservingOrder(
+    seedIds: readonly string[],
+  ): string[] {
     const result: string[] = []
     const included = new Set<string>()
     for (const seed of seedIds) {
@@ -2075,7 +2089,11 @@ export class CadCanvas {
       (this.gesture?.kind === 'entity' && this.gesture.dragging) ||
       (this.gesture?.kind === 'marquee' && this.gesture.active)
     if (!this.interaction.hover || blocked) return
-    this.setHoveredEntity(this.findHitEntity(pointer.point), pointer, originalEvent)
+    this.setHoveredEntity(
+      this.findHitEntity(pointer.point),
+      pointer,
+      originalEvent,
+    )
   }
 
   private setHoveredEntity(
@@ -2099,9 +2117,15 @@ export class CadCanvas {
     this.renderEntities()
 
     if (previousEntity !== null && previousEntity.id !== nextId) {
-      this.dispatchEntityEvent('hoverEnd', previousEntity, originalEvent, pointer, {
-        affectedIds: [...previousUnitIds],
-      })
+      this.dispatchEntityEvent(
+        'hoverEnd',
+        previousEntity,
+        originalEvent,
+        pointer,
+        {
+          affectedIds: [...previousUnitIds],
+        },
+      )
     }
     if (entity !== null) {
       this.dispatchEntityEvent('hover', entity, originalEvent, pointer, {
@@ -2273,7 +2297,10 @@ export class CadCanvas {
     this.updateHoverFromPointer(gesture.lastPointer, gesture.lastEvent)
   }
 
-  private endPendingGesture(gesture: PointerGesture, ignoreClick: boolean): void {
+  private endPendingGesture(
+    gesture: PointerGesture,
+    ignoreClick: boolean,
+  ): void {
     if (this.gesture === gesture) this.gesture = null
     this.releasePointerCapture(gesture)
     if (ignoreClick) this.ignoreClick = true
@@ -2472,7 +2499,10 @@ export class CadCanvas {
         return
       }
       const entity = this.getEntityById(gesture.entityId)
-      const finalDelta: CadPoint = [gesture.appliedDelta[0], gesture.appliedDelta[1]]
+      const finalDelta: CadPoint = [
+        gesture.appliedDelta[0],
+        gesture.appliedDelta[1],
+      ]
       this.gesture = null
       this.releasePointerCapture(gesture)
       this.ignoreClick = true
@@ -2656,7 +2686,11 @@ export class CadCanvas {
         (gesture.kind === 'entity' && gesture.dragging) ||
         (gesture.kind === 'marquee' && gesture.active)
       if (active) {
-        this.cancelActiveGesture(gesture, gesture.lastEvent, gesture.lastPointer)
+        this.cancelActiveGesture(
+          gesture,
+          gesture.lastEvent,
+          gesture.lastPointer,
+        )
       } else {
         this.endPendingGesture(gesture, true)
       }
@@ -2678,7 +2712,10 @@ export class CadCanvas {
   private handleHostResize(): void {
     if (this.destroyed) return
     const size = measureHost(this.host)
-    if (size.width === this.viewportWidth && size.height === this.viewportHeight) {
+    if (
+      size.width === this.viewportWidth &&
+      size.height === this.viewportHeight
+    ) {
       return
     }
 

@@ -63,7 +63,9 @@ function assertPoint(value: CadPoint, label: string): CadPoint {
 /** Reads the affine fields of a Leafer matrix and validates them for writeback. */
 export function readTransformMatrix(matrix: IMatrixData): CadTransformMatrix {
   if (typeof matrix !== 'object' || matrix === null) {
-    throw new RangeError('transform must be a matrix with finite a, b, c, d, e, and f fields')
+    throw new RangeError(
+      'transform must be a matrix with finite a, b, c, d, e, and f fields',
+    )
   }
   return {
     a: assertFinite(matrix.a, 'transform.a'),
@@ -257,7 +259,10 @@ export function applyTransform(
     if (Math.abs(value - rounded) < 1e-12) return rounded
     return Object.is(value, -0) ? 0 : value
   }
-  return [assertCoordinate(clean(result.x), 'transformed x'), assertCoordinate(clean(result.y), 'transformed y')]
+  return [
+    assertCoordinate(clean(result.x), 'transformed x'),
+    assertCoordinate(clean(result.y), 'transformed y'),
+  ]
 }
 
 /** Reflects a direction angle (degrees) across a line at `axisAngle`. */

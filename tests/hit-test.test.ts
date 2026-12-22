@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'bun:test'
 
 import { hitTestEntity } from '../src/cad/hit-test'
 import type { CadEntityData } from '../src/cad/types'
@@ -70,7 +70,9 @@ describe('hitTestEntity', () => {
     expect(hitTestEntity(square, [5, 5], 0, { includeFill: false })).toBe(false)
     expect(hitTestEntity(square, [5, 5], 0, { includeFill: true })).toBe(true)
     expect(hitTestEntity(square, [-0.4, 5], 0.5)).toBe(true)
-    expect(hitTestEntity(openPolyline, [0, 5], 0.5, { includeFill: true })).toBe(false)
+    expect(
+      hitTestEntity(openPolyline, [0, 5], 0.5, { includeFill: true }),
+    ).toBe(false)
     expect(hitTestEntity(openPolyline, [10, 5], 0.5)).toBe(true)
   })
 
@@ -82,7 +84,9 @@ describe('hitTestEntity', () => {
   })
 
   it('respects arc sweep range and includes endpoint caps', () => {
-    expect(hitTestEntity(quarterArc, [Math.SQRT1_2 * 10, Math.SQRT1_2 * 10], 0.1)).toBe(true)
+    expect(
+      hitTestEntity(quarterArc, [Math.SQRT1_2 * 10, Math.SQRT1_2 * 10], 0.1),
+    ).toBe(true)
     expect(hitTestEntity(quarterArc, [-10, 0], 0.1)).toBe(false)
     expect(hitTestEntity(quarterArc, [0, 10.2], 0.4)).toBe(true)
     expect(hitTestEntity(quarterArc, [0, 10.2], 0.1)).toBe(false)
@@ -102,14 +106,20 @@ describe('hitTestEntity', () => {
     expect(hitTestEntity(rotatedEllipse, [0, 10], 0.1)).toBe(true)
     expect(hitTestEntity(rotatedEllipse, [4.2, 0], 0.25)).toBe(true)
     expect(hitTestEntity(rotatedEllipse, [4.2, 0], 0.15)).toBe(false)
-    expect(hitTestEntity(rotatedEllipse, [2, 0], 0, { includeFill: true })).toBe(true)
-    expect(hitTestEntity(rotatedEllipse, [2, 0], 0, { includeFill: false })).toBe(false)
+    expect(
+      hitTestEntity(rotatedEllipse, [2, 0], 0, { includeFill: true }),
+    ).toBe(true)
+    expect(
+      hitTestEntity(rotatedEllipse, [2, 0], 0, { includeFill: false }),
+    ).toBe(false)
   })
 
   it('rejects invalid input and points outside the expanded bounds', () => {
     expect(hitTestEntity(line, [Number.NaN, 0], 1)).toBe(false)
     expect(hitTestEntity(line, [5, 0], -1)).toBe(false)
     expect(hitTestEntity(line, [5, 0], Number.POSITIVE_INFINITY)).toBe(false)
-    expect(hitTestEntity(circle, [100, 100], 5, { includeFill: true })).toBe(false)
+    expect(hitTestEntity(circle, [100, 100], 5, { includeFill: true })).toBe(
+      false,
+    )
   })
 })

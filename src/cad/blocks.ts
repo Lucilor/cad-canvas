@@ -82,7 +82,8 @@ export function createBlockDefinition(
   const selected: CadEntity[] = []
   for (const id of uniqueIds) {
     const entity = byId.get(id)
-    if (entity === undefined) throw new RangeError(`Unknown CAD entity id "${id}"`)
+    if (entity === undefined)
+      throw new RangeError(`Unknown CAD entity id "${id}"`)
     selected.push(entity)
   }
 
@@ -189,7 +190,8 @@ export function resetCadBlockDefinitionIds(
   definition: CadBlockDefinition,
   usedIds?: Set<string>,
 ): CadBlockDefinition {
-  const taken = usedIds ?? new Set(definition.entities.map((entity) => entity.id))
+  const taken =
+    usedIds ?? new Set(definition.entities.map((entity) => entity.id))
   for (const entity of definition.entities) taken.add(entity.id)
   return {
     name: definition.name,

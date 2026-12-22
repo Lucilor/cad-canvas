@@ -8,7 +8,11 @@ export function testUuid(seed: string | number): string {
     (hash >>> 0).toString(16).padStart(8, '0') +
     String(seed)
       .split('')
-      .reduce((value, character) => Math.imul(value ^ character.charCodeAt(0), 16777619) >>> 0, 7)
+      .reduce(
+        (value, character) =>
+          Math.imul(value ^ character.charCodeAt(0), 16777619) >>> 0,
+        7,
+      )
       .toString(16)
       .padStart(8, '0')
   ).slice(-12)

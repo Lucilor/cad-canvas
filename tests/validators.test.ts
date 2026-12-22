@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'bun:test'
 import { testUuid } from './helpers'
 
 import { CadEntityError } from '../src/cad/errors'
@@ -119,7 +119,12 @@ describe('validateEntity', () => {
         'type must be one of line, polyline, circle, arc, ellipse',
       ],
       [
-        { id: testUuid('zero-radius'), type: 'circle', center: [0, 0], radius: 0 },
+        {
+          id: testUuid('zero-radius'),
+          type: 'circle',
+          center: [0, 0],
+          radius: 0,
+        },
         testUuid('zero-radius'),
         'radius must be greater than 0',
       ],
@@ -179,7 +184,13 @@ describe('validateEntity', () => {
         'radiusY must be greater than 0',
       ],
       [
-        { id: testUuid('bad-flag'), type: 'circle', center: [0, 0], radius: 1, visible: 'no' },
+        {
+          id: testUuid('bad-flag'),
+          type: 'circle',
+          center: [0, 0],
+          radius: 1,
+          visible: 'no',
+        },
         testUuid('bad-flag'),
         'visible must be a boolean',
       ],
@@ -251,7 +262,9 @@ describe('validateEntity', () => {
       start: [0, 0],
       end: [1, 1],
     })
-    expect(generated.id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/)
+    expect(generated.id).toMatch(
+      /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
+    )
   })
 
   it('rejects non-array entity collections', () => {

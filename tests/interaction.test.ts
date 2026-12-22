@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'bun:test'
 
 import {
   isFillVisible,
@@ -43,7 +43,9 @@ describe('resolveCadStyle', () => {
   })
 
   it('ignores undefined layers', () => {
-    expect(resolveCadStyle([undefined, { opacity: 0.2 }, undefined]).opacity).toBe(0.2)
+    expect(
+      resolveCadStyle([undefined, { opacity: 0.2 }, undefined]).opacity,
+    ).toBe(0.2)
   })
 })
 

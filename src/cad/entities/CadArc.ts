@@ -136,9 +136,7 @@ export class CadArc extends CadEntity {
     const matrix = mirrorMatrix(axis)
     const { angle } = resolveMirrorAxis(axis)
     const center = applyTransform(matrix, this.center)
-    if (
-      normalizeDegrees(this.startAngle) === normalizeDegrees(this.endAngle)
-    ) {
+    if (normalizeDegrees(this.startAngle) === normalizeDegrees(this.endAngle)) {
       this.center = center
       return this
     }

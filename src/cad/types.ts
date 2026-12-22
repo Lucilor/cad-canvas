@@ -153,15 +153,16 @@ export interface CadEllipseInputData extends CadEntityInputDataBase {
   rotation?: number
 }
 
-export type CadEntityType = CadLineData['type'] | CadPolylineData['type'] | CadCircleData['type'] | CadArcData['type'] | CadEllipseData['type']
+export type CadEntityType =
+  | CadLineData['type']
+  | CadPolylineData['type']
+  | CadCircleData['type']
+  | CadArcData['type']
+  | CadEllipseData['type']
 
 /** Plain, serialisable entity data accepted by the canvas and entity factory. */
 export type CadEntityData =
-  | CadLineData
-  | CadPolylineData
-  | CadCircleData
-  | CadArcData
-  | CadEllipseData
+  CadLineData | CadPolylineData | CadCircleData | CadArcData | CadEllipseData
 
 export type CadEntityInputData =
   | CadLineInputData
@@ -232,8 +233,10 @@ export interface CadBlockInstance {
 }
 
 /** Block reference entry in an exported CAD document. */
-export interface CadDocumentBlockInstance
-  extends Omit<CadBlockInstance, 'color'> {
+export interface CadDocumentBlockInstance extends Omit<
+  CadBlockInstance,
+  'color'
+> {
   /** Portable reference color: an ACI index or lowercase `#rrggbb`. */
   color: CadSerializedColor
 }

@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'bun:test'
 import {
   PERF_BATCH_SIZE,
   PERF_MAX_BATCH_SIZE,
@@ -10,11 +10,16 @@ import {
   removeRandomPerfEntities,
 } from '../src/perf-data'
 
-const ENTITY_TYPES = new Set(['line', 'polyline', 'circle', 'arc', 'ellipse'])
+const ENTITY_KINDS = ['line', 'polyline', 'circle', 'arc', 'ellipse'] as const
+const ENTITY_TYPES = new Set(ENTITY_KINDS)
 
 describe('performance-test random data', () => {
   it('generates a full-size batch of valid entities', () => {
-    const entities = createRandomPerfEntities(PERF_BATCH_SIZE, 20_000, createSeededRandom(2026))
+    const entities = createRandomPerfEntities(
+      PERF_BATCH_SIZE,
+      20_000,
+      createSeededRandom(2026),
+    )
 
     expect(entities).toHaveLength(10_000)
     expect(new Set(entities.map((entity) => entity.id)).size).toBe(10_000)
@@ -104,12 +109,24 @@ describe('performance-test batch-count parsing', () => {
     expect(parsePerfBatchCount('1')).toBe(PERF_MIN_BATCH_SIZE)
     expect(parsePerfBatchCount(' 1000 ')).toBe(1_000)
     expect(parsePerfBatchCount(String(PERF_BATCH_SIZE))).toBe(PERF_BATCH_SIZE)
-    expect(parsePerfBatchCount(String(PERF_MAX_BATCH_SIZE))).toBe(PERF_MAX_BATCH_SIZE)
+    expect(parsePerfBatchCount(String(PERF_MAX_BATCH_SIZE))).toBe(
+      PERF_MAX_BATCH_SIZE,
+    )
     expect(parsePerfBatchCount('007')).toBe(7)
   })
 
   it('rejects empty, fractional, negative, non-numeric, and out-of-range values', () => {
-    for (const value of ['', ' ', '0', '-1', '1.5', '1e3', '10,000', 'abc', '50001']) {
+    for (const value of [
+      '',
+      ' ',
+      '0',
+      '-1',
+      '1.5',
+      '1e3',
+      '10,000',
+      'abc',
+      '50001',
+    ]) {
       expect(parsePerfBatchCount(value)).toBeNull()
     }
   })
@@ -125,7 +142,9 @@ describe('performance-test random removal', () => {
     expect(new Set(result.map((item) => item.id)).size).toBe(13)
     expect(result.every((item) => input.includes(item))).toBe(true)
     expect(result).not.toBe(input)
-    expect(input.map((item) => item.id)).toEqual(Array.from({ length: 20 }, (_, index) => index))
+    expect(input.map((item) => item.id)).toEqual(
+      Array.from({ length: 20 }, (_, index) => index),
+    )
   })
 
   it('is deterministic for a fixed seed and preserves input order', () => {

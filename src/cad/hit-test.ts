@@ -33,30 +33,24 @@ function distanceToSegment(
     0,
     Math.min(
       1,
-      ((point[0] - start[0]) * dx + (point[1] - start[1]) * dy) /
-        lengthSquared,
+      ((point[0] - start[0]) * dx + (point[1] - start[1]) * dy) / lengthSquared,
     ),
   )
   return Math.sqrt(
-    distanceSquared(
-      point[0],
-      point[1],
-      start[0] + t * dx,
-      start[1] + t * dy,
-    ),
+    distanceSquared(point[0], point[1], start[0] + t * dx, start[1] + t * dy),
   )
 }
 
-function isInsidePolygon(point: CadPoint, points: readonly CadPoint[]): boolean {
+function isInsidePolygon(
+  point: CadPoint,
+  points: readonly CadPoint[],
+): boolean {
   const [x, y] = point
   let inside = false
   for (let i = 0, j = points.length - 1; i < points.length; j = i, i += 1) {
     const [xi, yi] = points[i]
     const [xj, yj] = points[j]
-    if (
-      yi > y !== yj > y &&
-      x < ((xj - xi) * (y - yi)) / (yj - yi) + xi
-    ) {
+    if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) {
       inside = !inside
     }
   }
@@ -76,14 +70,20 @@ function hitTestArc(
   const sweep = getArcSweep(entity.startAngle, entity.endAngle)
   if (sweep >= 360) return true
 
-  const relative = (((Math.atan2(dy, dx) * RAD_TO_DEG - entity.startAngle) % 360) + 360) % 360
+  const relative =
+    (((Math.atan2(dy, dx) * RAD_TO_DEG - entity.startAngle) % 360) + 360) % 360
   if (relative <= sweep) return true
 
   const start = arcEndpoint(entity.center, entity.radius, entity.startAngle)
-  const end = arcEndpoint(entity.center, entity.radius, entity.startAngle + sweep)
+  const end = arcEndpoint(
+    entity.center,
+    entity.radius,
+    entity.startAngle + sweep,
+  )
   const toleranceSquared = tolerance * tolerance
   return (
-    distanceSquared(point[0], point[1], start[0], start[1]) <= toleranceSquared ||
+    distanceSquared(point[0], point[1], start[0], start[1]) <=
+      toleranceSquared ||
     distanceSquared(point[0], point[1], end[0], end[1]) <= toleranceSquared
   )
 }
@@ -164,14 +164,22 @@ export function hitTestEntity(
     case 'line':
       return distanceToSegment(point, entity.start, entity.end) <= tolerance
     case 'polyline': {
-      if (includeFill && entity.closed && isInsidePolygon(point, entity.points)) {
+      if (
+        includeFill &&
+        entity.closed &&
+        isInsidePolygon(point, entity.points)
+      ) {
         return true
       }
       let nearest = Infinity
       for (let index = 1; index < entity.points.length; index += 1) {
         nearest = Math.min(
           nearest,
-          distanceToSegment(point, entity.points[index - 1], entity.points[index]),
+          distanceToSegment(
+            point,
+            entity.points[index - 1],
+            entity.points[index],
+          ),
         )
       }
       if (entity.closed && entity.points.length > 2) {

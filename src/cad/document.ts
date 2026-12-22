@@ -1,9 +1,6 @@
 import { normalizeBlockDefinition, resetCadBlockDefinitionIds } from './blocks'
 import { CadLayer } from './CadLayer'
-import {
-  CAD_DEFAULT_ACI_COLOR,
-  serializeCadColor,
-} from './color'
+import { CAD_DEFAULT_ACI_COLOR, serializeCadColor } from './color'
 import { CadDocumentError } from './errors'
 import { createCadUuid, readCadUuid } from './ids'
 import { cloneCadProperties } from './json'
@@ -70,12 +67,7 @@ function readLayers(value: unknown): CadLayer[] {
   return value.map((raw, index) => {
     const label = `layers[${index}]`
     if (!isRecord(raw)) fail(`${label} must be an object`, label)
-    assertKeys(
-      raw,
-      ['id', 'name', 'color', 'visible', 'locked'],
-      label,
-      label,
-    )
+    assertKeys(raw, ['id', 'name', 'color', 'visible', 'locked'], label, label)
     let layer: CadLayer
     try {
       layer = new CadLayer(raw as never)
@@ -149,10 +141,7 @@ function readBlockInstances(
       )
     }
     if (!Array.isArray(entityIds) || entityIds.length === 0) {
-      fail(
-        `${label}.entityIds must be a non-empty array`,
-        `${label}.entityIds`,
-      )
+      fail(`${label}.entityIds must be a non-empty array`, `${label}.entityIds`)
     }
     const unique = new Set<string>()
     entityIds.forEach((entityId, memberIndex) => {
@@ -198,7 +187,10 @@ function assertOrganization(
   const byId = new Map(entities.map((entity) => [entity.id, entity]))
   const groups = new Map<string, string[]>()
   const expectedMembers = new Map<string, ReadonlySet<string>>(
-    blockInstances.map((instance) => [instance.id, new Set(instance.entityIds)]),
+    blockInstances.map((instance) => [
+      instance.id,
+      new Set(instance.entityIds),
+    ]),
   )
   const instances = new Map(
     blockInstances.map((instance) => [instance.id, instance]),

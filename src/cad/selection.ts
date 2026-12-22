@@ -65,11 +65,17 @@ export function expandSelectionUnitIds(
       addMembersToQueue(groups.get(entity.groupId) ?? [], included, queue)
     }
     if (entity.blockInstanceId !== undefined) {
-      addMembersToQueue(blocks.get(entity.blockInstanceId) ?? [], included, queue)
+      addMembersToQueue(
+        blocks.get(entity.blockInstanceId) ?? [],
+        included,
+        queue,
+      )
     }
   }
 
-  return entities.filter((entity) => included.has(entity.id)).map((entity) => entity.id)
+  return entities
+    .filter((entity) => included.has(entity.id))
+    .map((entity) => entity.id)
 }
 
 function sameIdSet(left: readonly string[], right: readonly string[]): boolean {
@@ -169,7 +175,9 @@ function segmentIntersectsBox(
   return tMin <= tMax
 }
 
-function ellipseOutline(entity: Extract<CadEntityData, { type: 'ellipse' }>): CadPoint[] {
+function ellipseOutline(
+  entity: Extract<CadEntityData, { type: 'ellipse' }>,
+): CadPoint[] {
   const points: CadPoint[] = []
   const steps = 144
   const angle = ((entity.rotation ?? 0) * Math.PI) / 180
@@ -199,9 +207,7 @@ export function sampleEntityOutline(entity: CadEntityData): CadPoint[] {
         [entity.end[0], entity.end[1]],
       ]
     case 'polyline': {
-      const points = entity.points.map(
-        ([x, y]) => [x, y] as CadPoint,
-      )
+      const points = entity.points.map(([x, y]) => [x, y] as CadPoint)
       if (entity.closed && points.length > 0) {
         points.push([points[0][0], points[0][1]])
       }

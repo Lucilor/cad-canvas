@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'bun:test'
 
 import {
   CAD_ACI_RGB,
@@ -86,7 +86,9 @@ describe('CAD color validation and resolution', () => {
     expect(() => parseCadColor('#abcd')).toThrow(TypeError)
     expect(() => parseCadColor('red')).toThrow(TypeError)
     expect(() => parseCadColor({ r: 256, g: 0, b: 0 })).toThrow(RangeError)
-    expect(() => parseCadColor({ r: 0, g: Number.NaN, b: 0 })).toThrow(TypeError)
+    expect(() => parseCadColor({ r: 0, g: Number.NaN, b: 0 })).toThrow(
+      TypeError,
+    )
     expect(() => parseCadColor(null)).toThrow(TypeError)
   })
 
@@ -114,9 +116,9 @@ describe('CAD color validation and resolution', () => {
       g: 255,
       b: 0,
     })
-    expect(resolveCadColor('ByBlock', { blockColor: 'ByLayer', layerColor: layer })).toEqual(
-      layer,
-    )
+    expect(
+      resolveCadColor('ByBlock', { blockColor: 'ByLayer', layerColor: layer }),
+    ).toEqual(layer)
     expect(resolveCadColor('ByLayer')).toEqual({ r: 255, g: 255, b: 255 })
     expect(resolveCadColor('ByBlock')).toEqual({ r: 255, g: 255, b: 255 })
   })

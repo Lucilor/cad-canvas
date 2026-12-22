@@ -1,7 +1,11 @@
 import './demo.css'
 import './perf.css'
 import { CadCanvas } from './cad/CadCanvas'
-import type { CadEntityInput, CadInteractionOptions, CadViewport } from './cad/types'
+import type {
+  CadEntityInput,
+  CadInteractionOptions,
+  CadViewport,
+} from './cad/types'
 import {
   PERF_BATCH_SIZE,
   PERF_MAX_BATCH_SIZE,
@@ -15,7 +19,10 @@ import {
 const DEFAULT_BATCH_LABEL = PERF_BATCH_SIZE.toLocaleString('en-US')
 const PRESET_BATCH_COUNTS = [1_000, 5_000, 10_000, 25_000, 50_000] as const
 const INITIAL_VIEWPORT: CadViewport = {
-  center: [(PERF_WORLD.minX + PERF_WORLD.maxX) / 2, (PERF_WORLD.minY + PERF_WORLD.maxY) / 2],
+  center: [
+    (PERF_WORLD.minX + PERF_WORLD.maxX) / 2,
+    (PERF_WORLD.minY + PERF_WORLD.maxY) / 2,
+  ],
   zoom: 0.5,
 }
 
@@ -47,13 +54,16 @@ function formatCount(value: number): string {
   return value.toLocaleString('en-US')
 }
 
-function isPerfInteractionKey(value: string | undefined): value is PerfInteractionKey {
+function isPerfInteractionKey(
+  value: string | undefined,
+): value is PerfInteractionKey {
   return INTERACTIONS.some(({ key }) => key === value)
 }
 
 const icons = {
   plus: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>',
-  minus: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/></svg>',
+  minus:
+    '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/></svg>',
   clear:
     '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h14M9 7V4.5h6V7m-8 0 .8 12h8.4L17 7M10 10.5v5m4-5v5"/></svg>',
   target:
@@ -294,7 +304,8 @@ root.innerHTML = `
 
 function getElement<T extends HTMLElement>(id: string): T {
   const element = document.getElementById(id)
-  if (!(element instanceof HTMLElement)) throw new Error(`Missing element #${id}`)
+  if (!(element instanceof HTMLElement))
+    throw new Error(`Missing element #${id}`)
   return element as T
 }
 
@@ -321,12 +332,17 @@ const addCountInput = getElement<HTMLInputElement>('add-count')
 const removeCountInput = getElement<HTMLInputElement>('remove-count')
 const quantityHint = getElement<HTMLElement>('quantity-hint')
 const interactionSummary = getElement<HTMLElement>('interaction-summary')
-const clearInteractionsButton = getElement<HTMLButtonElement>('clear-interactions')
-const presetButtons = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-batch-preset]'))
+const clearInteractionsButton =
+  getElement<HTMLButtonElement>('clear-interactions')
+const presetButtons = Array.from(
+  document.querySelectorAll<HTMLButtonElement>('[data-batch-preset]'),
+)
 const interactionInputs = Array.from(
   document.querySelectorAll<HTMLInputElement>('input[data-interaction]'),
 )
-const interactionSwitches = Array.from(document.querySelectorAll<HTMLElement>('.perf-switch'))
+const interactionSwitches = Array.from(
+  document.querySelectorAll<HTMLElement>('.perf-switch'),
+)
 const batchInputs: Record<PerfBatchKey, HTMLInputElement> = {
   add: addCountInput,
   remove: removeCountInput,
@@ -363,9 +379,13 @@ interface MemoryInfo {
 }
 
 function getMemoryMb(): number | null {
-  const performanceWithMemory = performance as Performance & { memory?: MemoryInfo }
+  const performanceWithMemory = performance as Performance & {
+    memory?: MemoryInfo
+  }
   const bytes = performanceWithMemory.memory?.usedJSHeapSize
-  return typeof bytes === 'number' && Number.isFinite(bytes) ? bytes / 1024 / 1024 : null
+  return typeof bytes === 'number' && Number.isFinite(bytes)
+    ? bytes / 1024 / 1024
+    : null
 }
 
 function formatMs(value: number | null): string {
@@ -387,16 +407,21 @@ function updateCounters(): void {
 function updateQuantityLabels(): void {
   const addLabel = formatCount(batchSizes.add)
   const removeLabel = formatCount(batchSizes.remove)
-  document.querySelectorAll<HTMLElement>('[data-add-count]').forEach((element) => {
-    element.textContent = addLabel
-  })
-  document.querySelectorAll<HTMLElement>('[data-remove-count]').forEach((element) => {
-    element.textContent = removeLabel
-  })
+  document
+    .querySelectorAll<HTMLElement>('[data-add-count]')
+    .forEach((element) => {
+      element.textContent = addLabel
+    })
+  document
+    .querySelectorAll<HTMLElement>('[data-remove-count]')
+    .forEach((element) => {
+      element.textContent = removeLabel
+    })
   const bothValid = invalidBatchKeys.size === 0
   for (const button of presetButtons) {
     const preset = Number(button.dataset.batchPreset)
-    const pressed = bothValid && batchSizes.add === preset && batchSizes.remove === preset
+    const pressed =
+      bothValid && batchSizes.add === preset && batchSizes.remove === preset
     button.setAttribute('aria-pressed', String(pressed))
   }
 }
@@ -438,13 +463,18 @@ function updateInteractionUi(): void {
     if (isPerfInteractionKey(key)) input.checked = interactionState[key]
   }
   for (const switchElement of interactionSwitches) {
-    const input = switchElement.querySelector<HTMLInputElement>('input[data-interaction]')
+    const input = switchElement.querySelector<HTMLInputElement>(
+      'input[data-interaction]',
+    )
     const key = input?.dataset.interaction
-    switchElement.classList.toggle('is-active', isPerfInteractionKey(key) && interactionState[key])
+    switchElement.classList.toggle(
+      'is-active',
+      isPerfInteractionKey(key) && interactionState[key],
+    )
   }
-  const activeLabels = INTERACTIONS.filter(({ key }) => interactionState[key]).map(
-    ({ label }) => label,
-  )
+  const activeLabels = INTERACTIONS.filter(
+    ({ key }) => interactionState[key],
+  ).map(({ label }) => label)
   interactionSummary.textContent =
     activeLabels.length === 0
       ? '全关'
@@ -453,7 +483,8 @@ function updateInteractionUi(): void {
         : `${activeLabels.length} 项开启`
   clearInteractionsButton.disabled = activeLabels.length === 0
   stageHost.classList.toggle('is-interactive', activeLabels.length > 0)
-  stageHost.dataset.interactions = activeLabels.length === 0 ? 'none' : activeLabels.join('、')
+  stageHost.dataset.interactions =
+    activeLabels.length === 0 ? 'none' : activeLabels.join('、')
 }
 
 function applyCanvasInteractions(): void {
@@ -479,7 +510,8 @@ function updateZoom(): void {
 
 function updateMemory(): void {
   const memoryMb = getMemoryMb()
-  runMemory.textContent = memoryMb === null ? '当前环境不可用' : `${memoryMb.toFixed(1)} MB`
+  runMemory.textContent =
+    memoryMb === null ? '当前环境不可用' : `${memoryMb.toFixed(1)} MB`
 }
 
 function publishResult(
@@ -490,7 +522,10 @@ function publishResult(
   totalMs: number,
 ): void {
   const batchLabel = formatCount(batchCount)
-  const labels: Record<PerfAction, { badge: string; action: string; status: string }> = {
+  const labels: Record<
+    PerfAction,
+    { badge: string; action: string; status: string }
+  > = {
     add: {
       badge: '新增',
       action: `随机新增 ${batchLabel}`,
@@ -523,7 +558,12 @@ async function runAction(action: PerfAction): Promise<void> {
   if (busy) return
   refreshBatchSizes()
   if (action !== 'clear' && invalidBatchKeys.has(action)) return
-  const batchCount = action === 'add' ? batchSizes.add : action === 'remove' ? batchSizes.remove : 0
+  const batchCount =
+    action === 'add'
+      ? batchSizes.add
+      : action === 'remove'
+        ? batchSizes.remove
+        : 0
   if (action === 'remove' && currentCount < batchCount) return
   if (action === 'clear' && currentCount === 0) return
 
@@ -539,27 +579,29 @@ async function runAction(action: PerfAction): Promise<void> {
   await nextFrame()
 
   const startedAt = performance.now()
-  let prepareStartedAt = startedAt
-  let prepareMs = 0
 
   try {
     let nextEntities: CadEntityInput[]
+    let prepareMs: number
 
     if (action === 'add') {
-      prepareStartedAt = performance.now()
-      const batch = createRandomPerfEntities(batchCount, nextEntityIndex, Math.random)
+      const prepareStartedAt = performance.now()
+      const batch = createRandomPerfEntities(
+        batchCount,
+        nextEntityIndex,
+        Math.random,
+      )
       nextEntityIndex += batchCount
       prepareMs = performance.now() - prepareStartedAt
       nextEntities = [...canvas.getEntities(), ...batch]
     } else if (action === 'remove') {
-      prepareStartedAt = performance.now()
+      const prepareStartedAt = performance.now()
       const current = canvas.getEntities()
       nextEntities = removeRandomPerfEntities(current, batchCount, Math.random)
       prepareMs = performance.now() - prepareStartedAt
     } else {
-      prepareStartedAt = performance.now()
       nextEntities = []
-      prepareMs = performance.now() - prepareStartedAt
+      prepareMs = 0
     }
 
     const renderStartedAt = performance.now()
@@ -599,14 +641,19 @@ for (const key of ['add', 'remove'] as const) {
   })
   batchInputs[key].addEventListener('blur', () => {
     refreshBatchSizes()
-    if (!invalidBatchKeys.has(key)) batchInputs[key].value = String(batchSizes[key])
+    if (!invalidBatchKeys.has(key))
+      batchInputs[key].value = String(batchSizes[key])
   })
 }
 
 for (const button of presetButtons) {
   button.addEventListener('click', () => {
     const preset = Number(button.dataset.batchPreset)
-    if (!Number.isInteger(preset) || preset < PERF_MIN_BATCH_SIZE || preset > PERF_MAX_BATCH_SIZE) {
+    if (
+      !Number.isInteger(preset) ||
+      preset < PERF_MIN_BATCH_SIZE ||
+      preset > PERF_MAX_BATCH_SIZE
+    ) {
       return
     }
     batchInputs.add.value = String(preset)

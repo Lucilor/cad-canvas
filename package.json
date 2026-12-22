@@ -3,7 +3,7 @@
   "version": "0.1.0-beta.1",
   "description": "A TypeScript CAD entity renderer built on Leafer UI.",
   "type": "module",
-  "packageManager": "bun@1.4.3",
+  "packageManager": "bun@1.5.0",
   "license": "MIT",
   "author": "Lucilor",
   "homepage": "https://github.com/Lucilor/cad-canvas#readme",
@@ -39,26 +39,30 @@
     "registry": "https://registry.npmjs.org"
   },
   "engines": {
-    "bun": ">=1.4.3"
+    "bun": ">=1.5.0"
   },
   "scripts": {
-    "dev": "vite",
-    "build": "bun run typecheck && vite build && bun run build:types",
+    "dev": "bun run scripts/dev.ts",
+    "build": "bun run typecheck && bun run build:lib && bun run build:types",
+    "build:lib": "bun run scripts/build-lib.ts",
     "build:types": "tsc -p tsconfig.lib.json",
-    "build:demo": "vite build --mode demo",
-    "typecheck": "tsc -b",
-    "test": "vitest run",
-    "lint": "oxlint",
-    "preview": "vite preview --outDir dist-demo",
+    "build:demo": "bun run scripts/build-demo.ts",
+    "typecheck": "bun check",
+    "test": "bun test",
+    "lint": "bun lint --no-script",
+    "format": "bun fmt src tests scripts",
+    "format:check": "bun fmt --check src tests scripts",
+    "preview": "bun run scripts/preview.ts",
+    "hooks:install": "bun run scripts/install-hooks.ts",
+    "hooks:check": "bun run format:check && bun run lint && bun run typecheck",
+    "hooks:verify": "bun run hooks:check && bun run test && bun run build && bun run build:demo",
+    "prepare": "bun run hooks:install",
     "prepack": "bun run lint && bun run build"
   },
   "devDependencies": {
     "@leafer/layouter": "2.3.5",
-    "@types/node": "^26.6.12",
-    "oxlint": "^1.97.0",
-    "typescript": "~7.0.2",
-    "vite": "^8.4.3",
-    "vitest": "^5.1.2"
+    "@types/bun": "^1.5.0",
+    "typescript": "~7.0.2"
   },
   "dependencies": {
     "@leafer-ui/core": "2.3.5",

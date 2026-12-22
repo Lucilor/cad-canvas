@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'bun:test'
 import { testUuid } from './helpers'
 
 import {
@@ -56,7 +56,9 @@ describe('block definitions', () => {
       testUuid('circle-1'),
     ])
     for (const id of block.entities.map((entity) => entity.id)) {
-      expect(id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/)
+      expect(id).toMatch(
+        /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
+      )
     }
     expect(block.entities[0]).toMatchObject({
       type: 'line',
@@ -74,9 +76,9 @@ describe('block definitions', () => {
 
   it('validates names, base points, ids, and definition structure', () => {
     const entities = fixture()
-    expect(() => createBlockDefinition('', entities, [testUuid('line-1')], [0, 0])).toThrow(
-      'Block name must be a non-empty string',
-    )
+    expect(() =>
+      createBlockDefinition('', entities, [testUuid('line-1')], [0, 0]),
+    ).toThrow('Block name must be a non-empty string')
     expect(() => createBlockDefinition('x', entities, [], [0, 0])).toThrow(
       'At least one entity is required',
     )
@@ -84,7 +86,12 @@ describe('block definitions', () => {
       createBlockDefinition('x', entities, ['missing'], [0, 0]),
     ).toThrow('Unknown CAD entity id "missing"')
     expect(() =>
-      createBlockDefinition('x', entities, [testUuid('line-1')], [Number.NaN, 0]),
+      createBlockDefinition(
+        'x',
+        entities,
+        [testUuid('line-1')],
+        [Number.NaN, 0],
+      ),
     ).toThrow(TypeError)
 
     expect(() => normalizeBlockDefinition(null)).toThrow(TypeError)
@@ -135,7 +142,9 @@ describe('block instances', () => {
     expect(inserted.map((entity) => entity.id)).toHaveLength(2)
     expect(new Set(inserted.map((entity) => entity.id)).size).toBe(2)
     for (const id of inserted.map((entity) => entity.id)) {
-      expect(id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/)
+      expect(id).toMatch(
+        /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
+      )
     }
     expect(inserted[0].toObject()).toMatchObject({
       type: 'line',
@@ -155,33 +164,44 @@ describe('block instances', () => {
   })
 
   it('defaults to no rotation or scaling and validates insertion options', () => {
-    const inserted = createBlockInstanceEntities(definition(), testUuid('i'), [20, 10])
+    const inserted = createBlockInstanceEntities(
+      definition(),
+      testUuid('i'),
+      [20, 10],
+    )
     expect(inserted[0].toObject()).toMatchObject({
       start: [10, 10],
       end: [20, 10],
     })
-    expect(inserted[1].toObject()).toMatchObject({ center: [20, 10], radius: 2 })
-    expect(() =>
-      createBlockInstanceEntities(definition(), '', [0, 0]),
-    ).toThrow(TypeError)
+    expect(inserted[1].toObject()).toMatchObject({
+      center: [20, 10],
+      radius: 2,
+    })
+    expect(() => createBlockInstanceEntities(definition(), '', [0, 0])).toThrow(
+      TypeError,
+    )
     expect(() =>
       createBlockInstanceEntities(definition(), testUuid('i'), [0, Number.NaN]),
     ).toThrow(TypeError)
     expect(() =>
-      createBlockInstanceEntities(definition(), testUuid('i'), [0, 0], { rotation: Infinity }),
+      createBlockInstanceEntities(definition(), testUuid('i'), [0, 0], {
+        rotation: Infinity,
+      }),
     ).toThrow(TypeError)
     expect(() =>
-      createBlockInstanceEntities(definition(), testUuid('i'), [0, 0], { scale: 0 }),
+      createBlockInstanceEntities(definition(), testUuid('i'), [0, 0], {
+        scale: 0,
+      }),
     ).toThrow('Block scale must be a finite number greater than 0')
   })
 
   it('explodes only the requested instance while preserving geometry', () => {
     const entities = createCadEntities([
-      ...createBlockInstanceEntities(definition(), testUuid('a'), [0, 0]).map((entity) =>
-        entity.toObject(),
+      ...createBlockInstanceEntities(definition(), testUuid('a'), [0, 0]).map(
+        (entity) => entity.toObject(),
       ),
-      ...createBlockInstanceEntities(definition(), testUuid('b'), [50, 50]).map((entity) =>
-        entity.toObject(),
+      ...createBlockInstanceEntities(definition(), testUuid('b'), [50, 50]).map(
+        (entity) => entity.toObject(),
       ),
     ])
     expect(explodeBlockEntities(entities, testUuid('a'))).toEqual([

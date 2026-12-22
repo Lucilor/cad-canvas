@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'bun:test'
 import { testUuid } from './helpers'
 
 import { CadLayer } from '../src/cad/CadLayer'
@@ -17,7 +17,9 @@ describe('CadLayer', () => {
     expect(layer.color).toBe(7)
     expect(layer.visible).toBe(true)
     expect(layer.locked).toBe(false)
-    expect(layer.id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/)
+    expect(layer.id).toMatch(
+      /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
+    )
     expect(Object.isFrozen(layer)).toBe(false)
     expect(layer.toObject()).toEqual({
       id: layer.id,
@@ -151,7 +153,12 @@ describe('block definitions and colors', () => {
   })
 
   it('preserves member layers and colors in definitions', () => {
-    const definition = createBlockDefinition('stamp', [line], [testUuid('line:1')], [0, 0])
+    const definition = createBlockDefinition(
+      'stamp',
+      [line],
+      [testUuid('line:1')],
+      [0, 0],
+    )
     expect(definition.entities[0]).toMatchObject({ layer: 'walls', color: 1 })
     const normalized = normalizeBlockDefinition(definition)
     expect(normalized.entities[0]).toMatchObject({

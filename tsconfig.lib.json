@@ -5,6 +5,7 @@
     "rootDir": "./src",
     "outDir": "./dist",
     "noEmit": false,
+    "types": [],
     "declaration": true,
     "declarationMap": true,
     "emitDeclarationOnly": true

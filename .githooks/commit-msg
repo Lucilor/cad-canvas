@@ -1,0 +1,10 @@
+#!/usr/bin/env sh
+set -eu
+
+if [ "$#" -lt 1 ]; then
+  echo "commit-msg: 缺少提交信息文件路径" >&2
+  exit 2
+fi
+
+root_dir=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+exec bun "$root_dir/scripts/check-commit-message.ts" "$1"

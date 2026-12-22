@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'bun:test'
 
 import {
   buildPathData,
@@ -53,14 +53,7 @@ describe('buildPathData', () => {
       end: [30, -40],
     }
 
-    expect(buildPathData(line)).toEqual([
-      PATH_MOVE,
-      10,
-      -20,
-      PATH_LINE,
-      30,
-      40,
-    ])
+    expect(buildPathData(line)).toEqual([PATH_MOVE, 10, -20, PATH_LINE, 30, 40])
   })
 
   it('closes closed polylines and keeps open polylines open', () => {
@@ -109,14 +102,10 @@ describe('buildPathData', () => {
     expect(path[1]).toBeCloseTo(100)
     expect(path[2]).toBeCloseTo(0)
     expect(path[3]).toBe(PATH_CUBIC)
-    expectNumbers(path.slice(4), [
-      100,
-      -55.22847498,
-      55.22847498,
-      -100,
-      0,
-      -100,
-    ])
+    expectNumbers(
+      path.slice(4),
+      [100, -55.22847498, 55.22847498, -100, 0, -100],
+    )
   })
 
   it('splits sweeps into <= 90 degree segments and follows CCW angles', () => {

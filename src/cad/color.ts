@@ -76,12 +76,18 @@ function parseRgbChannels(
       )
     }
   }
-  return Object.freeze({ r: red as number, g: green as number, b: blue as number })
+  return Object.freeze({
+    r: red as number,
+    g: green as number,
+    b: blue as number,
+  })
 }
 
 function parseRgbObject(value: unknown, label: string): CadRgbColor {
   if (!isRecord(value)) {
-    throw new TypeError(`${label} must be an ACI index, hex string, or RGB object`)
+    throw new TypeError(
+      `${label} must be an ACI index, hex string, or RGB object`,
+    )
   }
   return parseRgbChannels(value.r, value.g, value.b, label)
 }
@@ -111,7 +117,10 @@ export function parseCadColor(value: unknown, label = 'Color'): CadColor {
 }
 
 /** Layer colors must resolve directly: ACI 1..255 or RGB, never ByLayer/ByBlock. */
-export function parseLayerColor(value: unknown, label = 'Layer color'): CadColor {
+export function parseLayerColor(
+  value: unknown,
+  label = 'Layer color',
+): CadColor {
   const color = parseCadColor(value, label)
   if (
     typeof color === 'number' &&
@@ -161,7 +170,9 @@ function toRgbInput(
   if (typeof colorOrRed === 'string') {
     const keyword = colorOrRed.trim().toLowerCase()
     if (keyword === 'bylayer' || keyword === 'byblock') {
-      throw new RangeError('ByLayer and ByBlock do not have a nearest ACI index')
+      throw new RangeError(
+        'ByLayer and ByBlock do not have a nearest ACI index',
+      )
     }
     return parseHexColor(colorOrRed, 'RGB color')
   }

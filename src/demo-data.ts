@@ -46,7 +46,11 @@ export const demoLayers: DemoLayer[] = [
     entities: [
       new CadPolyline({
         id: 'frame:outer',
-        properties: { name: '图框外线', paperSize: 'A3', projection: '第一角画法' },
+        properties: {
+          name: '图框外线',
+          paperSize: 'A3',
+          projection: '第一角画法',
+        },
         layer: 'frame',
         color: 'ByLayer',
         points: [
@@ -83,7 +87,11 @@ export const demoLayers: DemoLayer[] = [
     entities: [
       new CadCircle({
         id: 'flange:outer',
-        properties: { name: '法兰外圆', material: '45 钢', partNumber: 'FLG-001' },
+        properties: {
+          name: '法兰外圆',
+          material: '45 钢',
+          partNumber: 'FLG-001',
+        },
         layer: 'flange',
         color: 'ByLayer',
         center: [...flangeCenter],
@@ -121,7 +129,9 @@ export const demoLayers: DemoLayer[] = [
         ([x, y], index) =>
           new CadCircle({
             id: `flange:bolt-${index + 1}`,
-            properties: { name: `螺栓孔 ${String(index + 1).padStart(2, '0')}` },
+            properties: {
+              name: `螺栓孔 ${String(index + 1).padStart(2, '0')}`,
+            },
             layer: 'flange',
             color: '#7bd8ff',
             center: [x, y],

@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'bun:test'
 import { testUuid } from './helpers'
 
 import { createCadEntity } from '../src/cad/entities/factory'
@@ -37,7 +37,12 @@ describe('selection units', () => {
       { id: 'd' },
       { id: 'e', groupId: 'team' },
     ]
-    expect(expandSelectionUnitIds(entities, ['b'])).toEqual(['a', 'b', 'c', 'e'])
+    expect(expandSelectionUnitIds(entities, ['b'])).toEqual([
+      'a',
+      'b',
+      'c',
+      'e',
+    ])
     expect(expandSelectionUnitIds(entities, ['d', 'c', 'missing'])).toEqual([
       'a',
       'b',
@@ -61,18 +66,17 @@ describe('selection units', () => {
       'a',
       'b',
     ])
-    expect(selectionAfterClickUnits(['x', 'a', 'b'], ['a', 'b'], true)).toEqual([
-      'x',
-    ])
+    expect(selectionAfterClickUnits(['x', 'a', 'b'], ['a', 'b'], true)).toEqual(
+      ['x'],
+    )
     expect(selectionAfterClickUnits([], [], false)).toEqual([])
     expect(selectionAfterClickUnits(['x'], [], true)).toEqual(['x'])
   })
 
   it('isolates or adds each dragged unit without changing an equivalent selection', () => {
-    expect(selectionAfterDragStartUnits(['a', 'b'], ['a', 'b'], false)).toEqual([
-      'a',
-      'b',
-    ])
+    expect(selectionAfterDragStartUnits(['a', 'b'], ['a', 'b'], false)).toEqual(
+      ['a', 'b'],
+    )
     expect(selectionAfterDragStartUnits(['x'], ['a', 'b'], false)).toEqual([
       'a',
       'b',
@@ -139,7 +143,9 @@ describe('matchEntitiesInBox', () => {
     const boundary = line('edge', [0, 0], [10, 10])
     const reversed = { minX: 10, minY: 10, maxX: 0, maxY: 0 }
     expect(matchEntitiesInBox([boundary], reversed, 'window')).toEqual(['edge'])
-    expect(matchEntitiesInBox([boundary], reversed, 'crossing')).toEqual(['edge'])
+    expect(matchEntitiesInBox([boundary], reversed, 'crossing')).toEqual([
+      'edge',
+    ])
   })
 
   it('does not treat the interior of an unfilled closed outline as crossing geometry', () => {

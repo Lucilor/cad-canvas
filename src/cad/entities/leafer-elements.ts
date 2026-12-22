@@ -16,6 +16,9 @@ export function readLeaferPoints(element: Line): CadPoint[] {
 }
 
 /** Writes CAD points into Leafer's native Line storage. */
-export function writeLeaferPoints(element: Line, points: readonly CadPoint[]): void {
+export function writeLeaferPoints(
+  element: Line,
+  points: readonly CadPoint[],
+): void {
   element.points = points.flatMap(([x, y]) => [x, y])
 }

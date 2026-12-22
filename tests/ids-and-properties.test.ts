@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'bun:test'
 import { testUuid } from './helpers'
 
 import { CadLayer } from '../src/cad/CadLayer'
@@ -82,20 +82,38 @@ describe('UUID identities', () => {
   })
 
   it('accepts legacy entity ids and generates UUIDs when omitted', () => {
-    for (const type of ['line', 'polyline', 'circle', 'arc', 'ellipse'] as const) {
+    for (const type of [
+      'line',
+      'polyline',
+      'circle',
+      'arc',
+      'ellipse',
+    ] as const) {
       const input =
         type === 'line'
           ? { type, start: [0, 0], end: [1, 1] }
           : type === 'polyline'
-            ? { type, points: [[0, 0], [1, 1]] }
+            ? {
+                type,
+                points: [
+                  [0, 0],
+                  [1, 1],
+                ],
+              }
             : type === 'circle'
               ? { type, center: [0, 0], radius: 1 }
               : type === 'arc'
-                ? { type, center: [0, 0], radius: 1, startAngle: 0, endAngle: 90 }
+                ? {
+                    type,
+                    center: [0, 0],
+                    radius: 1,
+                    startAngle: 0,
+                    endAngle: 90,
+                  }
                 : { type, center: [0, 0], radiusX: 2, radiusY: 1 }
-      expect(createCadEntity({ ...input, id: 'legacy-line-1' } as never).id).toBe(
-        'legacy-line-1',
-      )
+      expect(
+        createCadEntity({ ...input, id: 'legacy-line-1' } as never).id,
+      ).toBe('legacy-line-1')
       expect(createCadEntity(input as never).id).toMatch(UUID_V4)
     }
     const upper = testUuid('uppercase').toUpperCase()
@@ -146,13 +164,20 @@ describe('UUID identities', () => {
       expect(() => entity.clone(null as never)).toThrow(/clone options/)
     }
 
-    const layer = new CadLayer({ id: testUuid('layer-clone'), name: 'A', color: 2 })
+    const layer = new CadLayer({
+      id: testUuid('layer-clone'),
+      name: 'A',
+      color: 2,
+    })
     expect(layer.clone().id).toBe(layer.id)
     expect(layer.clone({ color: 1 }).id).toBe(layer.id)
     const freshLayer = layer.clone(undefined, { resetId: true })
     expect(freshLayer.id).toMatch(UUID_V4)
     expect(freshLayer.id).not.toBe(layer.id)
-    expect(freshLayer.toObject()).toEqual({ ...layer.toObject(), id: freshLayer.id })
+    expect(freshLayer.toObject()).toEqual({
+      ...layer.toObject(),
+      id: freshLayer.id,
+    })
     expect(layer.id).toBe(testUuid('layer-clone'))
     expect(() => layer.clone(undefined, { resetId: 1 as never })).toThrow(
       /resetId must be a boolean/,
@@ -205,17 +230,25 @@ describe('custom JSON properties', () => {
 
   it('does not allow arbitrary top-level data to impersonate properties', () => {
     expect(() =>
-      createCadEntity({ ...lineData(testUuid('unknown-field')), name: 'wall' } as never),
+      createCadEntity({
+        ...lineData(testUuid('unknown-field')),
+        name: 'wall',
+      } as never),
     ).toThrow(CadEntityError)
     expect(() =>
-      createCadEntity({ ...lineData(testUuid('bad-props')), properties: 'wall' } as never),
+      createCadEntity({
+        ...lineData(testUuid('bad-props')),
+        properties: 'wall',
+      } as never),
     ).toThrow(CadEntityError)
     const withProperties = createCadEntity({
       ...lineData(testUuid('ok-props')),
       properties: { name: 'wall' },
     })
     expect('properties' in withProperties.toObject()).toBe(true)
-    expect(createCadEntity(lineData(testUuid('no-props'))).properties).toEqual({})
+    expect(createCadEntity(lineData(testUuid('no-props'))).properties).toEqual(
+      {},
+    )
   })
 
   it('deep-clones properties on construction, cloning, toObject, and factory calls', () => {
@@ -224,7 +257,8 @@ describe('custom JSON properties', () => {
       properties: { nested: { list: [1, { label: 'x' }] } },
     }
     const line = createCadEntity(input)
-    ;(input.properties.nested.list[1] as { label: string }).label = 'changed input'
+    ;(input.properties.nested.list[1] as { label: string }).label =
+      'changed input'
     expect(line.properties).toEqual({ nested: { list: [1, { label: 'x' }] } })
 
     const clone = line.clone()
@@ -267,9 +301,17 @@ describe('custom JSON properties', () => {
     sparse[2] = 'hole'
     const symbolKey = { [Symbol('hidden')]: 1 }
     const getter = {}
-    Object.defineProperty(getter, 'value', { enumerable: true, get() { return 1 } })
+    Object.defineProperty(getter, 'value', {
+      enumerable: true,
+      get() {
+        return 1
+      },
+    })
     const nonEnumerable = {}
-    Object.defineProperty(nonEnumerable, 'value', { enumerable: false, value: 1 })
+    Object.defineProperty(nonEnumerable, 'value', {
+      enumerable: false,
+      value: 1,
+    })
 
     const invalidValues: unknown[] = [
       undefined,
@@ -287,23 +329,25 @@ describe('custom JSON properties', () => {
       nonEnumerable,
     ]
     for (const invalid of invalidValues) {
-      expect(() =>
-        new CadLine({
-          id: testUuid('invalid-properties'),
-          start: [0, 0],
-          end: [1, 1],
-          properties: { invalid } as never,
-        }),
+      expect(
+        () =>
+          new CadLine({
+            id: testUuid('invalid-properties'),
+            start: [0, 0],
+            end: [1, 1],
+            properties: { invalid } as never,
+          }),
       ).toThrow(/Invalid entity properties/)
     }
     for (const invalid of [null, [], 'text', 4]) {
-      expect(() =>
-        new CadLine({
-          id: testUuid('invalid-properties-root'),
-          start: [0, 0],
-          end: [1, 1],
-          properties: invalid as never,
-        }),
+      expect(
+        () =>
+          new CadLine({
+            id: testUuid('invalid-properties-root'),
+            start: [0, 0],
+            end: [1, 1],
+            properties: invalid as never,
+          }),
       ).toThrow(/Invalid entity properties/)
     }
   })

@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'bun:test'
 import { Ellipse, Line, Matrix, type IMatrixData } from 'leafer-ui'
 
 import { testUuid } from './helpers'
@@ -104,7 +104,10 @@ function expectPointOnEllipse(ellipse: CadEllipse, point: CadPoint): void {
   const dy = point[1] - ellipse.center[1]
   const lx = dx * cos + dy * sin
   const ly = -dx * sin + dy * cos
-  expect((lx / ellipse.radiusX) ** 2 + (ly / ellipse.radiusY) ** 2).toBeCloseTo(1, 8)
+  expect((lx / ellipse.radiusX) ** 2 + (ly / ellipse.radiusY) ** 2).toBeCloseTo(
+    1,
+    8,
+  )
 }
 
 describe('CadEntity classes', () => {
@@ -117,7 +120,11 @@ describe('CadEntity classes', () => {
         [2, 0],
       ],
     })
-    const circle = new CadCircle({ id: testUuid('c'), center: [1, 2], radius: 3 })
+    const circle = new CadCircle({
+      id: testUuid('c'),
+      center: [1, 2],
+      radius: 3,
+    })
     const arc = new CadArc({
       id: testUuid('a'),
       center: [1, 2],
@@ -196,7 +203,8 @@ describe('CadEntity classes', () => {
       const fresh = entity.toObject()
       if (fresh.type === 'polyline') expect(fresh.points[0][0]).not.toBe(500)
       if (fresh.type === 'line') expect(fresh.start[0]).not.toBe(500)
-      if (fresh.style !== undefined) expect(fresh.style.stroke).not.toBe('#000000')
+      if (fresh.style !== undefined)
+        expect(fresh.style.stroke).not.toBe('#000000')
 
       copy.visible = false
       expect(entity.visible).toBe(true)
@@ -246,9 +254,21 @@ describe('Leafer element composition', () => {
     expect(line.element.points).toEqual([2, 1, 3, 2])
     expect(polyline.element.points).toEqual([1, 1, 3, 1, 3, 4])
     expect(polyline.element.closed).toBe(true)
-    expect([circle.element.x, circle.element.y, circle.element.width, circle.element.height]).toEqual([-2, -1, 10, 10])
+    expect([
+      circle.element.x,
+      circle.element.y,
+      circle.element.width,
+      circle.element.height,
+    ]).toEqual([-2, -1, 10, 10])
     expect([arc.element.startAngle, arc.element.endAngle]).toEqual([20, 160])
-    expect([ellipse.element.x, ellipse.element.y, ellipse.element.width, ellipse.element.height, ellipse.element.rotation, ellipse.element.origin]).toEqual([-2, -1, 16, 6, 30, 'center'])
+    expect([
+      ellipse.element.x,
+      ellipse.element.y,
+      ellipse.element.width,
+      ellipse.element.height,
+      ellipse.element.rotation,
+      ellipse.element.origin,
+    ]).toEqual([-2, -1, 16, 6, 30, 'center'])
   })
 
   it('keeps element geometry synchronized through edits, transforms, and clones', () => {
@@ -265,7 +285,13 @@ describe('Leafer element composition', () => {
     expect(line.element).toBe(lineElement)
     expect(line.element.points).toEqual([15, 4, 13, 0])
     expect(ellipse.element).toBe(ellipseElement)
-    expect([ellipse.center[0], ellipse.center[1], ellipse.radiusX, ellipse.radiusY, ellipse.rotation]).toEqual([6, 2, 16, 6, -80])
+    expect([
+      ellipse.center[0],
+      ellipse.center[1],
+      ellipse.radiusX,
+      ellipse.radiusY,
+      ellipse.rotation,
+    ]).toEqual([6, 2, 16, 6, -80])
     expect(ellipse.element.rotation).toBe(-80)
     expect(ellipse.clone().element).not.toBe(ellipse.element)
   })
@@ -275,13 +301,7 @@ describe('Leafer-compatible transform and bounds methods', () => {
   it('forwards transform and bounds queries to the underlying element', () => {
     const line = makeLine()
     const ellipse = makeEllipse()
-    const entities = [
-      line,
-      makePolyline(),
-      makeCircle(),
-      makeArc(),
-      ellipse,
-    ]
+    const entities = [line, makePolyline(), makeCircle(), makeArc(), ellipse]
 
     for (const entity of entities) {
       for (const relative of ['local', 'world', 'inner'] as const) {
@@ -372,9 +392,7 @@ describe('Leafer-compatible transform and bounds methods', () => {
 
   it('writes similarity matrices into circle and arc geometry', () => {
     const circle = makeCircle()
-    expect(
-      circle.setTransform(new Matrix().translate(10, -2)),
-    ).toBeUndefined()
+    expect(circle.setTransform(new Matrix().translate(10, -2))).toBeUndefined()
     expectPoint(circle.center, [13, 2])
     expect(circle.radius).toBe(5)
 
@@ -421,9 +439,7 @@ describe('Leafer-compatible transform and bounds methods', () => {
 
   it('writes affine matrices into ellipse geometry and recomputes its axes', () => {
     const ellipse = makeEllipse()
-    expect(
-      ellipse.setTransform(new Matrix().translate(10, 20)),
-    ).toBeUndefined()
+    expect(ellipse.setTransform(new Matrix().translate(10, 20))).toBeUndefined()
     expectPoint(ellipse.center, [16, 22])
     expect(ellipse.radiusX).toBe(8)
     expect(ellipse.radiusY).toBe(3)
@@ -503,7 +519,9 @@ describe('Leafer-compatible transform and bounds methods', () => {
       expect(circle.toObject()).toEqual(circleBefore)
       expect(arc.toObject()).toEqual(arcBefore)
     }
-    expect(() => circle.transform({ ...identity, a: 0, d: 0 })).toThrow(RangeError)
+    expect(() => circle.transform({ ...identity, a: 0, d: 0 })).toThrow(
+      RangeError,
+    )
     expect(circle.toObject()).toEqual(circleBefore)
 
     const ellipse = makeEllipse()
@@ -511,7 +529,9 @@ describe('Leafer-compatible transform and bounds methods', () => {
     expect(() =>
       ellipse.transform(new Matrix().scaleOfOuter({ x: 6, y: 2 }, 1e9)),
     ).toThrow(RangeError)
-    expect(() => ellipse.transform({ ...identity, a: 0, d: 0 })).toThrow(RangeError)
+    expect(() => ellipse.transform({ ...identity, a: 0, d: 0 })).toThrow(
+      RangeError,
+    )
     expect(ellipse.toObject()).toEqual(ellipseBefore)
   })
 
@@ -647,7 +667,11 @@ describe('translation, rotation, and scaling', () => {
     expectPoint(line.start, [-1, 2])
     expectPoint(line.end, [-2, 3])
 
-    const aroundPoint = new CadLine({ id: testUuid('l'), start: [2, 0], end: [3, 0] })
+    const aroundPoint = new CadLine({
+      id: testUuid('l'),
+      start: [2, 0],
+      end: [3, 0],
+    })
     aroundPoint.rotate(90, [1, 0])
     expectPoint(aroundPoint.start, [1, 1])
     expectPoint(aroundPoint.end, [1, 2])
@@ -696,7 +720,11 @@ describe('translation, rotation, and scaling', () => {
 
     const polyline = makePolyline()
     polyline.scale(0.5)
-    expect(polyline.points.map((point) => point.map((value) => Number(value.toFixed(6))))).toEqual([
+    expect(
+      polyline.points.map((point) =>
+        point.map((value) => Number(value.toFixed(6))),
+      ),
+    ).toEqual([
       [0.5, 0.5],
       [1.5, 0.5],
       [1.5, 2],
@@ -745,7 +773,11 @@ describe('translation, rotation, and scaling', () => {
   })
 
   it('chains transforms in call order', () => {
-    const line = new CadLine({ id: testUuid('chain'), start: [1, 0], end: [2, 0] })
+    const line = new CadLine({
+      id: testUuid('chain'),
+      start: [1, 0],
+      end: [2, 0],
+    })
     expect(line.rotate(90).translate(5, 2).scale(2)).toBe(line)
     expectPoint(line.start, [10, 6])
     expectPoint(line.end, [10, 8])
@@ -793,7 +825,11 @@ describe('mirroring', () => {
     expect(custom.startAngle).toBeCloseTo(20, 9)
     expect(custom.endAngle).toBeCloseTo(160, 9)
 
-    const customOffset = new CadLine({ id: testUuid('custom'), start: [0, 0], end: [2, 0] })
+    const customOffset = new CadLine({
+      id: testUuid('custom'),
+      start: [0, 0],
+      end: [2, 0],
+    })
     customOffset.mirror({ point: [1, 0], angle: 45 })
     expectPoint(customOffset.start, [1, -1])
     expectPoint(customOffset.end, [1, 1])
@@ -895,9 +931,9 @@ describe('invalid transform arguments', () => {
     expect(() => line.mirror(null as unknown as CadMirrorAxis)).toThrow(
       RangeError,
     )
-    expect(() => line.mirror({ point: [0] as unknown as CadPoint, angle: 0 })).toThrow(
-      RangeError,
-    )
+    expect(() =>
+      line.mirror({ point: [0] as unknown as CadPoint, angle: 0 }),
+    ).toThrow(RangeError)
     expect(line.toObject()).toEqual(before)
   })
 })
