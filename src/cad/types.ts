@@ -1,8 +1,26 @@
 import type { CadEntity } from './entities/CadEntity'
 import type { CadBounds } from './geometry'
-import type { CadColor, CadColorInput } from './color'
+import type { CadColor, CadColorInput, CadSerializedColor } from './color'
 
 export type CadPoint = [x: number, y: number]
+
+export type CadJsonPrimitive = string | number | boolean | null
+export type CadJsonValue = CadJsonPrimitive | CadJsonObject | CadJsonValue[]
+export interface CadJsonObject {
+  [key: string]: CadJsonValue
+}
+/** JSON data owned by the document, separate from all built-in CAD fields. */
+export type CadDocumentProperties = CadJsonObject
+
+export interface CadCloneOptions {
+  /** Generate a new UUID for the clone. Defaults to `false`. */
+  resetId?: boolean
+}
+
+export interface CadImportOptions {
+  /** Replace every document, layer, entity, and block member id. Defaults to `false`. */
+  resetId?: boolean
+}
 
 export type CadLineCap = 'butt' | 'round' | 'square'
 export type CadLineJoin = 'miter' | 'round' | 'bevel'
@@ -29,6 +47,8 @@ export interface CadStateStyles {
 
 export interface CadEntityDataBase {
   id: string
+  /** Opaque, JSON-only user data kept separate from built-in CAD fields. */
+  properties?: CadDocumentProperties
   /** Entities sharing a group id are selected, hovered, dragged, and transformed as one unit. */
   groupId?: string
   /** Identifies the block instance that owns this member entity. */
@@ -94,6 +114,45 @@ export interface CadEllipseData extends CadEntityDataBase {
   rotation?: number
 }
 
+/** Input shape accepted by entity constructors and factories. A missing id is generated once. */
+interface CadEntityInputDataBase extends Omit<CadEntityDataBase, 'id'> {
+  id?: string
+}
+
+export interface CadLineInputData extends CadEntityInputDataBase {
+  type: 'line'
+  start: CadPoint
+  end: CadPoint
+}
+
+export interface CadPolylineInputData extends CadEntityInputDataBase {
+  type: 'polyline'
+  points: CadPoint[]
+  closed?: boolean
+}
+
+export interface CadCircleInputData extends CadEntityInputDataBase {
+  type: 'circle'
+  center: CadPoint
+  radius: number
+}
+
+export interface CadArcInputData extends CadEntityInputDataBase {
+  type: 'arc'
+  center: CadPoint
+  radius: number
+  startAngle: number
+  endAngle: number
+}
+
+export interface CadEllipseInputData extends CadEntityInputDataBase {
+  type: 'ellipse'
+  center: CadPoint
+  radiusX: number
+  radiusY: number
+  rotation?: number
+}
+
 export type CadEntityType = CadLineData['type'] | CadPolylineData['type'] | CadCircleData['type'] | CadArcData['type'] | CadEllipseData['type']
 
 /** Plain, serialisable entity data accepted by the canvas and entity factory. */
@@ -104,8 +163,15 @@ export type CadEntityData =
   | CadArcData
   | CadEllipseData
 
+export type CadEntityInputData =
+  | CadLineInputData
+  | CadPolylineInputData
+  | CadCircleInputData
+  | CadArcInputData
+  | CadEllipseInputData
+
 /** A CadEntity subclass instance or the equivalent plain entity data. */
-export type CadEntityInput = CadEntity | CadEntityData
+export type CadEntityInput = CadEntity | CadEntityInputData
 
 export type CadMirrorAxis =
   | 'x'
@@ -126,6 +192,8 @@ export interface CadViewport {
 
 /** A CAD layer. Layer colors are concrete: ACI `1..255` or RGB. */
 export interface CadLayerData {
+  /** UUID. Generated when omitted. */
+  id?: string
   name: string
   /** Concrete layer color. Defaults to ACI 7 (white). */
   color?: CadColorInput
@@ -133,6 +201,11 @@ export interface CadLayerData {
   visible?: boolean
   /** Locked layers still render, but their entities cannot be hovered, clicked, box-selected, or dragged. */
   locked?: boolean
+}
+
+/** Layer data emitted by validated objects and documents. */
+export interface CadLayerOutputData extends CadLayerData {
+  id: string
 }
 
 export interface CadLayerUpdate {
@@ -156,6 +229,13 @@ export interface CadBlockInstance {
   layer: string
   /** Normalized reference color used by members with `color: 'ByBlock'`. */
   color: CadColor
+}
+
+/** Block reference entry in an exported CAD document. */
+export interface CadDocumentBlockInstance
+  extends Omit<CadBlockInstance, 'color'> {
+  /** Portable reference color: an ACI index or lowercase `#rrggbb`. */
+  color: CadSerializedColor
 }
 
 export interface CadGroupOptions {
@@ -310,6 +390,10 @@ export type CadCanvasEventHandlers = {
 }
 
 export interface CadCanvasOptions {
+  /** Canvas UUID. Generated when omitted. */
+  id?: string
+  /** JSON-only document properties, kept separate from built-in CAD fields. */
+  documentProperties?: CadDocumentProperties
   entities?: readonly CadEntityInput[]
   /** Named CAD layers. Layer `'0'` (ACI 7) is added automatically when omitted. */
   layers?: readonly CadLayerData[]
@@ -329,6 +413,18 @@ export interface CadCanvasOptions {
   interaction?: boolean | CadInteractionOptions
   /** Initial event handlers; equivalent to calling `canvas.on(...)` for each entry. */
   on?: CadCanvasEventHandlers
+}
+
+/** Version 1 of the portable CAD document format. */
+export interface CadDocument {
+  format: 'cad-canvas'
+  version: 1
+  canvasId: string
+  properties: CadDocumentProperties
+  layers: CadLayerOutputData[]
+  blocks: CadBlockDefinition[]
+  blockInstances: CadDocumentBlockInstance[]
+  entities: CadEntityData[]
 }
 
 /* Backwards-compatible names for the plain-data model. */

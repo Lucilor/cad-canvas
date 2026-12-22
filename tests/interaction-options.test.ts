@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { testUuid } from './helpers'
 
 import { CadLine } from '../src/cad/entities/CadLine'
 import {
@@ -9,7 +10,7 @@ import {
 } from '../src/cad/validators'
 
 const lineInput = {
-  id: 'line-1',
+  id: testUuid('line-1'),
   type: 'line',
   start: [0, 0] as [number, number],
   end: [10, 0] as [number, number],
@@ -157,20 +158,21 @@ describe('entity interaction fields', () => {
   })
 
   it('rejects non-boolean switches and malformed state styles with field names', () => {
+    const prefix = `Invalid CAD entity "${testUuid('line-1')}": `
     expect(() => validateEntity({ ...lineInput, interactive: 1 })).toThrow(
-      'Invalid CAD entity "line-1": interactive must be a boolean',
+      `${prefix}interactive must be a boolean`,
     )
     expect(() => validateEntity({ ...lineInput, draggable: 'true' })).toThrow(
-      'Invalid CAD entity "line-1": draggable must be a boolean',
+      `${prefix}draggable must be a boolean`,
     )
     expect(() =>
       validateEntity({ ...lineInput, hoverStyle: { opacity: -0.1 } }),
     ).toThrow(
-      'Invalid CAD entity "line-1": hoverStyle.opacity must be between 0 and 1',
+      `${prefix}hoverStyle.opacity must be between 0 and 1`,
     )
     expect(() =>
       validateEntity({ ...lineInput, draggingStyle: 'highlight' }),
-    ).toThrow('Invalid CAD entity "line-1": draggingStyle must be an object')
+    ).toThrow(`${prefix}draggingStyle must be an object`)
   })
 })
 
@@ -186,7 +188,7 @@ describe('CadLine interaction metadata', () => {
 
   it('stores state styles defensively and preserves them in clones', () => {
     const source = {
-      id: 'styled-line',
+      id: testUuid('styled-line'),
       start: [0, 0] as [number, number],
       end: [10, 0] as [number, number],
       interactive: false,

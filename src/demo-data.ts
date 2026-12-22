@@ -46,6 +46,7 @@ export const demoLayers: DemoLayer[] = [
     entities: [
       new CadPolyline({
         id: 'frame:outer',
+        properties: { name: '图框外线', paperSize: 'A3', projection: '第一角画法' },
         layer: 'frame',
         color: 'ByLayer',
         points: [
@@ -59,6 +60,7 @@ export const demoLayers: DemoLayer[] = [
       }),
       new CadPolyline({
         id: 'frame:inner',
+        properties: { name: '图框内线' },
         layer: 'frame',
         color: '#22384d',
         points: [
@@ -81,6 +83,7 @@ export const demoLayers: DemoLayer[] = [
     entities: [
       new CadCircle({
         id: 'flange:outer',
+        properties: { name: '法兰外圆', material: '45 钢', partNumber: 'FLG-001' },
         layer: 'flange',
         color: 'ByLayer',
         center: [...flangeCenter],
@@ -92,6 +95,7 @@ export const demoLayers: DemoLayer[] = [
       }),
       new CadCircle({
         id: 'flange:inner',
+        properties: { name: '法兰内环' },
         layer: 'flange',
         color: '#3f9fc7',
         center: [...flangeCenter],
@@ -103,6 +107,7 @@ export const demoLayers: DemoLayer[] = [
       }),
       new CadCircle({
         id: 'flange:bore',
+        properties: { name: '中心内孔' },
         layer: 'flange',
         color: 7,
         center: [...flangeCenter],
@@ -116,6 +121,7 @@ export const demoLayers: DemoLayer[] = [
         ([x, y], index) =>
           new CadCircle({
             id: `flange:bolt-${index + 1}`,
+            properties: { name: `螺栓孔 ${String(index + 1).padStart(2, '0')}` },
             layer: 'flange',
             color: '#7bd8ff',
             center: [x, y],
@@ -137,6 +143,7 @@ export const demoLayers: DemoLayer[] = [
     entities: [
       new CadLine({
         id: 'dim:center-h',
+        properties: { name: '水平中心线' },
         layer: 'annotations',
         color: 8,
         start: [95, 365],
@@ -145,6 +152,7 @@ export const demoLayers: DemoLayer[] = [
       }),
       new CadLine({
         id: 'dim:center-v',
+        properties: { name: '垂直中心线' },
         layer: 'annotations',
         color: 8,
         start: [320, 140],
@@ -153,6 +161,7 @@ export const demoLayers: DemoLayer[] = [
       }),
       new CadLine({
         id: 'dim:line',
+        properties: { name: '尺寸线' },
         layer: 'annotations',
         color: 'ByLayer',
         start: [115, 100],
@@ -161,6 +170,7 @@ export const demoLayers: DemoLayer[] = [
       }),
       new CadLine({
         id: 'dim:ext-left',
+        properties: { name: '左尺寸界线' },
         layer: 'annotations',
         color: 'ByLayer',
         start: [115, 152],
@@ -169,6 +179,7 @@ export const demoLayers: DemoLayer[] = [
       }),
       new CadLine({
         id: 'dim:ext-right',
+        properties: { name: '右尺寸界线' },
         layer: 'annotations',
         color: 'ByLayer',
         start: [525, 152],
@@ -177,6 +188,7 @@ export const demoLayers: DemoLayer[] = [
       }),
       new CadLine({
         id: 'dim:tick-left',
+        properties: { name: '左尺寸刻度' },
         layer: 'annotations',
         color: 'ByLayer',
         start: [110, 110],
@@ -185,6 +197,7 @@ export const demoLayers: DemoLayer[] = [
       }),
       new CadLine({
         id: 'dim:tick-right',
+        properties: { name: '右尺寸刻度' },
         layer: 'annotations',
         color: 'ByLayer',
         start: [520, 110],
@@ -202,6 +215,7 @@ export const demoLayers: DemoLayer[] = [
     entities: [
       new CadPolyline({
         id: 'profile:stepped',
+        properties: { name: '阶梯轮廓' },
         layer: 'profile',
         color: 'ByLayer',
         points: [
@@ -239,6 +253,7 @@ export const demoLayers: DemoLayer[] = [
     entities: [
       new CadEllipse({
         id: 'ellipse:rotated',
+        properties: { name: '旋转椭圆' },
         layer: 'ellipse',
         color: 'ByLayer',
         center: [790, 585],
@@ -261,6 +276,7 @@ export const demoLayers: DemoLayer[] = [
     entities: [
       new CadArc({
         id: 'arc:outer',
+        properties: { name: '同心外弧' },
         layer: 'arcs',
         color: 'ByLayer',
         center: [790, 165],
@@ -271,6 +287,7 @@ export const demoLayers: DemoLayer[] = [
       }),
       new CadArc({
         id: 'arc:inner',
+        properties: { name: '同心内弧' },
         layer: 'arcs',
         color: '#c084fc',
         center: [790, 165],
@@ -297,5 +314,13 @@ export const demoCadLayers: CadLayerData[] = demoLayers.map((layer) => ({
   color: layer.color,
   locked: layer.id === 'frame',
 }))
+
+/** Demo document metadata lives under the canvas' custom `properties` wrapper. */
+export const demoDocumentProperties = {
+  application: 'CadCanvas Demo',
+  drawingNumber: 'FLG-001',
+  revision: 'A',
+  sheet: { size: 'A3', units: 'mm', scale: 1 },
+}
 
 export const demoEntities = demoLayers.flatMap((layer) => layer.entities)

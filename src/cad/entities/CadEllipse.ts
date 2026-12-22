@@ -1,4 +1,11 @@
-import type { CadEllipseData, CadMirrorAxis, CadPoint } from '../types'
+import type {
+  CadCloneOptions,
+  CadEllipseData,
+  CadEllipseInputData,
+  CadMirrorAxis,
+  CadPoint,
+} from '../types'
+import { createCadUuid, readCadCloneOptions } from '../ids'
 import {
   applyTransform,
   assertRadius,
@@ -13,7 +20,7 @@ import {
 import { validateEntity } from '../validators'
 import { CadEntity } from './CadEntity'
 
-export type CadEllipseProps = Omit<CadEllipseData, 'type'>
+export type CadEllipseProps = Omit<CadEllipseInputData, 'type'>
 
 export class CadEllipse extends CadEntity {
   readonly type = 'ellipse' as const
@@ -41,8 +48,11 @@ export class CadEllipse extends CadEntity {
     this.rotationValue = normalizeEllipseRotation(angle)
   }
 
-  clone(): CadEllipse {
-    return new CadEllipse(this.toObject())
+  clone(options?: CadCloneOptions): CadEllipse {
+    const resetId = readCadCloneOptions(options, 'Ellipse')
+    const data = this.toObject()
+    if (resetId) data.id = createCadUuid(undefined, data.id)
+    return new CadEllipse(data)
   }
 
   toObject(): CadEllipseData {

@@ -1,4 +1,11 @@
-import type { CadMirrorAxis, CadPoint, CadPolylineData } from '../types'
+import type {
+  CadCloneOptions,
+  CadMirrorAxis,
+  CadPoint,
+  CadPolylineData,
+  CadPolylineInputData,
+} from '../types'
+import { createCadUuid, readCadCloneOptions } from '../ids'
 import {
   applyTransform,
   mirrorMatrix,
@@ -10,7 +17,7 @@ import {
 import { validateEntity } from '../validators'
 import { CadEntity } from './CadEntity'
 
-export type CadPolylineProps = Omit<CadPolylineData, 'type'>
+export type CadPolylineProps = Omit<CadPolylineInputData, 'type'>
 
 export class CadPolyline extends CadEntity {
   readonly type = 'polyline' as const
@@ -25,8 +32,11 @@ export class CadPolyline extends CadEntity {
     this.closed = data.closed ?? false
   }
 
-  clone(): CadPolyline {
-    return new CadPolyline(this.toObject())
+  clone(options?: CadCloneOptions): CadPolyline {
+    const resetId = readCadCloneOptions(options, 'Polyline')
+    const data = this.toObject()
+    if (resetId) data.id = createCadUuid(undefined, data.id)
+    return new CadPolyline(data)
   }
 
   toObject(): CadPolylineData {

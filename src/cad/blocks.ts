@@ -1,6 +1,7 @@
 import { createCadEntities, createCadEntity } from './entities/factory'
 import type { CadEntity } from './entities/CadEntity'
 import { parseCadColor } from './color'
+import { createCadUuid } from './ids'
 import type {
   CadBlockDefinition,
   CadBlockInsertOptions,
@@ -86,7 +87,7 @@ export function createBlockDefinition(
   }
 
   const localEntities = selected.map((source) => {
-    const copy = source.clone()
+    const copy = source.clone({ resetId: true })
     clearOrganizationMetadata(copy)
     copy.translate(-basePoint[0], -basePoint[1])
     return copy.toObject()
@@ -100,8 +101,8 @@ export function createBlockDefinition(
 }
 
 /**
- * Instantiates a block definition at `point`. Every member gets a unique id
- * (`${instanceId}:${index}`) and shared block ownership metadata.
+ * Instantiates a block definition at `point`. Every member gets a fresh UUID
+ * and shared block ownership metadata.
  */
 export function createBlockInstanceEntities(
   definition: CadBlockDefinition,
@@ -132,13 +133,16 @@ export function createBlockInstanceEntities(
     insertLayer = options.layer.trim()
   }
 
-  return definition.entities.map((localData, index) => {
+  const usedIds = new Set(definition.entities.map((entity) => entity.id))
+  return definition.entities.map((localData) => {
     const entity = createCadEntity(localData)
     entity.translate(point[0], point[1])
     if (rotation !== 0) entity.rotate(rotation, point)
     if (scale !== 1) entity.scale(scale, point)
     const data = entity.toObject()
-    data.id = `${instanceId}:${index + 1}`
+    const id = createCadUuid(usedIds, data.id)
+    usedIds.add(id)
+    data.id = id
     data.groupId = undefined
     data.blockInstanceId = instanceId
     data.blockName = definition.name
@@ -177,5 +181,23 @@ export function cloneBlockDefinition(
     entities: definition.entities.map((entity) =>
       createCadEntity(entity).toObject(),
     ),
+  }
+}
+
+/** Returns a copy with fresh UUIDs for every block-local entity. */
+export function resetCadBlockDefinitionIds(
+  definition: CadBlockDefinition,
+  usedIds?: Set<string>,
+): CadBlockDefinition {
+  const taken = usedIds ?? new Set(definition.entities.map((entity) => entity.id))
+  for (const entity of definition.entities) taken.add(entity.id)
+  return {
+    name: definition.name,
+    basePoint: copyPoint(definition.basePoint),
+    entities: definition.entities.map((entity) => {
+      const id = createCadUuid(taken, entity.id)
+      taken.add(id)
+      return { ...entity, id }
+    }),
   }
 }

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { testUuid } from './helpers'
 
 import { CadLayer } from '../src/cad/CadLayer'
 import {
@@ -16,8 +17,10 @@ describe('CadLayer', () => {
     expect(layer.color).toBe(7)
     expect(layer.visible).toBe(true)
     expect(layer.locked).toBe(false)
-    expect(Object.isFrozen(layer)).toBe(true)
+    expect(layer.id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/)
+    expect(Object.isFrozen(layer)).toBe(false)
     expect(layer.toObject()).toEqual({
+      id: layer.id,
       name: 'walls',
       color: 7,
       visible: true,
@@ -67,7 +70,7 @@ describe('CadLayer', () => {
 describe('entity layer and color metadata', () => {
   it('keeps default layer/color out of serialized data for backward compatibility', () => {
     const entity = createCadEntity({
-      id: 'line:1',
+      id: testUuid('line:1'),
       type: 'line',
       start: [0, 0],
       end: [10, 0],
@@ -80,7 +83,7 @@ describe('entity layer and color metadata', () => {
 
   it('normalizes and serializes custom layer and color values', () => {
     const entity = createCadEntity({
-      id: 'circle:1',
+      id: testUuid('circle:1'),
       type: 'circle',
       center: [20, 30],
       radius: 4,
@@ -94,7 +97,7 @@ describe('entity layer and color metadata', () => {
       color: 0,
     })
     const rgbEntity = createCadEntity({
-      id: 'arc:1',
+      id: testUuid('arc:1'),
       type: 'arc',
       center: [0, 0],
       radius: 5,
@@ -109,7 +112,7 @@ describe('entity layer and color metadata', () => {
   it('rejects invalid layer and color metadata with CadEntityError', () => {
     expect(() =>
       createCadEntity({
-        id: 'line:1',
+        id: testUuid('line:1'),
         type: 'line',
         start: [0, 0],
         end: [1, 1],
@@ -118,7 +121,7 @@ describe('entity layer and color metadata', () => {
     ).toThrow(CadEntityError)
     expect(() =>
       createCadEntity({
-        id: 'line:1',
+        id: testUuid('line:1'),
         type: 'line',
         start: [0, 0],
         end: [1, 1],
@@ -127,7 +130,7 @@ describe('entity layer and color metadata', () => {
     ).toThrow(CadEntityError)
     expect(() =>
       createCadEntity({
-        id: 'line:1',
+        id: testUuid('line:1'),
         type: 'line',
         start: [0, 0],
         end: [1, 1],
@@ -139,7 +142,7 @@ describe('entity layer and color metadata', () => {
 
 describe('block definitions and colors', () => {
   const line = createCadEntity({
-    id: 'line:1',
+    id: testUuid('line:1'),
     type: 'line',
     start: [0, 0],
     end: [10, 0],
@@ -148,7 +151,7 @@ describe('block definitions and colors', () => {
   })
 
   it('preserves member layers and colors in definitions', () => {
-    const definition = createBlockDefinition('stamp', [line], ['line:1'], [0, 0])
+    const definition = createBlockDefinition('stamp', [line], [testUuid('line:1')], [0, 0])
     expect(definition.entities[0]).toMatchObject({ layer: 'walls', color: 1 })
     const normalized = normalizeBlockDefinition(definition)
     expect(normalized.entities[0]).toMatchObject({
@@ -161,23 +164,23 @@ describe('block definitions and colors', () => {
     const byLayer = createBlockDefinition(
       'layer',
       [line],
-      ['line:1'],
+      [testUuid('line:1')],
       [0, 0],
     )
     const members = createBlockInstanceEntities(
       byLayer,
-      'block:1',
+      testUuid('block:1'),
       [10, 10],
       { color: 'ByBlock' },
     )
     expect(members[0]).toMatchObject({
       layer: 'walls',
       color: 1,
-      blockInstanceId: 'block:1',
+      blockInstanceId: testUuid('block:1'),
       blockName: 'layer',
     })
     expect(() =>
-      createBlockInstanceEntities(byLayer, 'block:2', [0, 0], {
+      createBlockInstanceEntities(byLayer, testUuid('block:2'), [0, 0], {
         color: 300,
       }),
     ).toThrow(RangeError)
@@ -186,7 +189,7 @@ describe('block definitions and colors', () => {
   it('allows ByBlock and ByLayer on definition members', () => {
     const members = [
       createCadEntity({
-        id: 'solid',
+        id: testUuid('solid'),
         type: 'line',
         start: [0, 0],
         end: [2, 0],
@@ -194,7 +197,7 @@ describe('block definitions and colors', () => {
         color: 'ByBlock',
       }),
       createCadEntity({
-        id: 'edge',
+        id: testUuid('edge'),
         type: 'line',
         start: [0, 2],
         end: [2, 2],
@@ -205,7 +208,7 @@ describe('block definitions and colors', () => {
     const definition = createBlockDefinition(
       'mixed',
       members,
-      ['solid', 'edge'],
+      [testUuid('solid'), testUuid('edge')],
       [0, 0],
     )
     expect(definition.entities.map((entity) => entity.color)).toEqual([0, 256])
@@ -215,12 +218,12 @@ describe('block definitions and colors', () => {
     const definition = createBlockDefinition(
       'layer-test',
       [line],
-      ['line:1'],
+      [testUuid('line:1')],
       [0, 0],
     )
     const [member] = createBlockInstanceEntities(
       definition,
-      'block:layer',
+      testUuid('block:layer'),
       [0, 0],
       { layer: '  symbols  ' },
     )
@@ -228,12 +231,12 @@ describe('block definitions and colors', () => {
 
     const [inheritedMember] = createBlockInstanceEntities(
       definition,
-      'block:inherit',
+      testUuid('block:inherit'),
       [0, 0],
     )
     expect(inheritedMember?.layer).toBe('walls')
     expect(() =>
-      createBlockInstanceEntities(definition, 'block:bad', [0, 0], {
+      createBlockInstanceEntities(definition, testUuid('block:bad'), [0, 0], {
         layer: '   ',
       }),
     ).toThrow('Block insert layer must be a non-empty string')

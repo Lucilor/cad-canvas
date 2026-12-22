@@ -1,4 +1,11 @@
-import type { CadCircleData, CadMirrorAxis, CadPoint } from '../types'
+import type {
+  CadCircleData,
+  CadCircleInputData,
+  CadCloneOptions,
+  CadMirrorAxis,
+  CadPoint,
+} from '../types'
+import { createCadUuid, readCadCloneOptions } from '../ids'
 import {
   applyTransform,
   assertRadius,
@@ -11,7 +18,7 @@ import {
 import { validateEntity } from '../validators'
 import { CadEntity } from './CadEntity'
 
-export type CadCircleProps = Omit<CadCircleData, 'type'>
+export type CadCircleProps = Omit<CadCircleInputData, 'type'>
 
 export class CadCircle extends CadEntity {
   readonly type = 'circle' as const
@@ -26,8 +33,11 @@ export class CadCircle extends CadEntity {
     this.radius = data.radius
   }
 
-  clone(): CadCircle {
-    return new CadCircle(this.toObject())
+  clone(options?: CadCloneOptions): CadCircle {
+    const resetId = readCadCloneOptions(options, 'Circle')
+    const data = this.toObject()
+    if (resetId) data.id = createCadUuid(undefined, data.id)
+    return new CadCircle(data)
   }
 
   toObject(): CadCircleData {

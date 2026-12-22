@@ -1,22 +1,27 @@
 import './demo.css'
-import { demoCadLayers, demoLayers, demoStateStyles } from './demo-data'
+import {
+  demoCadLayers,
+  demoDocumentProperties,
+  demoLayers,
+  demoStateStyles,
+} from './demo-data'
 import { getEntityBounds } from './cad/geometry'
 import {
   CAD_COLOR_BY_BLOCK,
   CadCanvas,
+  parseCadDocument,
   rgbToHex,
   resolveCadColor,
   type CadColorInput,
   type CadEntity,
   type CadEntityType,
+  type CadLayer,
   type CadPoint,
   type CadSelectionChangeEvent,
   type CadStyle,
 } from './index'
 
 const FIT_PADDING = 50
-const DEFAULT_TARGET_ID = 'profile:stepped'
-
 const icons = {
   zoomIn:
     '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>',
@@ -66,46 +71,85 @@ function formatSigned(value: number): string {
   return `${rounded >= 0 ? '+' : ''}${rounded.toFixed(1)}`
 }
 
-const layerItems = demoLayers
-  .map(
-    (layer) => `
-      <li class="layer-row" data-layer-row="${escapeHtml(layer.id)}" data-visible="true" data-locked="false">
+function demoLayerLabel(layerName: string): string {
+  return demoLayers.find((layer) => layer.id === layerName)?.label ?? layerName
+}
+
+function layerMetaText(
+  layerName: string,
+  entityCount: number,
+  blockInstanceCount: number,
+): string {
+  if (layerName === 'blocks') {
+    return `Block ×${blockInstanceCount} · 插入 / 分解`
+  }
+  return (
+    demoLayers.find((layer) => layer.id === layerName)?.meta ??
+    `${entityCount} 个图元`
+  )
+}
+
+function isDisplayedLayer(layerName: string, entityCount: number): boolean {
+  return (
+    entityCount > 0 ||
+    layerName !== '0' ||
+    demoLayers.some((layer) => layer.id === layerName)
+  )
+}
+
+function buildLayerItems(
+  layers: readonly CadLayer[],
+  counts: ReadonlyMap<string, number>,
+  blockInstanceCount: number,
+): string {
+  return layers
+    .map((layer) => {
+      const id = escapeHtml(layer.name)
+      const label = demoLayerLabel(layer.name)
+      const meta = layerMetaText(
+        layer.name,
+        counts.get(layer.name) ?? 0,
+        blockInstanceCount,
+      )
+      return `
+      <li class="layer-row" data-layer-row="${id}" data-visible="${layer.visible}" data-locked="${layer.locked}">
         <button
           class="layer-color"
           type="button"
-          data-layer-color="${escapeHtml(layer.id)}"
-          aria-label="切换图层 ${escapeHtml(layer.label)} 的颜色"
+          data-layer-color="${id}"
+          aria-label="切换图层 ${escapeHtml(label)} 的颜色"
           title="切换图层颜色（ACI / RGB）"
         >
-          <span class="layer-swatch" style="--swatch: ${layer.color}" aria-hidden="true"></span>
+          <span class="layer-swatch" aria-hidden="true"></span>
         </button>
         <button
           class="layer-item"
           type="button"
-          data-layer="${escapeHtml(layer.id)}"
-          aria-pressed="true"
-          aria-label="隐藏图层 ${escapeHtml(layer.label)}"
+          data-layer="${id}"
+          aria-pressed="${layer.visible}"
+          aria-label="${layer.visible ? '隐藏' : '显示'}图层 ${escapeHtml(label)}"
           title="切换图层可见性"
         >
           <span class="layer-copy">
-            <span class="layer-label">${escapeHtml(layer.label)}</span>
-            <span class="layer-meta">${escapeHtml(layer.meta)}</span>
+            <span class="layer-label">${escapeHtml(label)}</span>
+            <span class="layer-meta">${escapeHtml(meta)}</span>
           </span>
           <span class="layer-eye" aria-hidden="true">${icons.eye}</span>
         </button>
         <button
           class="layer-lock"
           type="button"
-          data-layer-lock="${escapeHtml(layer.id)}"
-          aria-pressed="false"
-          aria-label="锁定图层 ${escapeHtml(layer.label)}"
+          data-layer-lock="${id}"
+          aria-pressed="${layer.locked}"
+          aria-label="${layer.locked ? '解锁' : '锁定'}图层 ${escapeHtml(label)}"
           title="锁定图层（禁止悬停、选择与拖动）"
         >
           <span aria-hidden="true">${icons.lock}</span>
         </button>
-      </li>`,
-  )
-  .join('')
+      </li>`
+    })
+    .join('')
+}
 
 type TransformAction = 'translate' | 'rotate' | 'scale' | 'mirror'
 
@@ -124,37 +168,11 @@ const entityClassNames: Record<CadEntityType, string> = {
   ellipse: 'CadEllipse',
 }
 
-const entityLabels: Record<string, string> = {
-  'frame:outer': '图框外线',
-  'frame:inner': '图框内线',
-  'flange:outer': '法兰外圆',
-  'flange:inner': '法兰内环',
-  'flange:bore': '中心内孔',
-  'dim:center-h': '水平中心线',
-  'dim:center-v': '垂直中心线',
-  'dim:line': '尺寸线',
-  'dim:ext-left': '左尺寸界线',
-  'dim:ext-right': '右尺寸界线',
-  'dim:tick-left': '左尺寸刻度',
-  'dim:tick-right': '右尺寸刻度',
-  'profile:stepped': '阶梯轮廓',
-  'ellipse:rotated': '旋转椭圆',
-  'arc:outer': '同心外弧',
-  'arc:inner': '同心内弧',
-}
-
 function getEntityLabel(entity: CadEntity, fallback: string): string {
-  if (entity.id.startsWith('flange:bolt-')) {
-    return `螺栓孔 ${entity.id.slice('flange:bolt-'.length).padStart(2, '0')}`
-  }
-  if (entity.blockName) {
-    const member = entity.id.split(':').at(-1) ?? ''
-    return `${entity.blockName} · 成员 ${member}`
-  }
-  if (entity.id.startsWith('block-')) {
-    return `块图元 ${entity.id.split(':').at(-1) ?? ''}`
-  }
-  return entityLabels[entity.id] ?? fallback
+  const name = entity.properties?.name
+  if (typeof name === 'string' && name.trim() !== '') return name
+  if (entity.blockName) return `${entity.blockName} · 块成员`
+  return fallback
 }
 
 let transformTargets: TransformTarget[] = []
@@ -163,42 +181,49 @@ const originalTargets = new Map<string, CadEntity>()
 const initialStyles = new Map<string, CadStyle>()
 const styleGroupById = new Map<string, string>()
 
-function syncTargetRegistry(): void {
-  transformTargets = demoLayers.flatMap((layer) =>
-    layer.entities.map((entity) => {
-      if (!originalTargets.has(entity.id)) {
-        originalTargets.set(entity.id, entity.clone())
-      }
-      if (!initialStyles.has(entity.id)) {
-        initialStyles.set(entity.id, { ...entity.style })
-      }
-      if (!styleGroupById.has(entity.id)) {
-        styleGroupById.set(entity.id, layer.id)
-      }
-      return {
-        layerId: layer.id,
-        id: entity.id,
-        label: getEntityLabel(entity, layer.label),
-        entity,
-      }
-    }),
-  )
+function syncTargetRegistry(entities: readonly CadEntity[]): void {
+  transformTargets = entities.map((entity) => {
+    if (!originalTargets.has(entity.id)) {
+      originalTargets.set(entity.id, entity.clone())
+    }
+    if (!initialStyles.has(entity.id)) {
+      const style = entity.style ?? {}
+      initialStyles.set(entity.id, {
+        ...style,
+        ...(style.fill === undefined ? {} : { fill: style.fill }),
+      })
+    }
+    if (!styleGroupById.has(entity.id)) {
+      styleGroupById.set(entity.id, entity.layer)
+    }
+    return {
+      layerId: entity.layer,
+      id: entity.id,
+      label: getEntityLabel(entity, demoLayerLabel(entity.layer)),
+      entity,
+    }
+  })
   targetById = new Map(
     transformTargets.map((target) => [target.id, target] as const),
   )
 }
 
 function buildTransformOptions(): string {
-  return demoLayers
-    .map((layer) => {
-      const options = transformTargets
-        .filter((target) => target.layerId === layer.id)
+  const groups = new Map<string, TransformTarget[]>()
+  for (const target of transformTargets) {
+    const group = groups.get(target.layerId)
+    if (group) group.push(target)
+    else groups.set(target.layerId, [target])
+  }
+  return [...groups]
+    .map(([layerId, targets]) => {
+      const options = targets
         .map(
           (target) =>
             `<option value="${escapeHtml(target.id)}">${escapeHtml(target.label)} · ${entityClassNames[target.entity.type]}</option>`,
         )
         .join('')
-      return `<optgroup label="${escapeHtml(layer.label)}">${options}</optgroup>`
+      return `<optgroup label="${escapeHtml(demoLayerLabel(layerId))}">${options}</optgroup>`
     })
     .join('')
 }
@@ -285,8 +310,6 @@ const stylePresetButtons = stylePresets
   )
   .join('')
 
-syncTargetRegistry()
-
 const root = document.querySelector<HTMLDivElement>('#app')
 if (!root) throw new Error('Missing #app root element')
 
@@ -333,7 +356,7 @@ root.innerHTML = `
           </div>
           <div>
             <dt>图层</dt>
-            <dd>${String(demoLayers.length).padStart(2, '0')}</dd>
+            <dd id="layer-count">${String(demoLayers.length).padStart(2, '0')}</dd>
           </div>
         </dl>
 
@@ -346,7 +369,6 @@ root.innerHTML = `
             <button class="text-button" id="toggle-all" type="button">全部隐藏</button>
           </div>
           <ul class="layer-list" id="layer-list">
-            ${layerItems}
           </ul>
           <p class="layer-hint">点色块切换 ACI 色 · 点锁头隔离图层</p>
         </section>
@@ -361,7 +383,7 @@ root.innerHTML = `
           </div>
           <label class="transform-picker" for="transform-target">
             <span>操作对象</span>
-            <select id="transform-target">${buildTransformOptions()}</select>
+            <select id="transform-target"></select>
           </label>
           <div class="transform-actions" id="transform-actions" role="group" aria-label="对当前对象执行变形">
             <button type="button" data-transform="translate" title="向右平移 24 mm">平移</button>
@@ -401,6 +423,22 @@ root.innerHTML = `
           <p class="organization-hint">
             <span>空白拖动框选</span><span>左→右 窗口</span><span>右→左 交叉</span><span>Shift 追加</span>
           </p>
+        </section>
+
+        <section class="data-panel transform-panel" aria-labelledby="data-heading">
+          <div class="section-head">
+            <div>
+              <p class="section-kicker">PORTABLE DOCUMENT</p>
+              <h2 id="data-heading">JSON 数据</h2>
+            </div>
+          </div>
+          <div class="data-actions" role="group" aria-label="导入导出画布数据">
+            <button id="export-json" type="button" title="把当前画布下载为版本化 JSON 文档">导出 JSON</button>
+            <button id="import-json" type="button" title="从 JSON 文件替换当前画布，校验失败时保持原画布不变">导入 JSON</button>
+            <input id="import-file" type="file" accept=".json,application/json" hidden />
+          </div>
+          <p class="data-hint">保留图层、实体、块、分组、样式与自定义属性</p>
+          <p class="data-feedback" id="data-feedback" role="status" aria-live="polite" data-state="idle">尚未导入或导出</p>
         </section>
 
         <section class="snippet" aria-label="用法示例">
@@ -479,6 +517,7 @@ function initDemo(): void {
   const errorPanel = getElement<HTMLDivElement>('error-panel')
   const layerList = getElement<HTMLUListElement>('layer-list')
   const visibleCount = getElement<HTMLElement>('visible-count')
+  const layerCount = getElement<HTMLElement>('layer-count')
   const toggleAll = getElement<HTMLButtonElement>('toggle-all')
   const zoomValue = getElement<HTMLElement>('zoom-value')
   const coordX = getElement<HTMLElement>('coord-x')
@@ -496,16 +535,22 @@ function initDemo(): void {
   const blockSelect = getElement<HTMLSelectElement>('block-select')
   const createBlock = getElement<HTMLButtonElement>('create-block')
   const insertBlock = getElement<HTMLButtonElement>('insert-block')
+  const exportJsonButton = getElement<HTMLButtonElement>('export-json')
+  const importJsonButton = getElement<HTMLButtonElement>('import-json')
+  const importFileInput = getElement<HTMLInputElement>('import-file')
+  const dataFeedback = getElement<HTMLParagraphElement>('data-feedback')
 
   let canvas: CadCanvas
   try {
     canvas = new CadCanvas(host, {
       entities: demoLayers.flatMap((layer) => layer.entities),
       layers: demoCadLayers,
+      documentProperties: demoDocumentProperties,
       background: '#0b111a',
       stateStyles: demoStateStyles,
     })
     canvas.fitToView(FIT_PADDING)
+    syncTargetRegistry(canvas.getEntities())
   } catch (error) {
     errorPanel.hidden = false
     errorPanel.innerHTML = `<strong>无法初始化 CadCanvas</strong><span>${escapeHtml(error instanceof Error ? error.message : String(error))}</span>`
@@ -517,14 +562,12 @@ function initDemo(): void {
   let pillHideTimer: number | null = null
   let nextBlockNumber = 1
   let blockOptionKey = ''
+  let layerListKey = ''
 
   function labelFor(entity: CadEntity): string {
     const target = targetById.get(entity.id)
     if (target) return target.label
-    const layer = demoLayers.find((item) =>
-      item.entities.some((candidate) => candidate.id === entity.id),
-    )
-    return getEntityLabel(entity, layer?.label ?? entity.id)
+    return getEntityLabel(entity, demoLayerLabel(entity.layer))
   }
 
   function showPill(text: string, persist = false): void {
@@ -551,7 +594,21 @@ function initDemo(): void {
     zoomValue.textContent = `${Math.round(viewport.zoom * 100)}%`
   }
 
-  const layerColorIndices = new Map(demoLayers.map((layer) => [layer.id, 0]))
+  const layerColorIndices = new Map<string, number>()
+
+  function layerColorCycle(
+    layerName: string,
+    color: CadColorInput,
+  ): readonly CadColorInput[] {
+    return (
+      demoLayers.find((layer) => layer.id === layerName)?.colorCycle ?? [
+        color,
+        1,
+        4,
+        7,
+      ]
+    )
+  }
 
   function announceLayerAction(detail: string): void {
     showPill(detail)
@@ -585,23 +642,51 @@ function initDemo(): void {
   }
 
   function syncLayers(): void {
-    canvas.render(demoLayers.flatMap((layer) => layer.entities))
-
+    const entities = canvas.getEntities()
+    const layers = canvas.getLayers()
+    const counts = new Map<string, number>()
+    for (const entity of entities) {
+      counts.set(entity.layer, (counts.get(entity.layer) ?? 0) + 1)
+    }
+    const interactiveLayers = layers.filter((layer) =>
+      isDisplayedLayer(layer.name, counts.get(layer.name) ?? 0),
+    )
+    const blockInstances = canvas.getBlockInstances()
+    const key = JSON.stringify(
+      interactiveLayers.map((layer) => ({
+        name: layer.name,
+        visible: layer.visible,
+        locked: layer.locked,
+        count: counts.get(layer.name) ?? 0,
+        meta: layerMetaText(
+          layer.name,
+          counts.get(layer.name) ?? 0,
+          blockInstances.length,
+        ),
+      })),
+    )
+    if (key !== layerListKey) {
+      layerListKey = key
+      layerList.innerHTML = buildLayerItems(
+        interactiveLayers,
+        counts,
+        blockInstances.length,
+      )
+    }
     let visibleEntities = 0
     let allHidden = true
-    for (const layer of demoLayers) {
-      const state = canvas.getLayer(layer.id)
-      if (!state) continue
+    for (const state of interactiveLayers) {
+      const label = demoLayerLabel(state.name)
       const visible = state.visible
       const locked = state.locked
       if (visible) {
         allHidden = false
-        visibleEntities += layer.entities.length
+        visibleEntities += counts.get(state.name) ?? 0
       }
 
-      const row = layerList.querySelector<HTMLElement>(
-        `[data-layer-row="${layer.id}"]`,
-      )
+      const row = Array.from(
+        layerList.querySelectorAll<HTMLElement>('[data-layer-row]'),
+      ).find((candidate) => candidate.dataset.layerRow === state.name)
       if (!row) continue
       row.dataset.visible = String(visible)
       row.dataset.locked = String(locked)
@@ -612,14 +697,14 @@ function initDemo(): void {
       const button = row.querySelector<HTMLButtonElement>('[data-layer]')
       if (button) {
         button.setAttribute('aria-pressed', String(visible))
-        button.setAttribute('aria-label', `${visible ? '隐藏' : '显示'}图层 ${layer.label}`)
+        button.setAttribute('aria-label', `${visible ? '隐藏' : '显示'}图层 ${label}`)
         button.title = visible ? '隐藏图层' : '显示图层'
       }
 
       const lockButton = row.querySelector<HTMLButtonElement>('[data-layer-lock]')
       if (lockButton) {
         lockButton.setAttribute('aria-pressed', String(locked))
-        lockButton.setAttribute('aria-label', `${locked ? '解锁' : '锁定'}图层 ${layer.label}`)
+        lockButton.setAttribute('aria-label', `${locked ? '解锁' : '锁定'}图层 ${label}`)
         lockButton.title = locked
           ? '解锁图层（恢复悬停、选择与拖动）'
           : '锁定图层（禁止悬停、选择与拖动）'
@@ -627,6 +712,7 @@ function initDemo(): void {
     }
 
     visibleCount.textContent = String(visibleEntities).padStart(2, '0')
+    layerCount.textContent = String(interactiveLayers.length).padStart(2, '0')
     toggleAll.textContent = allHidden ? '全部显示' : '全部隐藏'
     refreshOrganizationControls()
   }
@@ -656,21 +742,16 @@ function initDemo(): void {
     return [(bounds.minX + bounds.maxX) / 2, (bounds.minY + bounds.maxY) / 2]
   }
 
-  function findDemoEntity(id: string): CadEntity | undefined {
-    for (const layer of demoLayers) {
-      const entity = layer.entities.find((candidate) => candidate.id === id)
-      if (entity) return entity
-    }
-    return undefined
-  }
-
   function getSelectionCenter(ids: readonly string[]): CadPoint {
     let minX = Number.POSITIVE_INFINITY
     let minY = Number.POSITIVE_INFINITY
     let maxX = Number.NEGATIVE_INFINITY
     let maxY = Number.NEGATIVE_INFINITY
+    const entities = new Map(
+      canvas.getEntities().map((entity) => [entity.id, entity]),
+    )
     for (const id of ids) {
-      const entity = findDemoEntity(id)
+      const entity = entities.get(id)
       if (!entity) continue
       const bounds = getEntityBounds(entity.toObject())
       minX = Math.min(minX, bounds.minX)
@@ -699,7 +780,7 @@ function initDemo(): void {
 
   function refreshTransformOptions(preferredId?: string): void {
     const wanted = preferredId ?? targetSelect.value
-    syncTargetRegistry()
+    syncTargetRegistry(canvas.getEntities())
     targetSelect.innerHTML = buildTransformOptions()
     if (targetById.has(wanted)) targetSelect.value = wanted
   }
@@ -737,16 +818,17 @@ function initDemo(): void {
         break
     }
 
-    for (const layer of demoLayers) {
-      for (const entity of layer.entities) {
-        if (!selectedSet.has(entity.id)) continue
-        if (action === 'translate') entity.translate(24, 0)
-        else if (action === 'rotate') entity.rotate(15, center)
-        else if (action === 'scale') entity.scale(1.12, center)
-        else entity.mirror({ point: center, angle: 0 })
-      }
+    const entities = canvas.getEntities()
+    for (const entity of entities) {
+      if (!selectedSet.has(entity.id)) continue
+      if (action === 'translate') entity.translate(24, 0)
+      else if (action === 'rotate') entity.rotate(15, center)
+      else if (action === 'scale') entity.scale(1.12, center)
+      else entity.mirror({ point: center, angle: 0 })
     }
 
+    canvas.render(entities)
+    refreshTransformOptions()
     syncLayers()
     const primary =
       targetById.get(targetSelect.value) ??
@@ -766,25 +848,25 @@ function initDemo(): void {
   function resetSelectedEntities(preferredId: string | undefined, detail: string): void {
     const ids = canvas.getSelectedIds()
     if (ids.length === 0) return
-    for (const id of ids) {
-      const original = originalTargets.get(id)
-      const layer = demoLayers.find((item) =>
-        item.entities.some((entity) => entity.id === id),
-      )
-      if (!original || !layer) continue
-      const index = layer.entities.findIndex((entity) => entity.id === id)
-      if (index < 0) continue
-      const current = layer.entities[index]
+    const entities = canvas.getEntities()
+    const selectedSet = new Set(ids)
+    let changed = false
+    for (let index = 0; index < entities.length; index += 1) {
+      const current = entities[index]
+      if (!current || !selectedSet.has(current.id)) continue
+      const original = originalTargets.get(current.id)
+      if (!original) continue
       const restored = original.clone()
       restored.groupId = current.groupId
       restored.blockInstanceId = current.blockInstanceId
       restored.blockName = current.blockName
       applyEntityStylePreset(restored, activeStylePresetId)
-      layer.entities[index] = restored
-      ensureLayerVisible(layer.id)
-      const target = targetById.get(id)
-      if (target) target.entity = restored
+      entities[index] = restored
+      changed = true
+      ensureLayerVisible(restored.layer)
     }
+    if (changed) canvas.render(entities)
+    refreshTransformOptions(preferredId)
     syncLayers()
     const primaryId =
       preferredId && targetById.has(preferredId)
@@ -794,32 +876,6 @@ function initDemo(): void {
     if (primary) {
       targetSelect.value = primary.id
       setTransformStatus(primary.entity, detail)
-    }
-  }
-
-  function commitLiveEntities(ids: readonly string[]): void {
-    const idSet = new Set(ids)
-    const liveById = new Map(canvas.getEntities().map((entity) => [entity.id, entity]))
-    for (const layer of demoLayers) {
-      for (let index = 0; index < layer.entities.length; index += 1) {
-        const current = layer.entities[index]
-        if (!idSet.has(current.id)) continue
-        const live = liveById.get(current.id)
-        if (!live) continue
-        const replacement = live.clone()
-        layer.entities[index] = replacement
-        const target = targetById.get(current.id)
-        if (target) target.entity = replacement
-      }
-    }
-  }
-
-  function updateBlockLayerMeta(): void {
-    const meta = layerList.querySelector<HTMLElement>(
-      '[data-layer="blocks"] .layer-meta',
-    )
-    if (meta) {
-      meta.textContent = `Block ×${canvas.getBlockInstances().length} · 插入 / 分解`
     }
   }
 
@@ -873,7 +929,6 @@ function initDemo(): void {
     explodeBlock.disabled = blockInstances.size === 0
     createBlock.disabled = selected.length === 0
     refreshBlockOptions()
-    updateBlockLayerMeta()
   }
 
   function showOrganizationError(error: unknown): void {
@@ -887,12 +942,6 @@ function initDemo(): void {
     try {
       const selectedIds = canvas.getSelectedIds()
       const groupId = canvas.group(selectedIds)
-      const selectedSet = new Set(selectedIds)
-      for (const layer of demoLayers) {
-        for (const entity of layer.entities) {
-          if (selectedSet.has(entity.id)) entity.groupId = groupId
-        }
-      }
       syncLayers()
       const primary =
         targetById.get(targetSelect.value) ??
@@ -918,12 +967,6 @@ function initDemo(): void {
       for (const groupId of groupIds) {
         const memberIds = canvas.ungroup(groupId)
         releasedCount += memberIds.length
-        const memberSet = new Set(memberIds)
-        for (const layer of demoLayers) {
-          for (const entity of layer.entities) {
-            if (memberSet.has(entity.id)) entity.groupId = undefined
-          }
-        }
       }
       syncLayers()
       const primary =
@@ -989,12 +1032,6 @@ function initDemo(): void {
         return copy
       })
       canvas.render(movedEntities)
-      const blocksLayer = demoLayers.find((layer) => layer.id === 'blocks')
-      if (!blocksLayer) throw new Error('Missing blocks demo layer')
-      const inserted = canvas
-        .getEntities()
-        .filter((entity) => entity.blockInstanceId === instance.id)
-      for (const entity of inserted) blocksLayer.entities.push(entity.clone())
       ensureLayerVisible('blocks')
       refreshTransformOptions(instance.entityIds[0])
       refreshBlockOptions(blockName)
@@ -1028,7 +1065,6 @@ function initDemo(): void {
       for (const instance of instances) {
         releasedIds.push(...canvas.explodeBlock(instance.id))
       }
-      commitLiveEntities(releasedIds)
       ensureLayerVisible('blocks')
       refreshTransformOptions(releasedIds[0])
       syncLayers()
@@ -1051,15 +1087,16 @@ function initDemo(): void {
     const preset = stylePresets.find((item) => item.id === presetId)
     if (!preset) return
     activeStylePresetId = presetId
-    for (const layer of demoLayers) {
-      for (const entity of layer.entities) {
-        applyEntityStylePreset(entity, presetId)
-      }
+    const entities = canvas.getEntities()
+    for (const entity of entities) {
+      applyEntityStylePreset(entity, presetId)
     }
+    canvas.render(entities)
+    refreshTransformOptions()
     updateStyleButtons()
     syncLayers()
-    const target = getTransformTarget()
-    setTransformStatus(target.entity, `样式 · ${preset.label}`)
+    const target = targetById.get(targetSelect.value)
+    if (target) setTransformStatus(target.entity, `样式 · ${preset.label}`)
     showPill(`实体样式 · ${preset.label}`)
   }
 
@@ -1100,7 +1137,9 @@ function initDemo(): void {
           )
         }
       } else if (activeDragId === null) {
-        setTransformStatus(getTransformTarget().entity, '未选中对象')
+        const target = targetById.get(targetSelect.value)
+        if (target) setTransformStatus(target.entity, '未选中对象')
+        else transformStatus.textContent = 'CadCanvas · 未选中对象'
         showPill('选择已清空')
       }
     })
@@ -1157,8 +1196,7 @@ function initDemo(): void {
         return
       }
 
-      commitLiveEntities(affectedIds)
-      targetSelect.value = entity.id
+      refreshTransformOptions(entity.id)
       syncLayers()
       const target = targetById.get(entity.id)
       const committed = target?.entity ?? entity
@@ -1261,19 +1299,21 @@ function initDemo(): void {
       '[data-layer-color]',
     )
     if (colorButton && layerList.contains(colorButton)) {
-      const layer = demoLayers.find(
-        (item) => item.id === colorButton.dataset.layerColor,
+      const layerName = colorButton.dataset.layerColor
+      const layer = layerName ? canvas.getLayer(layerName) : undefined
+      if (!layerName || !layer) return
+      const cycle = layerColorCycle(
+        layerName,
+        rgbToHex(resolveCadColor(layer.color)),
       )
-      if (!layer) return
-      const nextIndex =
-        ((layerColorIndices.get(layer.id) ?? 0) + 1) % layer.colorCycle.length
-      const color = layer.colorCycle[nextIndex] ?? layer.colorCycle[0]
+      const nextIndex = ((layerColorIndices.get(layerName) ?? 0) + 1) % cycle.length
+      const color = cycle[nextIndex] ?? cycle[0]
       if (color === undefined) return
-      layerColorIndices.set(layer.id, nextIndex)
-      canvas.updateLayer(layer.id, { color })
+      layerColorIndices.set(layerName, nextIndex)
+      canvas.updateLayer(layerName, { color })
       syncLayers()
       announceLayerAction(
-        `图层颜色 · ${layer.label} · ${formatLayerColor(color)}`,
+        `图层颜色 · ${demoLayerLabel(layerName)} · ${formatLayerColor(color)}`,
       )
       return
     }
@@ -1282,14 +1322,13 @@ function initDemo(): void {
       event.target.closest<HTMLButtonElement>('[data-layer-lock]')
     if (lockButton && layerList.contains(lockButton)) {
       const layerId = lockButton.dataset.layerLock
-      const demoLayer = demoLayers.find((item) => item.id === layerId)
       const layer = layerId ? canvas.getLayer(layerId) : undefined
-      if (!layerId || !demoLayer || !layer) return
+      if (!layerId || !layer) return
       const locked = !layer.locked
       canvas.updateLayer(layerId, { locked })
       syncLayers()
       announceLayerAction(
-        `${locked ? '锁定图层' : '解锁图层'} · ${demoLayer.label}`,
+        `${locked ? '锁定图层' : '解锁图层'} · ${demoLayerLabel(layerId)}`,
       )
       return
     }
@@ -1298,28 +1337,140 @@ function initDemo(): void {
     if (!button || !layerList.contains(button)) return
 
     const layerId = button.dataset.layer
-    const demoLayer = demoLayers.find((item) => item.id === layerId)
     const layer = layerId ? canvas.getLayer(layerId) : undefined
-    if (!layerId || !demoLayer || !layer) return
+    if (!layerId || !layer) return
 
     const visible = !layer.visible
     canvas.updateLayer(layerId, { visible })
     syncLayers()
     announceLayerAction(
-      `${visible ? '显示图层' : '隐藏图层'} · ${demoLayer.label}`,
+      `${visible ? '显示图层' : '隐藏图层'} · ${demoLayerLabel(layerId)}`,
     )
   })
 
   toggleAll.addEventListener('click', () => {
-    const states = demoLayers
-      .map((layer) => canvas.getLayer(layer.id))
-      .filter((layer) => layer !== undefined)
+    const counts = new Map<string, number>()
+    for (const entity of canvas.getEntities()) {
+      counts.set(entity.layer, (counts.get(entity.layer) ?? 0) + 1)
+    }
+    const states = canvas
+      .getLayers()
+      .filter((layer) => isDisplayedLayer(layer.name, counts.get(layer.name) ?? 0))
     const anyVisible = states.some((layer) => layer.visible)
-    for (const layer of demoLayers) {
-      canvas.updateLayer(layer.id, { visible: !anyVisible })
+    for (const layer of states) {
+      canvas.updateLayer(layer.name, { visible: !anyVisible })
     }
     syncLayers()
     announceLayerAction(anyVisible ? '已隐藏全部图层' : '已显示全部图层')
+  })
+
+  function setDataFeedback(
+    message: string,
+    state: 'idle' | 'success' | 'error',
+  ): void {
+    dataFeedback.textContent = message
+    dataFeedback.dataset.state = state
+  }
+
+  function reportDataError(action: string, error: unknown): void {
+    const message = error instanceof Error ? error.message : String(error)
+    setDataFeedback(`${action} · ${message}`, 'error')
+    showPill(`${action} · ${message}`)
+  }
+
+  function exportJsonDocument(): void {
+    try {
+      const json = canvas.exportToJson()
+      const blob = new Blob([json], { type: 'application/json;charset=utf-8' })
+      const url = URL.createObjectURL(blob)
+      const stamp = new Date().toISOString().replace(/[:.]/g, '-')
+      const drawingNumber = canvas.getDocumentProperties().drawingNumber
+      const baseName =
+        typeof drawingNumber === 'string'
+          ? drawingNumber.replace(/[^a-zA-Z0-9_-]+/g, '-').replace(/^-+|-+$/g, '')
+          : ''
+      const anchor = document.createElement('a')
+      anchor.href = url
+      anchor.download = `${baseName || 'cad-canvas'}-${stamp}.json`
+      anchor.hidden = true
+      document.body.append(anchor)
+      anchor.click()
+      anchor.remove()
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+      const kilobytes = (blob.size / 1024).toFixed(1)
+      setDataFeedback(
+        `已导出 ${anchor.download} · ${kilobytes} KB · 格式版本 1`,
+        'success',
+      )
+      showPill('已导出 JSON')
+    } catch (error) {
+      reportDataError('导出失败', error)
+    }
+  }
+
+  function refreshAfterImport(): void {
+    originalTargets.clear()
+    initialStyles.clear()
+    styleGroupById.clear()
+    layerColorIndices.clear()
+    layerListKey = ''
+    blockOptionKey = ''
+    activeStylePresetId = 'neon'
+    activeDragId = null
+    nextBlockNumber = 1
+    syncTargetRegistry(canvas.getEntities())
+    refreshTransformOptions()
+    updateStyleButtons()
+    syncLayers()
+    fitVisible()
+  }
+
+  async function importJsonFile(file: File): Promise<void> {
+    importJsonButton.disabled = true
+    importFileInput.disabled = true
+    try {
+      const text = await file.text()
+      // Validate before asking to replace the current drawing, so malformed
+      // files report their error without prompting or changing anything.
+      const document = parseCadDocument(text)
+      if (!window.confirm(`导入“${file.name}”将替换当前画布内容，是否继续？`)) {
+        setDataFeedback(`已取消导入 ${file.name} · 当前画布保持不变`, 'idle')
+        showPill('已取消导入 JSON')
+        return
+      }
+      // The canvas builds the whole document before swapping it in, so an
+      // error at this stage also never partially clears the current drawing.
+      canvas.importDocument(document)
+      refreshAfterImport()
+      const bytes = new Blob([text]).size
+      const kilobytes = (bytes / 1024).toFixed(1)
+      setDataFeedback(
+        `已导入 ${file.name} · ${kilobytes} KB · ${canvas.getEntities().length} 个图元`,
+        'success',
+      )
+      const primary = targetById.get(targetSelect.value)
+      if (primary) {
+        setTransformStatus(primary.entity, '已导入 JSON · 请选择或拖动对象')
+      } else {
+        transformStatus.textContent = 'CadCanvas · 已导入 JSON · 当前文档没有实体'
+      }
+      showPill(`已导入 JSON · ${file.name}`)
+    } catch (error) {
+      reportDataError(`导入 JSON 失败（${file.name}）`, error)
+    } finally {
+      importJsonButton.disabled = false
+      importFileInput.disabled = false
+      importFileInput.value = ''
+    }
+  }
+
+  exportJsonButton.addEventListener('click', exportJsonDocument)
+  importJsonButton.addEventListener('click', () => {
+    importFileInput.click()
+  })
+  importFileInput.addEventListener('change', () => {
+    const file = importFileInput.files?.[0]
+    if (file) void importJsonFile(file)
   })
 
   getElement<HTMLButtonElement>('zoom-in').addEventListener('click', () => {
@@ -1386,14 +1537,22 @@ function initDemo(): void {
     }
   })
 
-  targetSelect.value = DEFAULT_TARGET_ID
-  canvas.setSelectedIds([DEFAULT_TARGET_ID])
+  refreshTransformOptions()
+  const defaultTargetId =
+    demoLayers.find((layer) => layer.id === 'profile')?.entities[0]?.id ??
+    canvas.getEntities()[0]?.id
+  if (defaultTargetId && targetById.has(defaultTargetId)) {
+    targetSelect.value = defaultTargetId
+    canvas.setSelectedIds([defaultTargetId])
+  }
   bindCanvasEvents()
   syncLayers()
   refreshViewport()
   updateStyleButtons()
-  const defaultTarget = getTransformTarget()
-  setTransformStatus(defaultTarget.entity, '已选中 · 悬停高亮 / 拖动移位')
+  const defaultTarget = targetById.get(targetSelect.value)
+  if (defaultTarget) {
+    setTransformStatus(defaultTarget.entity, '已选中 · 悬停高亮 / 拖动移位')
+  }
 }
 
 initDemo()

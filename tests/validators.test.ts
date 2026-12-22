@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { testUuid } from './helpers'
 
 import { CadEntityError } from '../src/cad/errors'
 import type { CadEntityData, CadPoint } from '../src/cad/types'
@@ -10,7 +11,7 @@ import {
 } from '../src/cad/validators'
 
 const circle: CadEntityData = {
-  id: 'circle-1',
+  id: testUuid('circle-1'),
   type: 'circle',
   center: [10, 20],
   radius: 5,
@@ -30,13 +31,13 @@ describe('validateEntity', () => {
   it('accepts and normalizes every supported entity type', () => {
     const entities: CadEntityData[] = [
       {
-        id: 'line-1',
+        id: testUuid('line-1'),
         type: 'line',
         start: [0, 0],
         end: [10, 20],
       },
       {
-        id: 'polyline-1',
+        id: testUuid('polyline-1'),
         type: 'polyline',
         points: [
           [0, 0],
@@ -48,7 +49,7 @@ describe('validateEntity', () => {
         ...circle,
       },
       {
-        id: 'arc-1',
+        id: testUuid('arc-1'),
         type: 'arc',
         center: [0, 0],
         radius: 10,
@@ -56,7 +57,7 @@ describe('validateEntity', () => {
         endAngle: -90,
       },
       {
-        id: 'ellipse-1',
+        id: testUuid('ellipse-1'),
         type: 'ellipse',
         center: [0, 0],
         radiusX: 20,
@@ -76,7 +77,7 @@ describe('validateEntity', () => {
       [10, 10],
     ]
     const raw = {
-      id: 'poly',
+      id: testUuid('poly'),
       type: 'polyline' as const,
       points,
       style: { stroke: '#ffffff' },
@@ -97,49 +98,53 @@ describe('validateEntity', () => {
   it('rejects duplicate ids with a CadEntityError', () => {
     const error = captureError(() => validateEntities([circle, { ...circle }]))
     expect(error).toBeInstanceOf(CadEntityError)
-    expect((error as CadEntityError).entityId).toBe('circle-1')
+    expect((error as CadEntityError).entityId).toBe(testUuid('circle-1'))
     expect((error as Error).message).toContain(
-      'Invalid CAD entity "circle-1": duplicate entity id "circle-1"',
+      `Invalid CAD entity "${testUuid('circle-1')}": duplicate entity id "${testUuid('circle-1')}"`,
     )
   })
 
   it('reports malformed entities and invalid numeric values', () => {
     const cases: Array<[unknown, string, string]> = [
       [null, '<unknown>', 'entity must be an object'],
-      [{ type: 'line' }, '<unknown>', 'id must be a non-empty string'],
       [{ id: '', type: 'line' }, '<unknown>', 'id must be a non-empty string'],
       [
-        { id: 'bad-type', type: 'spline' },
-        'bad-type',
+        { id: '   ', type: 'line' },
+        '<unknown>',
+        'id must be a non-empty string',
+      ],
+      [
+        { id: testUuid('bad-type'), type: 'spline' },
+        testUuid('bad-type'),
         'type must be one of line, polyline, circle, arc, ellipse',
       ],
       [
-        { id: 'zero-radius', type: 'circle', center: [0, 0], radius: 0 },
-        'zero-radius',
+        { id: testUuid('zero-radius'), type: 'circle', center: [0, 0], radius: 0 },
+        testUuid('zero-radius'),
         'radius must be greater than 0',
       ],
       [
         {
-          id: 'infinite-center',
+          id: testUuid('infinite-center'),
           type: 'circle',
           center: [0, Number.POSITIVE_INFINITY],
           radius: 1,
         },
-        'infinite-center',
+        testUuid('infinite-center'),
         'center[1] must be a finite number',
       ],
       [
         {
-          id: 'short-polyline',
+          id: testUuid('short-polyline'),
           type: 'polyline',
           points: [[0, 0]],
         },
-        'short-polyline',
+        testUuid('short-polyline'),
         'points must contain at least two [x, y] points',
       ],
       [
         {
-          id: 'open-closed-flag',
+          id: testUuid('open-closed-flag'),
           type: 'polyline',
           points: [
             [0, 0],
@@ -147,90 +152,90 @@ describe('validateEntity', () => {
           ],
           closed: 'yes',
         },
-        'open-closed-flag',
+        testUuid('open-closed-flag'),
         'closed must be a boolean',
       ],
       [
         {
-          id: 'bad-arc',
+          id: testUuid('bad-arc'),
           type: 'arc',
           center: [0, 0],
           radius: 10,
           startAngle: Number.NaN,
           endAngle: 90,
         },
-        'bad-arc',
+        testUuid('bad-arc'),
         'startAngle must be a finite number',
       ],
       [
         {
-          id: 'bad-ellipse',
+          id: testUuid('bad-ellipse'),
           type: 'ellipse',
           center: [0, 0],
           radiusX: 10,
           radiusY: -2,
         },
-        'bad-ellipse',
+        testUuid('bad-ellipse'),
         'radiusY must be greater than 0',
       ],
       [
-        { id: 'bad-flag', type: 'circle', center: [0, 0], radius: 1, visible: 'no' },
-        'bad-flag',
+        { id: testUuid('bad-flag'), type: 'circle', center: [0, 0], radius: 1, visible: 'no' },
+        testUuid('bad-flag'),
         'visible must be a boolean',
       ],
       [
         {
-          id: 'bad-style',
+          id: testUuid('bad-style'),
           type: 'line',
           start: [0, 0],
           end: [1, 1],
           style: { strokeWidth: 0 },
         },
-        'bad-style',
+        testUuid('bad-style'),
         'style.strokeWidth must be greater than 0',
       ],
       [
         {
-          id: 'bad-opacity',
+          id: testUuid('bad-opacity'),
           type: 'line',
           start: [0, 0],
           end: [1, 1],
           style: { opacity: 1.1 },
         },
-        'bad-opacity',
+        testUuid('bad-opacity'),
         'style.opacity must be between 0 and 1',
       ],
       [
         {
-          id: 'bad-cap',
+          id: testUuid('bad-cap'),
           type: 'line',
           start: [0, 0],
           end: [1, 1],
           style: { lineCap: 'triangle' },
         },
-        'bad-cap',
+        testUuid('bad-cap'),
         'style.lineCap must be one of butt, round, square',
       ],
       [
         {
-          id: 'bad-join',
+          id: testUuid('bad-join'),
           type: 'line',
           start: [0, 0],
           end: [1, 1],
           style: { lineJoin: 'sharp' },
         },
-        'bad-join',
+        testUuid('bad-join'),
         'style.lineJoin must be one of miter, round, bevel',
       ],
       [
         {
-          id: 'blank-fill',
+          id: testUuid('blank-fill'),
           type: 'line',
           start: [0, 0],
           end: [1, 1],
           style: { fill: '   ' },
         },
-        'blank-fill',
+        testUuid('blank-fill'),
         'style.fill must be a non-empty string',
       ],
     ]
@@ -241,6 +246,12 @@ describe('validateEntity', () => {
       expect((error as CadEntityError).entityId).toBe(entityId)
       expect((error as Error).message).toContain(reason)
     }
+    const generated = validateEntity({
+      type: 'line',
+      start: [0, 0],
+      end: [1, 1],
+    })
+    expect(generated.id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/)
   })
 
   it('rejects non-array entity collections', () => {
@@ -290,14 +301,14 @@ describe('cloneCadEntity', () => {
   it('deep-copies geometry and style for every entity variant', () => {
     const entities: CadEntityData[] = [
       {
-        id: 'line',
+        id: testUuid('line'),
         type: 'line',
         start: [0, 1],
         end: [2, 3],
         style: { stroke: '#111111' },
       },
       {
-        id: 'polyline',
+        id: testUuid('polyline'),
         type: 'polyline',
         points: [
           [0, 0],
@@ -308,7 +319,7 @@ describe('cloneCadEntity', () => {
       },
       { ...circle },
       {
-        id: 'arc',
+        id: testUuid('arc'),
         type: 'arc',
         center: [4, 5],
         radius: 6,
@@ -317,7 +328,7 @@ describe('cloneCadEntity', () => {
         style: { stroke: '#333333' },
       },
       {
-        id: 'ellipse',
+        id: testUuid('ellipse'),
         type: 'ellipse',
         center: [7, 8],
         radiusX: 9,

@@ -10,6 +10,7 @@ import {
   resolveCadColor,
   rgbToAci,
   rgbToHex,
+  serializeCadColor,
 } from '../src/cad/color'
 
 describe('ACI palette and RGB conversion', () => {
@@ -45,6 +46,22 @@ describe('ACI palette and RGB conversion', () => {
     expect(rgbToHex('#ABC')).toBe('#aabbcc')
     expect(() => rgbToHex('ByLayer')).toThrow(RangeError)
     expect(() => rgbToHex(999, 0, 0)).toThrow(RangeError)
+  })
+
+  it('serializes CAD colors as ACI indices or lowercase six-digit hex', () => {
+    expect(CAD_COLOR_BY_BLOCK).toBe(0)
+    expect(CAD_COLOR_BY_LAYER).toBe(256)
+    expect(serializeCadColor(0)).toBe(0)
+    expect(serializeCadColor(1)).toBe(1)
+    expect(serializeCadColor(256)).toBe(256)
+    expect(serializeCadColor('ByBlock')).toBe(0)
+    expect(serializeCadColor(' bylayer ')).toBe(256)
+    expect(serializeCadColor('#AbC')).toBe('#aabbcc')
+    expect(serializeCadColor('#336699')).toBe('#336699')
+    expect(serializeCadColor({ r: 0, g: 0, b: 0 })).toBe('#000000')
+    expect(serializeCadColor({ r: 255, g: 128, b: 0 })).toBe('#ff8000')
+    expect(() => serializeCadColor('red')).toThrow(TypeError)
+    expect(() => serializeCadColor(257)).toThrow(RangeError)
   })
 })
 

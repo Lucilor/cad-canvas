@@ -1,4 +1,6 @@
 import type {
+  CadCloneOptions,
+  CadDocumentProperties,
   CadEntityData,
   CadEntityDataBase,
   CadEntityType,
@@ -8,6 +10,12 @@ import type {
 } from '../types'
 import { parseCadColor } from '../color'
 import type { CadColor } from '../color'
+import { createCadUuid } from '../ids'
+import {
+  cloneCadProperties,
+  cloneOptionalCadProperties,
+  isEmptyCadProperties,
+} from '../json'
 
 /**
  * Base class for every CAD entity.
@@ -17,7 +25,12 @@ import type { CadColor } from '../color'
  * (counter-clockwise, +Y pointing up).
  */
 export abstract class CadEntity {
-  readonly id: string
+  private _id: string
+  private identityListener:
+    | ((entity: CadEntity, previousId: string, nextId: string) => void)
+    | undefined
+  /** Opaque JSON-only data, independent from CAD fields such as `layer`. */
+  properties: CadDocumentProperties
   abstract readonly type: CadEntityType
   groupId: string | undefined
   blockInstanceId: string | undefined
@@ -33,7 +46,16 @@ export abstract class CadEntity {
   draggingStyle: CadStyle | undefined
 
   protected constructor(data: CadEntityDataBase) {
-    this.id = data.id
+    if (typeof data.id !== 'string' || data.id.trim() === '') {
+      throw new TypeError('Entity id must be a non-empty string')
+    }
+    // Entity ids historically are arbitrary strings. New and reset ids are
+    // UUIDs, while explicit legacy ids remain stable and exportable.
+    this._id = data.id
+    this.properties = cloneCadProperties(
+      data.properties ?? {},
+      'entity properties',
+    )
     this.groupId = data.groupId
     this.blockInstanceId = data.blockInstanceId
     this.blockName = data.blockName
@@ -52,8 +74,35 @@ export abstract class CadEntity {
       data.draggingStyle === undefined ? undefined : { ...data.draggingStyle }
   }
 
+  get id(): string {
+    return this._id
+  }
+
+  /** Replaces this entity's UUID. The old id is never reused by this call. */
+  resetIds(): this {
+    return this._resetIds()
+  }
+
+  /** @internal Assigns a fresh id, optionally avoiding ids reserved by a bulk reset. */
+  _resetIds(used?: ReadonlySet<string>): this {
+    const previousId = this._id
+    const nextId = createCadUuid(used, previousId)
+    this._id = nextId
+    this.identityListener?.(this, previousId, nextId)
+    return this
+  }
+
+  /** @internal Called by CadCanvas to keep identity-based state in sync. */
+  _setIdentityListener(
+    listener:
+      | ((entity: CadEntity, previousId: string, nextId: string) => void)
+      | undefined,
+  ): void {
+    this.identityListener = listener
+  }
+
   /** Returns a deep, independent copy of this entity. */
-  abstract clone(): CadEntity
+  abstract clone(options?: CadCloneOptions): CadEntity
 
   /** Returns plain entity data detached from the live instance. */
   abstract toObject(): CadEntityData
@@ -79,6 +128,13 @@ export abstract class CadEntity {
     const data: CadEntityDataBase = {
       id: this.id,
       visible: this.visible,
+    }
+    const properties = cloneOptionalCadProperties(
+      this.properties,
+      'entity properties',
+    )
+    if (properties !== undefined && !isEmptyCadProperties(properties)) {
+      data.properties = properties
     }
     if (this.groupId !== undefined) data.groupId = this.groupId
     if (this.blockInstanceId !== undefined) {

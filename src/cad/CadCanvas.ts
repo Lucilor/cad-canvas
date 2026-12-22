@@ -13,12 +13,22 @@ import { createCadEntities } from './entities/factory'
 import type { CadEntity } from './entities/CadEntity'
 import { CadLayer } from './CadLayer'
 import {
+  normalizeCadDocument,
+  parseCadDocument,
+  resetCadDocumentIds,
+  serializeCadDocument,
+} from './document'
+import { createCadUuid, readCadCloneOptions, readCadUuid } from './ids'
+import { CadDocumentError } from './errors'
+import { cloneCadProperties } from './json'
+import {
   CAD_COLOR_BY_BLOCK,
   CAD_COLOR_BY_LAYER,
   CAD_DEFAULT_ACI_COLOR,
   parseCadColor,
   resolveCadColor,
   rgbToHex,
+  type CadColorInput,
 } from './color'
 import type { CadColor, CadRgbColor } from './color'
 import {
@@ -27,6 +37,7 @@ import {
   createBlockInstanceEntities,
   explodeBlockEntities,
   normalizeBlockDefinition,
+  resetCadBlockDefinitionIds,
 } from './blocks'
 import {
   isFillVisible,
@@ -50,10 +61,14 @@ import type {
   CadCanvasEventMap,
   CadCanvasEventName,
   CadCanvasOptions,
+  CadCloneOptions,
+  CadDocument,
+  CadDocumentProperties,
   CadEntityInteractionEvent,
   CadEntityInput,
   CadGroupInput,
   CadGroupOptions,
+  CadImportOptions,
   CadInteractionEventType,
   CadInteractionOptions,
   CadLayerData,
@@ -181,16 +196,26 @@ interface InitialOrganization {
 
 function prepareInitialLayers(value: unknown): Map<string, CadLayer> {
   const layers = new Map<string, CadLayer>()
+  const ids = new Set<string>()
   if (value !== undefined) {
     if (!Array.isArray(value)) {
       throw new TypeError('CadCanvas layers must be an array')
     }
     for (const input of value) {
+      const generatesId =
+        !(input instanceof CadLayer) &&
+        isRecord(input) &&
+        input.id === undefined
       const layer =
         input instanceof CadLayer ? input.clone() : new CadLayer(input as CadLayerData)
       if (layers.has(layer.name)) {
         throw new RangeError(`CAD layer "${layer.name}" already exists`)
       }
+      if (generatesId && ids.has(layer.id)) layer._resetIds(ids)
+      if (ids.has(layer.id)) {
+        throw new RangeError(`CAD layer id "${layer.id}" already exists`)
+      }
+      ids.add(layer.id)
       layers.set(layer.name, layer)
     }
   }
@@ -401,17 +426,41 @@ function cloneStateStyles(styles: CadStateStyles): CadStateStyles {
   return copy
 }
 
-function cloneBlockInstance(instance: CadBlockInstance): CadBlockInstance {
+function cloneBlockInstance(
+  instance: Omit<CadBlockInstance, 'color'> & { color: CadColorInput },
+): CadBlockInstance {
   return {
     id: instance.id,
     blockName: instance.blockName,
     entityIds: [...instance.entityIds],
     layer: instance.layer,
-    color:
-      typeof instance.color === 'number'
-        ? instance.color
-        : { ...instance.color },
+    color: parseCadColor(instance.color, 'Block instance color'),
   }
+}
+
+/** Adds a document path to data that became invalid after it entered the canvas. */
+function exportSerializationError(
+  error: unknown,
+  outerPath: string,
+  customProperties = false,
+): never {
+  if (error instanceof CadDocumentError) throw error
+  const message = error instanceof Error ? error.message : String(error)
+  let path = outerPath
+  if (customProperties) {
+    const marker = ' at '
+    const start = message.indexOf(marker)
+    const end = message.lastIndexOf(': ')
+    const inner =
+      start >= 0 && end > start ? message.slice(start + marker.length, end) : ''
+    if (inner.startsWith('$')) path = `${outerPath}.properties${inner.slice(1)}`
+  }
+  throw new CadDocumentError(
+    `Invalid CAD document at ${path}: ${message}`,
+    path,
+    'INVALID_DOCUMENT',
+    error,
+  )
 }
 
 function strokeCapFor(lineCap: CadLineCap): 'none' | 'round' | 'square' {
@@ -475,8 +524,10 @@ export class CadCanvas {
   private readonly listeners = new Map<CadCanvasEventName, Set<StoredListener>>()
   private interaction: Required<CadInteractionOptions>
   private readonly eventHandlers: CadCanvasEventHandlers
-  private readonly blockDefinitions: Map<string, CadBlockDefinition>
-  private readonly layers: Map<string, CadLayer>
+  private _id: string
+  private _documentProperties: CadDocumentProperties
+  private blockDefinitions: Map<string, CadBlockDefinition>
+  private layers: Map<string, CadLayer>
   private blockReferences: Map<string, CadBlockInstance>
 
   private entities: CadEntity[] = []
@@ -493,6 +544,7 @@ export class CadCanvas {
   private selection = new Set<string>()
   private gesture: PointerGesture | null = null
   private draggingIds = new Set<string>()
+  private resettingIds = false
   private marqueePreview: { bounds: CadBounds; mode: CadBoxSelectMode } | null =
     null
   private spacePressed = false
@@ -513,7 +565,14 @@ export class CadCanvas {
     ) {
       throw new TypeError('CadCanvas background must be a non-empty string')
     }
-
+    const id =
+      options.id === undefined
+        ? createCadUuid()
+        : readCadUuid(options.id, 'CadCanvas id')
+    const documentProperties = cloneCadProperties(
+      options.documentProperties ?? {},
+      'document properties',
+    )
     const baseEntities = createCadEntities(options.entities ?? [])
     const defaultStyle = validateDefaultStyle(options.defaultStyle)
     const stateStyles = validateStateStyles(options.stateStyles)
@@ -570,7 +629,10 @@ export class CadCanvas {
 
     this.host = host
     this.leafer = leafer
+    this._id = id
+    this._documentProperties = documentProperties
     this.entities = entities
+    this.bindIdentityListeners(entities)
     this.layers = layers
     this.blockReferences = new Map(organization.blockInstances)
     this.defaultStyle = defaultStyle
@@ -620,6 +682,216 @@ export class CadCanvas {
     this.resizeObserver.observe(host)
   }
 
+  /** Stable UUID of this canvas document. */
+  get id(): string {
+    return this._id
+  }
+
+  /**
+   * Reassigns this canvas, every layer, active entity, and block-local entity
+   * to fresh UUIDs. Names, properties, geometry, and organization survive;
+   * selection, hover, drag, and block membership references are remapped.
+   */
+  resetIds(): this {
+    this.assertAlive()
+    const previousSelection = new Set(this.selection)
+    this.finishGestureForRender()
+    this.resettingIds = true
+    try {
+      this._id = createCadUuid(undefined, this._id)
+      const usedLayerIds = new Set(
+        [...this.layers.values()].map((layer) => layer.id),
+      )
+      for (const layer of this.layers.values()) {
+        layer._resetIds(usedLayerIds)
+        usedLayerIds.add(layer.id)
+      }
+      const usedEntityIds = new Set(
+        this.entities.map((entity) => entity.id),
+      )
+      for (const entity of this.entities) {
+        entity._resetIds(usedEntityIds)
+        usedEntityIds.add(entity.id)
+      }
+      this.blockDefinitions = new Map(
+        [...this.blockDefinitions].map(([name, definition]) => [
+          name,
+          resetCadBlockDefinitionIds(definition, usedEntityIds),
+        ]),
+      )
+    } finally {
+      this.resettingIds = false
+    }
+    this.syncBlockReferences()
+    this.refreshCursor()
+    this.renderEntities()
+    if (previousSelection.size > 0) {
+      this.emitSelectionChange(previousSelection, this.selection, null)
+    }
+    return this
+  }
+
+  /** Returns a detached copy of the custom document-level JSON data. */
+  getDocumentProperties(): CadDocumentProperties {
+    this.assertAlive()
+    return cloneCadProperties(
+      this._documentProperties,
+      'document properties',
+    )
+  }
+
+  /** Atomically replaces the custom document-level JSON data. */
+  setDocumentProperties(properties: CadDocumentProperties): void {
+    this.assertAlive()
+    const next = cloneCadProperties(properties, 'document properties')
+    this._documentProperties = next
+  }
+
+  /**
+   * Creates an independent live canvas in `container`. Document state,
+   * configuration, viewport, and organization are copied; listeners,
+   * selection, hover, and gestures are not. `{ resetId: true }` reassigns all
+   * document identities and remaps block membership in the copy.
+   */
+  clone(container: HTMLElement, options?: CadCloneOptions): CadCanvas {
+    this.assertAlive()
+    const resetId = readCadCloneOptions(options, 'Canvas')
+    let document = this.exportDocument()
+    if (resetId) document = resetCadDocumentIds(document)
+    const copy = new CadCanvas(container, {
+      id: document.canvasId,
+      documentProperties: document.properties,
+      entities: document.entities,
+      layers: document.layers,
+      blocks: document.blocks,
+      background: this.host.style.backgroundColor || '#ffffff',
+      defaultStyle: this.getDefaultStyle(),
+      stateStyles: this.getStateStyles(),
+      interaction: this.getInteractionOptions(),
+      viewport: this.getViewport(),
+    })
+    copy.blockReferences = new Map(
+      document.blockInstances.map((instance) => [
+        instance.id,
+        cloneBlockInstance(instance),
+      ]),
+    )
+    copy.syncBlockReferences()
+    copy.renderEntities()
+    copy.nextGroupNumber = this.nextGroupNumber
+    copy.nextBlockInstanceNumber = this.nextBlockInstanceNumber
+    return copy
+  }
+
+  /** Returns a validated, detached snapshot of the complete document. */
+  exportDocument(): CadDocument {
+    this.assertAlive()
+    try {
+      const properties = cloneCadProperties(
+        this._documentProperties,
+        'document properties',
+      )
+      const layers = [...this.layers.values()].map((layer) => layer.toObject())
+      const blocks = [...this.blockDefinitions.values()].map((block) =>
+        cloneBlockDefinition(block),
+      )
+      const blockInstances = [...this.blockReferences.values()].map(
+        cloneBlockInstance,
+      )
+      const entities = this.entities.map((entity, index) => {
+        try {
+          return entity.toObject()
+        } catch (error) {
+          return exportSerializationError(error, `entities[${index}]`, true)
+        }
+      })
+      return normalizeCadDocument({
+        format: 'cad-canvas',
+        version: 1,
+        canvasId: this.id,
+        properties,
+        layers,
+        blocks,
+        blockInstances,
+        entities,
+      })
+    } catch (error) {
+      if (error instanceof CadDocumentError) throw error
+      return exportSerializationError(error, '$')
+    }
+  }
+
+  /** Serializes the complete document as portable, indented JSON text. */
+  exportToJson(): string {
+    this.assertAlive()
+    return serializeCadDocument(this.exportDocument())
+  }
+
+  /**
+   * Validates and atomically replaces the document. Styling, interaction
+   * options, listeners, and the host element are preserved. On success the
+   * view is fitted when visible geometry exists. `resetId` additionally
+   * reassigns every document, layer, entity, and block-local entity id.
+   */
+  importDocument(document: CadDocument, options?: CadImportOptions): void {
+    this.assertAlive()
+    const resetId = readCadCloneOptions(options, 'Document import')
+    const normalized = normalizeCadDocument(document)
+    const nextDocument = resetId
+      ? resetCadDocumentIds(normalized)
+      : normalized
+    const layers = new Map<string, CadLayer>()
+    for (const data of nextDocument.layers) {
+      layers.set(data.name, new CadLayer(data))
+    }
+    const blocks = new Map<string, CadBlockDefinition>()
+    for (const block of nextDocument.blocks) {
+      blocks.set(block.name, cloneBlockDefinition(block))
+    }
+    const references = new Map<string, CadBlockInstance>()
+    for (const instance of nextDocument.blockInstances) {
+      references.set(instance.id, cloneBlockInstance(instance))
+    }
+    const entities = createCadEntities(nextDocument.entities)
+    // Everything above is validated and detached. The remaining operations
+    // cannot reject the new document.
+    this.finishGestureForRender()
+    const previousSelection = this.selection
+    this.unbindIdentityListeners(this.entities)
+    this._id = nextDocument.canvasId
+    this._documentProperties = cloneCadProperties(
+      nextDocument.properties,
+      'document properties',
+    )
+    this.layers = layers
+    this.blockDefinitions = blocks
+    this.blockReferences = references
+    this.entities = entities
+    this.bindIdentityListeners(entities)
+    this.nextGroupNumber = 1
+    this.nextBlockInstanceNumber = 1
+    this.selection = new Set()
+    this.hoveredId = null
+    this.hoveredIds = new Set()
+    this.draggingIds = new Set()
+    this.marqueePreview = null
+    this.ignoreClick = false
+    this.refreshCursor()
+    this.renderEntities()
+    if (previousSelection.size > 0) {
+      this.emitSelectionChange(previousSelection, this.selection, null)
+    }
+    this.fitToView()
+  }
+
+  /** Strictly parses version-1 JSON and imports it atomically. */
+  importJson(json: string, options?: CadImportOptions): void {
+    this.assertAlive()
+    const resetId = readCadCloneOptions(options, 'Document import')
+    const document = parseCadDocument(json)
+    this.importDocument(document, { resetId })
+  }
+
   /**
    * Subscribes to an interaction event. Returns an unsubscribe function.
    * Handlers are called in registration order against the live entity.
@@ -664,7 +936,9 @@ export class CadCanvas {
     assertKnownLayers(next, this.layers)
     this.finishGestureForRender()
 
+    this.unbindIdentityListeners(this.entities)
     this.entities = next
+    this.bindIdentityListeners(next)
     this.syncBlockReferences()
     const visibleEntities = next.filter((entity) => this.isEntityRendered(entity))
     const liveIds = new Set(visibleEntities.map((entity) => entity.id))
@@ -726,6 +1000,9 @@ export class CadCanvas {
       layer instanceof CadLayer ? layer.clone() : new CadLayer(layer)
     if (this.layers.has(created.name)) {
       throw new RangeError(`CAD layer "${created.name}" already exists`)
+    }
+    if ([...this.layers.values()].some((layer) => layer.id === created.id)) {
+      throw new RangeError(`CAD layer id "${created.id}" already exists`)
     }
     this.layers.set(created.name, created)
     return created.clone()
@@ -1041,7 +1318,10 @@ export class CadCanvas {
       ...inserted.map((entity) => entity.toObject()),
     ])
     this.finishGestureForRender()
+    const previousEntities = this.entities
+    this.unbindIdentityListeners(previousEntities)
     this.entities = combined
+    this.bindIdentityListeners(combined)
     const instance: CadBlockInstance = {
       id: instanceId,
       blockName: definition.name,
@@ -1213,6 +1493,7 @@ export class CadCanvas {
   destroy(): void {
     if (this.destroyed) return
     this.destroyed = true
+    this.unbindIdentityListeners(this.entities)
     this.abortController.abort()
     if (this.gesture !== null) {
       this.releasePointerCapture(this.gesture)
@@ -1290,6 +1571,65 @@ export class CadCanvas {
       originalEvent,
     }
     this.emit('selectionChange', event)
+  }
+
+  private bindIdentityListeners(entities: readonly CadEntity[]): void {
+    for (const entity of entities) {
+      entity._setIdentityListener((changed, previousId, nextId) => {
+        if (this.destroyed || !this.entities.includes(changed)) return
+        this.handleEntityIdReset(previousId, nextId)
+      })
+    }
+  }
+
+  private unbindIdentityListeners(entities: readonly CadEntity[]): void {
+    for (const entity of entities) entity._setIdentityListener(undefined)
+  }
+
+  private handleEntityIdReset(
+    previousId: string,
+    nextId: string,
+  ): void {
+    const previousSelection = new Set(this.selection)
+    const replaceInSet = (set: Set<string>): boolean => {
+      if (!set.has(previousId)) return false
+      const ids = [...set].map((id) => (id === previousId ? nextId : id))
+      set.clear()
+      for (const id of ids) set.add(id)
+      return true
+    }
+    const selectionChanged = replaceInSet(this.selection)
+    const hoveredIdsChanged = replaceInSet(this.hoveredIds)
+    const hoveredChanged = this.hoveredId === previousId
+    if (hoveredChanged) this.hoveredId = nextId
+    const draggingChanged = replaceInSet(this.draggingIds)
+
+    if (this.gesture?.kind === 'entity') {
+      const gesture = this.gesture
+      if (gesture.entityId === previousId) gesture.entityId = nextId
+      gesture.unitIds = gesture.unitIds.map((id) =>
+        id === previousId ? nextId : id,
+      )
+      gesture.affectedIds = gesture.affectedIds.map((id) =>
+        id === previousId ? nextId : id,
+      )
+    }
+    if (this.resettingIds) return
+
+    // Derive block membership from the live entities with their new ids.
+    this.syncBlockReferences()
+    this.refreshCursor()
+    if (
+      selectionChanged ||
+      hoveredIdsChanged ||
+      hoveredChanged ||
+      draggingChanged
+    ) {
+      this.renderEntities()
+    }
+    if (selectionChanged) {
+      this.emitSelectionChange(previousSelection, this.selection, null)
+    }
   }
 
   private updateSelection(

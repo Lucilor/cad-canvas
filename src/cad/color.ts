@@ -24,6 +24,9 @@ export type CadColor = CadAciColor | CadRgbColor
 /** Color forms accepted by public config options and entity properties. */
 export type CadColorInput = CadColor | string
 
+/** Portable CAD color used by exported JSON: an ACI index or lowercase `#rrggbb`. */
+export type CadSerializedColor = CadAciColor | string
+
 export interface CadColorContext {
   /** Concrete layer color, used to resolve ByLayer. */
   layerColor?: CadColorInput
@@ -210,6 +213,18 @@ export function rgbToHex(
       .map((channel) => channel.toString(16).padStart(2, '0'))
       .join('')
   )
+}
+
+/**
+ * Converts any accepted CAD color to its portable export form:
+ * an ACI index number or a six-digit lowercase `#rrggbb` string.
+ */
+export function serializeCadColor(
+  color: unknown,
+  label = 'Color',
+): CadSerializedColor {
+  const parsed = parseCadColor(color, label)
+  return typeof parsed === 'number' ? parsed : rgbToHex(parsed)
 }
 
 function concreteToRgb(color: CadColor): CadRgbColor {

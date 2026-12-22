@@ -1,4 +1,11 @@
-import type { CadArcData, CadMirrorAxis, CadPoint } from '../types'
+import type {
+  CadArcData,
+  CadArcInputData,
+  CadCloneOptions,
+  CadMirrorAxis,
+  CadPoint,
+} from '../types'
+import { createCadUuid, readCadCloneOptions } from '../ids'
 import { normalizeDegrees } from '../geometry'
 import {
   applyTransform,
@@ -12,7 +19,7 @@ import {
 import { validateEntity } from '../validators'
 import { CadEntity } from './CadEntity'
 
-export type CadArcProps = Omit<CadArcData, 'type'>
+export type CadArcProps = Omit<CadArcInputData, 'type'>
 
 export class CadArc extends CadEntity {
   readonly type = 'arc' as const
@@ -33,8 +40,11 @@ export class CadArc extends CadEntity {
     this.endAngle = data.endAngle
   }
 
-  clone(): CadArc {
-    return new CadArc(this.toObject())
+  clone(options?: CadCloneOptions): CadArc {
+    const resetId = readCadCloneOptions(options, 'Arc')
+    const data = this.toObject()
+    if (resetId) data.id = createCadUuid(undefined, data.id)
+    return new CadArc(data)
   }
 
   toObject(): CadArcData {

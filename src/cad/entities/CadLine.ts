@@ -1,4 +1,11 @@
-import type { CadLineData, CadMirrorAxis, CadPoint } from '../types'
+import type {
+  CadCloneOptions,
+  CadLineData,
+  CadLineInputData,
+  CadMirrorAxis,
+  CadPoint,
+} from '../types'
+import { createCadUuid, readCadCloneOptions } from '../ids'
 import {
   applyTransform,
   mirrorMatrix,
@@ -10,7 +17,7 @@ import {
 import { validateEntity } from '../validators'
 import { CadEntity } from './CadEntity'
 
-export type CadLineProps = Omit<CadLineData, 'type'>
+export type CadLineProps = Omit<CadLineInputData, 'type'>
 
 export class CadLine extends CadEntity {
   readonly type = 'line' as const
@@ -25,8 +32,11 @@ export class CadLine extends CadEntity {
     this.end = [data.end[0], data.end[1]]
   }
 
-  clone(): CadLine {
-    return new CadLine(this.toObject())
+  clone(options?: CadCloneOptions): CadLine {
+    const resetId = readCadCloneOptions(options, 'Line')
+    const data = this.toObject()
+    if (resetId) data.id = createCadUuid(undefined, data.id)
+    return new CadLine(data)
   }
 
   toObject(): CadLineData {

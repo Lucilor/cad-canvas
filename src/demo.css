@@ -643,6 +643,67 @@ h1 em {
   color: #effaff;
 }
 
+.data-panel {
+  margin-bottom: 12px;
+}
+
+.data-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.data-actions button {
+  min-width: 0;
+  height: 31px;
+  padding: 0 8px;
+  border: 1px solid rgba(109, 209, 244, 0.24);
+  border-radius: 8px;
+  background: rgba(17, 45, 62, 0.62);
+  color: #c7effc;
+  font-size: 11px;
+  font-weight: 650;
+  cursor: pointer;
+  transition:
+    border-color 180ms ease,
+    background 180ms ease,
+    color 180ms ease;
+}
+
+.data-actions button:hover:not(:disabled) {
+  border-color: rgba(109, 220, 255, 0.62);
+  background: rgba(25, 73, 96, 0.78);
+  color: #effbff;
+}
+
+.data-actions button:disabled {
+  cursor: wait;
+  opacity: 0.55;
+}
+
+.data-hint {
+  margin: 7px 2px 0;
+  color: #6c859f;
+  font-size: 10px;
+  line-height: 1.45;
+}
+
+.data-feedback {
+  margin: 5px 2px 0;
+  overflow-wrap: anywhere;
+  color: #71879e;
+  font-size: 10px;
+  line-height: 1.45;
+}
+
+.data-feedback[data-state='success'] {
+  color: #7bdcc1;
+}
+
+.data-feedback[data-state='error'] {
+  color: #ff9b9b;
+}
+
 .transform-actions button:active {
   background: rgba(27, 77, 101, 0.9);
   transform: translateY(1px);

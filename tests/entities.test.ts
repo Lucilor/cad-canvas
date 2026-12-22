@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
+import { testUuid } from './helpers'
 import { CadEntityError } from '../src/cad/errors'
 import {
   CadArc,
@@ -29,7 +30,7 @@ function captureError(run: () => unknown): unknown {
 
 function makeLine(): CadLine {
   return new CadLine({
-    id: 'line-1',
+    id: testUuid('line-1'),
     start: [2, 1],
     end: [3, 2],
     style: { stroke: '#38bdf8', strokeWidth: 2 },
@@ -38,7 +39,7 @@ function makeLine(): CadLine {
 
 function makePolyline(): CadPolyline {
   return new CadPolyline({
-    id: 'polyline-1',
+    id: testUuid('polyline-1'),
     points: [
       [1, 1],
       [3, 1],
@@ -51,7 +52,7 @@ function makePolyline(): CadPolyline {
 
 function makeCircle(): CadCircle {
   return new CadCircle({
-    id: 'circle-1',
+    id: testUuid('circle-1'),
     center: [3, 4],
     radius: 5,
     style: { stroke: '#22d3ee' },
@@ -60,7 +61,7 @@ function makeCircle(): CadCircle {
 
 function makeArc(): CadArc {
   return new CadArc({
-    id: 'arc-1',
+    id: testUuid('arc-1'),
     center: [1, 0],
     radius: 10,
     startAngle: 20,
@@ -71,7 +72,7 @@ function makeArc(): CadArc {
 
 function makeEllipse(): CadEllipse {
   return new CadEllipse({
-    id: 'ellipse-1',
+    id: testUuid('ellipse-1'),
     center: [6, 2],
     radiusX: 8,
     radiusY: 3,
@@ -82,24 +83,24 @@ function makeEllipse(): CadEllipse {
 
 describe('CadEntity classes', () => {
   it('constructs every concrete entity with independent defaults and style', () => {
-    const line = new CadLine({ id: 'l', start: [0, 0], end: [1, 1] })
+    const line = new CadLine({ id: testUuid('l'), start: [0, 0], end: [1, 1] })
     const polyline = new CadPolyline({
-      id: 'p',
+      id: testUuid('p'),
       points: [
         [0, 0],
         [2, 0],
       ],
     })
-    const circle = new CadCircle({ id: 'c', center: [1, 2], radius: 3 })
+    const circle = new CadCircle({ id: testUuid('c'), center: [1, 2], radius: 3 })
     const arc = new CadArc({
-      id: 'a',
+      id: testUuid('a'),
       center: [1, 2],
       radius: 3,
       startAngle: 0,
       endAngle: 90,
     })
     const ellipse = new CadEllipse({
-      id: 'e',
+      id: testUuid('e'),
       center: [1, 2],
       radiusX: 4,
       radiusY: 2,
@@ -131,7 +132,7 @@ describe('CadEntity classes', () => {
     ]
     const style = { stroke: '#ffffff' }
     const polyline = new CadPolyline({
-      id: 'p',
+      id: testUuid('p'),
       points,
       style,
     })
@@ -184,17 +185,17 @@ describe('CadEntity classes', () => {
 
   it('rejects invalid construction props with CadEntityError', () => {
     expect(
-      () => new CadCircle({ id: 'bad', center: [0, 0], radius: 0 }),
+      () => new CadCircle({ id: testUuid('bad'), center: [0, 0], radius: 0 }),
     ).toThrow(CadEntityError)
     expect(
       () =>
         new CadPolyline({
-          id: 'bad',
+          id: testUuid('bad'),
           points: [[0, 0]] as unknown as CadPoint[],
         }),
     ).toThrow(CadEntityError)
     expect(
-      () => new CadLine({ id: 'bad', start: [NaN, 0], end: [1, 1] }),
+      () => new CadLine({ id: testUuid('bad'), start: [NaN, 0], end: [1, 1] }),
     ).toThrow(CadEntityError)
   })
 })
@@ -202,7 +203,7 @@ describe('CadEntity classes', () => {
 describe('factory', () => {
   it('creates concrete instances from data and clones existing instances', () => {
     const raw = {
-      id: 'raw-line',
+      id: testUuid('raw-line'),
       type: 'line' as const,
       start: [0, 0] as CadPoint,
       end: [5, 0] as CadPoint,
@@ -229,9 +230,9 @@ describe('factory', () => {
     const original = makeLine()
     const entities = createCadEntities([
       original,
-      { id: 'raw-node', type: 'circle', center: [1, 1], radius: 2 },
+      { id: testUuid('raw-node'), type: 'circle', center: [1, 1], radius: 2 },
       {
-        id: 'raw-polyline',
+        id: testUuid('raw-polyline'),
         type: 'polyline',
         points: [
           [0, 0],
@@ -253,7 +254,7 @@ describe('factory', () => {
       createCadEntities([original, { ...original.toObject() }]),
     )
     expect(duplicate).toBeInstanceOf(CadEntityError)
-    expect((duplicate as CadEntityError).entityId).toBe('line-1')
+    expect((duplicate as CadEntityError).entityId).toBe(testUuid('line-1'))
     expect(() => createCadEntities(null)).toThrow(
       'Invalid CadCanvas entities: expected an array',
     )
@@ -301,7 +302,7 @@ describe('translation, rotation, and scaling', () => {
     expectPoint(line.start, [-1, 2])
     expectPoint(line.end, [-2, 3])
 
-    const aroundPoint = new CadLine({ id: 'l', start: [2, 0], end: [3, 0] })
+    const aroundPoint = new CadLine({ id: testUuid('l'), start: [2, 0], end: [3, 0] })
     aroundPoint.rotate(90, [1, 0])
     expectPoint(aroundPoint.start, [1, 1])
     expectPoint(aroundPoint.end, [1, 2])
@@ -328,7 +329,7 @@ describe('translation, rotation, and scaling', () => {
     expect(arc.endAngle).toBeCloseTo(180, 9)
 
     const ellipse = new CadEllipse({
-      id: 'e',
+      id: testUuid('e'),
       center: [0, 0],
       radiusX: 6,
       radiusY: 2,
@@ -379,7 +380,7 @@ describe('translation, rotation, and scaling', () => {
 
   it('caps ellipse rotation into (-90, 90] and allows normalized assignment', () => {
     const ellipse = new CadEllipse({
-      id: 'e',
+      id: testUuid('e'),
       center: [0, 0],
       radiusX: 5,
       radiusY: 2,
@@ -399,7 +400,7 @@ describe('translation, rotation, and scaling', () => {
   })
 
   it('chains transforms in call order', () => {
-    const line = new CadLine({ id: 'chain', start: [1, 0], end: [2, 0] })
+    const line = new CadLine({ id: testUuid('chain'), start: [1, 0], end: [2, 0] })
     expect(line.rotate(90).translate(5, 2).scale(2)).toBe(line)
     expectPoint(line.start, [10, 6])
     expectPoint(line.end, [10, 8])
@@ -447,7 +448,7 @@ describe('mirroring', () => {
     expect(custom.startAngle).toBeCloseTo(20, 9)
     expect(custom.endAngle).toBeCloseTo(160, 9)
 
-    const customOffset = new CadLine({ id: 'custom', start: [0, 0], end: [2, 0] })
+    const customOffset = new CadLine({ id: testUuid('custom'), start: [0, 0], end: [2, 0] })
     customOffset.mirror({ point: [1, 0], angle: 45 })
     expectPoint(customOffset.start, [1, -1])
     expectPoint(customOffset.end, [1, 1])
@@ -455,7 +456,7 @@ describe('mirroring', () => {
 
   it('keeps a full-circle arc full after reflection', () => {
     const arc = new CadArc({
-      id: 'full',
+      id: testUuid('full'),
       center: [0, 0],
       radius: 10,
       startAngle: 0,
@@ -519,7 +520,7 @@ describe('invalid transform arguments', () => {
 
   it('computes every transformed point before committing a polyline update', () => {
     const polyline = new CadPolyline({
-      id: 'atomic',
+      id: testUuid('atomic'),
       points: [
         [999_999_999, 0],
         [0, 0],
@@ -532,7 +533,7 @@ describe('invalid transform arguments', () => {
 
   it('rejects an ellipse scale that would overflow a radius and leaves all fields unchanged', () => {
     const ellipse = new CadEllipse({
-      id: 'too-large',
+      id: testUuid('too-large'),
       center: [100, 100],
       radiusX: 400_000_000,
       radiusY: 2,

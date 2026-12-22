@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { testUuid } from './helpers'
 
 import { createCadEntity } from '../src/cad/entities/factory'
 import {
@@ -93,7 +94,7 @@ describe('matchEntitiesInBox', () => {
     circle('circle-inside', [5, 5], 1),
     circle('circle-partial', [10, 5], 2),
     createCadEntity({
-      id: 'polyline-through',
+      id: testUuid('polyline-through'),
       type: 'polyline',
       points: [
         [-1, 4],
@@ -106,7 +107,7 @@ describe('matchEntitiesInBox', () => {
     line('line-hidden', [3, 3], [4, 4], { visible: false }),
     line('line-locked', [3, 6], [4, 6], { interactive: false }),
     createCadEntity({
-      id: 'arc-through',
+      id: testUuid('arc-through'),
       type: 'arc',
       center: [10, 0],
       radius: 4,
@@ -129,8 +130,8 @@ describe('matchEntitiesInBox', () => {
       'line-crossing',
       'circle-inside',
       'circle-partial',
-      'polyline-through',
-      'arc-through',
+      testUuid('polyline-through'),
+      testUuid('arc-through'),
     ])
   })
 
@@ -143,7 +144,7 @@ describe('matchEntitiesInBox', () => {
 
   it('does not treat the interior of an unfilled closed outline as crossing geometry', () => {
     const frame = createCadEntity({
-      id: 'frame',
+      id: testUuid('frame'),
       type: 'polyline',
       points: [
         [-5, -5],

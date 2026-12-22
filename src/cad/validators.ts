@@ -1,5 +1,7 @@
 import { CadEntityError } from './errors'
 import { parseCadColor } from './color'
+import { createCadUuid } from './ids'
+import { cloneCadProperties, cloneOptionalCadProperties } from './json'
 import type {
   CadEntityData,
   CadEntityDataBase,
@@ -17,6 +19,30 @@ type Fail = (reason: string) => never
 const ENTITY_TYPES = ['line', 'polyline', 'circle', 'arc', 'ellipse'] as const
 const LINE_CAPS: readonly CadLineCap[] = ['butt', 'round', 'square']
 const LINE_JOINS: readonly CadLineJoin[] = ['miter', 'round', 'bevel']
+const ENTITY_BASE_FIELDS = [
+  'id',
+  'type',
+  'properties',
+  'groupId',
+  'blockInstanceId',
+  'blockName',
+  'layer',
+  'color',
+  'visible',
+  'interactive',
+  'draggable',
+  'style',
+  'hoverStyle',
+  'selectedStyle',
+  'draggingStyle',
+] as const
+const ENTITY_GEOMETRY_FIELDS: Record<CadEntityType, readonly string[]> = {
+  line: ['start', 'end'],
+  polyline: ['points', 'closed'],
+  circle: ['center', 'radius'],
+  arc: ['center', 'radius', 'startAngle', 'endAngle'],
+  ellipse: ['center', 'radiusX', 'radiusY', 'rotation'],
+}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -212,11 +238,17 @@ export function validateEntity(
     throw new CadEntityError('<unknown>', 'entity must be an object')
   }
 
-  if (typeof input.id !== 'string' || input.id.trim() === '') {
-    throw new CadEntityError('<unknown>', 'id must be a non-empty string')
+  let id: string
+  if (input.id === undefined) {
+    id = createCadUuid(seen)
+  } else {
+    if (typeof input.id !== 'string' || input.id.trim() === '') {
+      throw new CadEntityError('<unknown>', 'id must be a non-empty string')
+    }
+    // Compatibility: older drawings and user code use arbitrary non-empty
+    // entity ids. UUIDs are generated for new identities, not required here.
+    id = input.id
   }
-
-  const id = input.id
   const fail: Fail = (reason) => {
     throw new CadEntityError(id, reason)
   }
@@ -227,7 +259,26 @@ export function validateEntity(
     return fail(`type must be one of ${ENTITY_TYPES.join(', ')}`)
   }
 
+  // Custom metadata belongs in `properties`; misplaced built-in-looking keys
+  // must not disappear silently during validation.
+  const allowedFields: readonly string[] = [
+    ...ENTITY_BASE_FIELDS,
+    ...ENTITY_GEOMETRY_FIELDS[input.type],
+  ]
+  for (const key of Reflect.ownKeys(input)) {
+    if (typeof key === 'symbol' || !allowedFields.includes(key)) {
+      return fail(`unknown field ${String(key)}`)
+    }
+  }
+
   const base: CadEntityDataBase = { id }
+  if (input.properties !== undefined) {
+    try {
+      base.properties = cloneCadProperties(input.properties, 'entity properties')
+    } catch (error) {
+      return fail(error instanceof Error ? error.message : 'properties is invalid')
+    }
+  }
 
   for (const key of ['groupId', 'blockInstanceId', 'blockName'] as const) {
     if (input[key] === undefined) continue
@@ -365,6 +416,11 @@ export function validateEntities(input: unknown): CadEntityData[] {
 /** Returns a deep copy so callers cannot mutate CadCanvas state by reference. */
 export function cloneCadEntity(entity: CadEntityData): CadEntityData {
   const base: CadEntityDataBase = { id: entity.id }
+  const properties = cloneOptionalCadProperties(
+    entity.properties,
+    'entity properties',
+  )
+  if (properties !== undefined) base.properties = properties
   if (entity.groupId !== undefined) base.groupId = entity.groupId
   if (entity.blockInstanceId !== undefined) {
     base.blockInstanceId = entity.blockInstanceId
