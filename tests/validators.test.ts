@@ -65,6 +65,16 @@ describe('validateEntity', () => {
         rotation: 45,
         visible: false,
       },
+      {
+        id: testUuid('mtext-1'),
+        type: 'mtext',
+        position: [5, 10],
+        text: 'door\nwidth 900',
+        height: 4,
+        width: 40,
+        align: 'top-left',
+        fontFamily: 'sans-serif',
+      },
     ]
 
     expect(validateEntities(entities)).toEqual(entities)
@@ -116,7 +126,7 @@ describe('validateEntity', () => {
       [
         { id: testUuid('bad-type'), type: 'spline' },
         testUuid('bad-type'),
-        'type must be one of line, polyline, circle, arc, ellipse',
+        'type must be one of line, polyline, circle, arc, ellipse, mtext',
       ],
       [
         {

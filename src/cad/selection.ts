@@ -1,5 +1,10 @@
 import type { CadEntityData, CadBoxSelectMode, CadPoint } from './types'
-import { getArcSweep, getEntityBounds, type CadBounds } from './geometry'
+import {
+  getArcSweep,
+  getEntityBounds,
+  getMTextLayout,
+  type CadBounds,
+} from './geometry'
 
 /** The fields used to resolve group and block selection units. */
 export interface CadUnitEntity {
@@ -242,6 +247,10 @@ export function sampleEntityOutline(entity: CadEntityData): CadPoint[] {
     }
     case 'ellipse':
       return ellipseOutline(entity)
+    case 'mtext': {
+      const { corners } = getMTextLayout(entity)
+      return [...corners, corners[0]]
+    }
   }
 }
 
@@ -264,6 +273,31 @@ function outlineIntersectsBox(
     }
   }
   return false
+}
+
+function pointInsideOutline(
+  point: CadPoint,
+  outline: readonly CadPoint[],
+): boolean {
+  let inside = false
+  for (
+    let index = 0, previous = outline.length - 1;
+    index < outline.length;
+    previous = index, index += 1
+  ) {
+    const currentPoint = outline[index]
+    const previousPoint = outline[previous]
+    if (
+      currentPoint[1] > point[1] !== previousPoint[1] > point[1] &&
+      point[0] <
+        ((previousPoint[0] - currentPoint[0]) * (point[1] - currentPoint[1])) /
+          (previousPoint[1] - currentPoint[1]) +
+          currentPoint[0]
+    ) {
+      inside = !inside
+    }
+  }
+  return inside
 }
 
 /**
@@ -293,6 +327,16 @@ export function matchEntitiesInBox(
       continue
     }
     if (mode !== 'crossing' || !boundsOverlap(entityBounds, box)) continue
+    if (entity.type === 'mtext') {
+      const outline = sampleEntityOutline(entity)
+      if (
+        outlineIntersectsBox(outline, box) ||
+        pointInsideOutline([box.minX, box.minY], outline)
+      ) {
+        matched.push(entity.id)
+      }
+      continue
+    }
     if (outlineIntersectsBox(sampleEntityOutline(entity), box)) {
       matched.push(entity.id)
     }

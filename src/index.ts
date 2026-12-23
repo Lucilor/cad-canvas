@@ -82,6 +82,7 @@ export {
   CadEllipse,
   CadEntity,
   CadLine,
+  CadMText,
   CadPolyline,
   createCadEntities,
   createCadEntity,
@@ -89,6 +90,7 @@ export {
   type CadCircleProps,
   type CadEllipseProps,
   type CadLineProps,
+  type CadMTextProps,
   type CadPolylineProps,
 } from './cad/entities'
 export type {
@@ -138,6 +140,10 @@ export type {
   CadLayerOutputData,
   CadLayerUpdate,
   CadLineInputData,
+  CadMTextAlign,
+  CadMTextData,
+  CadMTextEntity,
+  CadMTextInputData,
   CadLineCap,
   CadLineData,
   CadLineEntity,

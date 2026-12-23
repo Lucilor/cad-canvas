@@ -78,6 +78,11 @@ describe('performance-test random data', () => {
           expect(point[1]).toBeGreaterThanOrEqual(PERF_WORLD.minY - margin)
           expect(point[1]).toBeLessThanOrEqual(PERF_WORLD.maxY + margin)
         }
+      } else if (entity.type === 'mtext') {
+        expect(entity.position[0]).toBeGreaterThanOrEqual(PERF_WORLD.minX)
+        expect(entity.position[0]).toBeLessThanOrEqual(PERF_WORLD.maxX)
+        expect(entity.position[1]).toBeGreaterThanOrEqual(PERF_WORLD.minY)
+        expect(entity.position[1]).toBeLessThanOrEqual(PERF_WORLD.maxY)
       } else {
         expect(entity.center[0]).toBeGreaterThanOrEqual(PERF_WORLD.minX)
         expect(entity.center[0]).toBeLessThanOrEqual(PERF_WORLD.maxX)

@@ -115,8 +115,25 @@ canvas.render(entities)
 | `CadCircle`   | `'circle'`   | `center`, `radius`                           | 圆                                                                                    |
 | `CadArc`      | `'arc'`      | `center`, `radius`, `startAngle`, `endAngle` | 角度为度，自 CAD +X 轴逆时针；从 `startAngle` 逆时针扫到 `endAngle`，起止相同表示整圆 |
 | `CadEllipse`  | `'ellipse'`  | `center`, `radiusX`, `radiusY`, `rotation?`  | `rotation` 为度，在 CAD 坐标系中逆时针                                                |
+| `CadMText`    | `'mtext'`    | `position`, `text`, `height`, `width?`       | 纯文本 MTEXT；支持 `\n` 换行、宽度换行、九点锚点、旋转、字体和行高                    |
 
-所有坐标、半径都以 CAD 单位表示。`radius`、`radiusX`、`radiusY` 必须大于 0，否则会抛出 `CadEntityError`。构造字段分别由 `CadLineProps`、`CadPolylineProps`、`CadCircleProps`、`CadArcProps` 和 `CadEllipseProps` 描述。
+所有坐标、半径和文本尺寸都以 CAD 单位表示。`radius`、`radiusX`、`radiusY`、`height`、`width` 和 `lineHeight` 必须大于 0，否则会抛出 `CadEntityError`。构造字段分别由 `CadLineProps`、`CadPolylineProps`、`CadCircleProps`、`CadArcProps`、`CadEllipseProps` 和 `CadMTextProps` 描述。
+
+```ts
+const note = new CadMText({
+  position: [100, 80],
+  text: '机床基础\n设计验收',
+  height: 4,
+  width: 36,
+  rotation: 30,
+  align: 'middle-center',
+  fontFamily: 'sans-serif',
+  lineHeight: 1.2,
+  color: 'ByLayer',
+})
+```
+
+MTEXT 的 `position` 是九点对齐锚点；`align` 可选 `top-left`、`top-center`、`top-right`、`middle-left`、`middle-center`、`middle-right`、`bottom-left`、`bottom-center` 和 `bottom-right`，默认 `top-left`。`width` 是换行宽度，省略时不自动换行；显式 `\n` 始终换行。`lineHeight` 是字高倍数，默认 `1.2`。首版只处理普通文本和换行，不解释 DXF 的富文本或格式转义。文本填充优先采用 `style.fill`，否则采用解析后的 CAD `color` / `style.stroke`。
 
 ```ts
 type CadPoint = [x: number, y: number]
@@ -125,7 +142,7 @@ type CadMirrorAxis = 'x' | 'y' | { point: CadPoint; angle: number }
 abstract class CadEntity {
   readonly id: string
   readonly type: CadEntityType
-  readonly element: Line | Ellipse
+  readonly element: Line | Ellipse | Text
   properties: CadDocumentProperties
   visible: boolean
   layer: string
@@ -172,15 +189,15 @@ abstract class CadEntity {
 }
 ```
 
-- `element` 是表示该实体几何的原生 Leafer `Line` 或 `Ellipse` 元素，几何字段与它保持同步。`getTransform`、`getBounds`、`getLayoutBounds`、`getLayoutPoints` 直接转发给 `element`，签名、默认值与语义和 Leafer UI 相同：边界查询默认 `type = 'box'`、`relative = 'world'`；`relative` 除 Leafer 的 `ILocationType | ILeaf` 外也可传另一个 `CadEntity`。`setTransform`、`transform` 保留相同的参数签名，但会校验矩阵并立即写回几何字段，结果可随 `toObject()` 导出并随 `clone()` 保留；详见[变形操作](#变形操作)。
+- `element` 是表示该实体几何的原生 Leafer `Line`、`Ellipse` 或 `Text` 元素，几何字段与它保持同步。`getTransform`、`getBounds`、`getLayoutBounds`、`getLayoutPoints` 直接转发给 `element`，签名、默认值与语义和 Leafer UI 相同：边界查询默认 `type = 'box'`、`relative = 'world'`；`relative` 除 Leafer 的 `ILocationType | ILeaf` 外也可传另一个 `CadEntity`。`setTransform`、`transform` 保留相同的参数签名，但会校验矩阵并立即写回几何字段，结果可随 `toObject()` 导出并随 `clone()` 保留；详见[变形操作](#变形操作)。
 - `clone(options?)` 返回同类型类实例的深拷贝，默认保留原 `id`；传 `{ resetId: true }` 时只为副本生成新 UUID，源对象不变。`resetIds()` 原地替换当前实例的 UUID 并返回 `this`；画布事件给出的活实体也可直接重置，画布会同步块成员引用、选择、悬停和拖动所用的 id，而 `getEntities()` 的副本重置后不会影响画布。`toObject()` 返回包含当前 `id` 和自定义属性的普通 `CadEntityData` 对象，适合序列化或传给几何辅助函数。
 - `properties` 是独立的普通 JSON 对象，可修改其中的业务数据；空对象在 `toObject()` / JSON 输出中省略，读取实例时始终为对象。传入、克隆、读取和导出都会深拷贝并校验其内容，非法运行期值会在下一次需要验证的操作中抛错。
 - `interactive` 默认为 `true`；设为 `false` 后实体忽略指针命中（不参与悬停、点击、双击、右键或拖动）。`draggable` 默认为 `true`；设为 `false` 后仍可被选择，但不能拖动。
 - `layer` 默认为 `'0'`，必须是已存在的图层名；`color` 是可选 CAD 颜色，省略时不参与 CAD 颜色解析（继续使用样式中的 `stroke`）。
 - `groupId`、`blockInstanceId`、`blockName` 是编组/块归属元数据，由 `group()`、`insertBlock()` 等画布方法维护，也会随 `clone()` / `createCadEntity()` 复制；块定义在存储时会扁平化组织关系，不保留这些字段。通常应通过画布 API 而不是直接修改这些字段来组织实体。
 - `visible` 默认为 `true`。隐藏实体仍可用代码选择，但不会被拾取、命中、框选或计入 `fitToView()`；它的选择/悬停/拖动样式也不会绘制。
-- 类实例的几何字段可直接读取，例如 `line.start`、`polyline.points`、`ellipse.rotation`；`CadEllipse.rotation` 始终归一化到 `(-90, 90]`。
-- 数据接口 `CadLineData`、`CadPolylineData`、`CadCircleData`、`CadArcData`、`CadEllipseData` 和联合类型 `CadEntityData` 仍可表示纯数据；旧名称 `CadLineEntity` 等保留为对应 `*Data` 类型的别名。
+- 类实例的几何字段可直接读取，例如 `line.start`、`polyline.points`、`ellipse.rotation`、`mtext.text`；`CadEllipse.rotation` 始终归一化到 `(-90, 90]`，MTEXT 镜像会变换锚点和文字方向但不会反转字形。
+- 数据接口 `CadLineData`、`CadPolylineData`、`CadCircleData`、`CadArcData`、`CadEllipseData`、`CadMTextData` 和联合类型 `CadEntityData` 仍可表示纯数据；旧名称 `CadLineEntity` 等保留为对应 `*Data` 类型的别名。
 - `createCadEntity(input)` 与 `createCadEntities(input)` 接受类实例或纯数据（可混用）并返回校验过的深拷贝，交互元数据同样会被复制。`CadCanvas` 内部使用它们，因此 `entities` 选项和 `render()` 都同时接受类实例与纯数据。
 
 ### 变形操作
@@ -501,7 +518,7 @@ unsubscribe()
 | `contextMenu`           | `CadEntityInteractionEvent` | 右键命中实体时触发（空白处右键不触发）；可用 `preventDefault()` 阻止内置菜单                                                  |
 | `boxSelect`             | `CadBoxSelectEvent`         | 框选完成；包含 `mode`、CAD 坐标 `bounds`、扩展后的 `entityIds`、`selectedIds`、`addedIds`、`removedIds`、修饰键与起止屏幕坐标 |
 | `selectionChange`       | `CadSelectionChangeEvent`   | `{ selectedIds, addedIds, removedIds, originalEvent }`                                                                        |
-| `entitiesChange`        | `CadEntitiesChangeEvent`    | `{ addedIds, updatedIds, removedIds, originalEvent: PointerEvent | null }`；由增删改查、粘贴、编组/取消编组、分解和拖动结束触发 |
+| `entitiesChange`        | `CadEntitiesChangeEvent`    | `{ addedIds, updatedIds, removedIds, originalEvent: PointerEvent                                                              | null }`；由增删改查、粘贴、编组/取消编组、分解和拖动结束触发 |
 
 `CadEntityInteractionEvent` 除了 `type` 和 `entity`/`entityId`，还提供随单元扩展的 `affectedIds`、CAD 坐标 `point`、`startPoint`、累计位移 `delta`，相对画布左上角的 CSS 像素 `screenPoint`，鼠标 `button`/`buttons`、修饰键状态 `altKey`/`ctrlKey`/`metaKey`/`shiftKey`、`originalEvent` 与 `canceled`。`entity` 是画布内部的实时类实例，调用其 `translate()` 等方法会修改画布内几何；如需给外部状态做快照，请使用 `getEntities()` 或复制 `event.delta`。调用正在进行中的 `render()` 会先取消活动拖动（触发 `canceled: true` 的 `dragEnd`），再整体替换实体，并保留仍存在的选中 id，移除已消失实体的选中与悬停状态。
 
@@ -525,18 +542,18 @@ canvas.emit('part:saved', { partId: 'P-01' })
 
 内置操作会在执行成功后派发以下事件；只读查询和失败的校验不会派发变化事件。需要在构造时就订阅时，可使用 `new CadCanvas(host, { on: { entitiesChange: ..., selectionChange: ... } })`；构造期间的初始渲染和适配不会调用构造选项里尚未生效的监听器。
 
-| 事件 | 负载 | 派发时机与主要字段 |
-| --- | --- | --- |
-| `viewportChange` | `CadViewportChangeEvent` | `setViewport` / 缩放 / 复位（`set`）、`fitToContent`（`fit`）、用户平移（`pan`）或缩放（`zoom`）、宿主尺寸变化（`resize`）后；`viewport` 与 `previousViewport` 为独立的 `{ center, zoom }` 快照，`originalEvent` 为驱动用户操作的 `WheelEvent` 或 `PointerEvent`，其余为 `null`。 |
-| `documentChange` | `CadDocumentChangeEvent` | `importDocument` / `importJson`（`import`）、`render`（`render`）、`resetIds`（`resetIds`）或 `setDocumentProperties`（`properties`）成功之后；`document` 是 `exportDocument()` 形状的完整快照。 |
-| `layersChange` | `CadLayersChangeEvent` | `addLayer`（`add`）、`updateLayer`（`update`）、`removeLayer`（`remove`）成功后；`layer` 为变化后的图层快照，删除时为被删图层的副本，`previousLayer` 为更新前快照或 `null`，`layers` 为当前全部图层快照。 |
-| `blocksChange` | `CadBlocksChangeEvent` | `createBlock`（`create`）、`removeBlock`（`remove`）、`insertBlock`（`insert`）或 `explodeBlock`（`explode`）成功后；`name`、`block` 快照、`instance`（插入/分解相关时）和受影响的实体 `affectedIds`。 |
-| `clipboardChange` | `CadClipboardChangeEvent` | `copyEntities`（`copy`）、`clearClipboard` 且确有内容（`clear`）、导入文档（`import`）或 `resetIds` 清空剪贴板（`resetIds`）后；包含 `hasClipboard`、剪贴板内的 `entityIds` 与 CAD 坐标 `anchor`。 |
-| `styleChange` | `CadStyleChangeEvent` | `setDefaultStyle` 或 `setStateStyles` 成功后；包含当前的 `defaultStyle` / `stateStyles` 和变化前的 `previousDefaultStyle` / `previousStateStyles`。 |
-| `interactionChange` | `CadInteractionChangeEvent` | `setInteractionOptions` 成功后；包含合并后的完整 `options` 与 `previousOptions`。 |
-| `actionsChange` | `CadActionsChangeEvent` | 动作实际注册（`register`）或注销（`unregister`）后；包含动作 `id` 和全部动作配置副本 `actions`。 |
-| `contextMenuButtonsChange` | `CadContextMenuButtonsChangeEvent` | 自定义右键按钮实际注册（`register`）或注销（`unregister`）后；包含 `id` 和自定义按钮副本 `buttons`。 |
-| `destroy` | `CadDestroyEvent` | 首次 `destroy()` 清理前同步派发一次；重复调用不会再次派发。 |
+| 事件                       | 负载                               | 派发时机与主要字段                                                                                                                                                                                                                                                                |
+| -------------------------- | ---------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `viewportChange`           | `CadViewportChangeEvent`           | `setViewport` / 缩放 / 复位（`set`）、`fitToContent`（`fit`）、用户平移（`pan`）或缩放（`zoom`）、宿主尺寸变化（`resize`）后；`viewport` 与 `previousViewport` 为独立的 `{ center, zoom }` 快照，`originalEvent` 为驱动用户操作的 `WheelEvent` 或 `PointerEvent`，其余为 `null`。 |
+| `documentChange`           | `CadDocumentChangeEvent`           | `importDocument` / `importJson`（`import`）、`render`（`render`）、`resetIds`（`resetIds`）或 `setDocumentProperties`（`properties`）成功之后；`document` 是 `exportDocument()` 形状的完整快照。                                                                                  |
+| `layersChange`             | `CadLayersChangeEvent`             | `addLayer`（`add`）、`updateLayer`（`update`）、`removeLayer`（`remove`）成功后；`layer` 为变化后的图层快照，删除时为被删图层的副本，`previousLayer` 为更新前快照或 `null`，`layers` 为当前全部图层快照。                                                                         |
+| `blocksChange`             | `CadBlocksChangeEvent`             | `createBlock`（`create`）、`removeBlock`（`remove`）、`insertBlock`（`insert`）或 `explodeBlock`（`explode`）成功后；`name`、`block` 快照、`instance`（插入/分解相关时）和受影响的实体 `affectedIds`。                                                                            |
+| `clipboardChange`          | `CadClipboardChangeEvent`          | `copyEntities`（`copy`）、`clearClipboard` 且确有内容（`clear`）、导入文档（`import`）或 `resetIds` 清空剪贴板（`resetIds`）后；包含 `hasClipboard`、剪贴板内的 `entityIds` 与 CAD 坐标 `anchor`。                                                                                |
+| `styleChange`              | `CadStyleChangeEvent`              | `setDefaultStyle` 或 `setStateStyles` 成功后；包含当前的 `defaultStyle` / `stateStyles` 和变化前的 `previousDefaultStyle` / `previousStateStyles`。                                                                                                                               |
+| `interactionChange`        | `CadInteractionChangeEvent`        | `setInteractionOptions` 成功后；包含合并后的完整 `options` 与 `previousOptions`。                                                                                                                                                                                                 |
+| `actionsChange`            | `CadActionsChangeEvent`            | 动作实际注册（`register`）或注销（`unregister`）后；包含动作 `id` 和全部动作配置副本 `actions`。                                                                                                                                                                                  |
+| `contextMenuButtonsChange` | `CadContextMenuButtonsChangeEvent` | 自定义右键按钮实际注册（`register`）或注销（`unregister`）后；包含 `id` 和自定义按钮副本 `buttons`。                                                                                                                                                                              |
+| `destroy`                  | `CadDestroyEvent`                  | 首次 `destroy()` 清理前同步派发一次；重复调用不会再次派发。                                                                                                                                                                                                                       |
 
 ### 右键菜单
 
@@ -544,18 +561,18 @@ canvas.emit('part:saved', { partId: 'P-01' })
 
 菜单不会改变当前选择。动作对象由 `targetIds` 给出：实体右键命中当前已选中的实体时是全部 `selectedIds`，否则是命中实体所属的完整编组或块实例；空白右键时 `targetIds` 等于当前 `selectedIds`（可为空），`entity` / `entityId` 为 `undefined`。`selectedIds` 始终是当前选择快照。内置条目按顺序为：
 
-| id                | 文本         | 默认快捷键 | 动作                                                                                                         |
-| ----------------- | ------------ | ---------- | ------------------------------------------------------------------------------------------------------------ |
-| `copy`            | 复制         | `Ctrl+C`   | `copyEntities(targetIds, point)`，右键位置作为复制锚点                                                       |
-| `paste`           | 粘贴         | `Ctrl+V`   | `pasteEntities(point)`，以右键位置落位并选中副本；内部剪贴板为空、没有可粘贴内容时禁用                       |
-| `delete`          | 删除         | `Delete`   | `removeEntities(targetIds)`                                                                                  |
-| `group`           | 组合         | —          | 子菜单，包含下面的组合操作                                                                                   |
-| `group-create`    | 组合所选     | `G`        | `group(targetIds)`；仅在至少两个未编组且不属于块实例的实体上是可用的                                         |
-| `group-remove`    | 取消组合     | `G`        | 对 `targetIds` 涉及的编组调用 `ungroup()`；没有编组时禁用                                                    |
-| `group-select`    | 选择整个组合 | —          | `setSelectedIds(targetIds)`；仅对编组可用                                                                    |
-| `block-explode`   | 分解块实例   | —          | 对 `targetIds` 涉及的块实例调用 `explodeBlock()`；没有块实例时禁用                                           |
+| id                | 文本         | 默认快捷键 | 动作                                                                                                                          |
+| ----------------- | ------------ | ---------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| `copy`            | 复制         | `Ctrl+C`   | `copyEntities(targetIds, point)`，右键位置作为复制锚点                                                                        |
+| `paste`           | 粘贴         | `Ctrl+V`   | `pasteEntities(point)`，以右键位置落位并选中副本；内部剪贴板为空、没有可粘贴内容时禁用                                        |
+| `delete`          | 删除         | `Delete`   | `removeEntities(targetIds)`                                                                                                   |
+| `group`           | 组合         | —          | 子菜单，包含下面的组合操作                                                                                                    |
+| `group-create`    | 组合所选     | `G`        | `group(targetIds)`；仅在至少两个未编组且不属于块实例的实体上是可用的                                                          |
+| `group-remove`    | 取消组合     | `G`        | 对 `targetIds` 涉及的编组调用 `ungroup()`；没有编组时禁用                                                                     |
+| `group-select`    | 选择整个组合 | —          | `setSelectedIds(targetIds)`；仅对编组可用                                                                                     |
+| `block-explode`   | 分解块实例   | —          | 对 `targetIds` 涉及的块实例调用 `explodeBlock()`；没有块实例时禁用                                                            |
 | `select-all`      | 选择全部     | `Ctrl+A`   | `setSelectedIds(getCadSelectableEntityIds(canvas))`，只选择可见、可交互且所在图层可见未锁定的实体；全部可选实体都已选中时禁用 |
-| `clear-selection` | 取消选中全部 | `Esc`      | `clearSelection()`；没有选择时不显示                                                                         |
+| `clear-selection` | 取消选中全部 | `Esc`      | `clearSelection()`；没有选择时不显示                                                                                          |
 
 在空白处右键时，`copy`、`delete`、`group` 仅在 `targetIds` 非空时出现；`paste` 仅在内部剪贴板非空时出现；`select-all` 仅在至少有一个可选实体时出现；`clear-selection` 仅在当前有选择时出现。在实体上右键时 `paste` 始终出现，但剪贴板为空时处于禁用状态；`select-all` 在存在可选实体时显示，全部可选实体都已选中时禁用；`clear-selection` 在当前有选择时显示。`disabled` 只影响条目可用性，不影响菜单是否弹出；只有被 `visible` / `hidden` 隐藏的条目才不渲染。因此空白处既没有选择、剪贴板为空、也没有可选实体时，默认菜单没有任何按钮，不会弹出，也不会阻止浏览器原生菜单。
 
@@ -920,7 +937,7 @@ src/
     CadLayer.ts       # CAD 图层值对象（仅 id 可通过 resetIds 更新）
     color.ts          # ACI 解析/转换、RGB、ByLayer/ByBlock 与颜色解析
     aci-colors.ts     # 256 项标准 ACI 调色板
-    entities/         # CadEntity 基类与五种实体类、实体工厂
+    entities/         # CadEntity 基类与六种实体类、实体工厂
     transforms.ts     # 仿射矩阵、镜像轴解析与变形数值校验
     geometry.ts       # CAD 路径构造、Y 轴翻转、圆弧/椭圆采样、包围盒
     hit-test.ts       # 轮廓/填充命中检测

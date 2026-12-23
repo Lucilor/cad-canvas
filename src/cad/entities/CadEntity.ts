@@ -19,6 +19,7 @@ import type {
   IPointData,
   ITransition,
   Line,
+  Text,
 } from 'leafer-ui'
 import { parseCadColor } from '../color'
 import type { CadColor } from '../color'
@@ -248,7 +249,7 @@ export abstract class CadEntity {
   }
 }
 
-export type CadLeaferElement = Line | Ellipse
+export type CadLeaferElement = Line | Ellipse | Text
 
 /** Lets bounds queries treat another CAD entity as the relative Leafer leaf. */
 function resolveLeaferRelative(

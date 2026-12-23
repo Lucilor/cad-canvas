@@ -2628,18 +2628,29 @@ export class CadCanvas {
       // A native Leafer clone keeps the entity's element separate from its view.
       const view = entity.element.clone() as unknown as CadEntityView
       view.updateLayout()
-      view.set({
+      const commonStyle = {
         name: entity.id,
-        stroke: style.stroke,
-        strokeWidth: style.strokeWidth,
-        strokeScaleFixed: true,
-        strokeAlign: 'center',
-        strokeCap: strokeCapFor(style.lineCap),
-        strokeJoin: style.lineJoin,
         opacity: style.opacity,
         hittable: false,
-        ...fill,
-      })
+      }
+      view.set(
+        entity.type === 'mtext'
+          ? {
+              ...commonStyle,
+              stroke: undefined,
+              fill: style.fill ?? style.stroke,
+            }
+          : {
+              ...commonStyle,
+              stroke: style.stroke,
+              strokeWidth: style.strokeWidth,
+              strokeScaleFixed: true,
+              strokeAlign: 'center',
+              strokeCap: strokeCapFor(style.lineCap),
+              strokeJoin: style.lineJoin,
+              ...fill,
+            },
+      )
       this.entityViews.set(entity.id, view)
       this.worldLayer.add(view as unknown as IUI)
     }

@@ -53,6 +53,7 @@ export const entityClassNames: Record<CadEntityType, string> = {
   circle: 'CadCircle',
   arc: 'CadArc',
   ellipse: 'CadEllipse',
+  mtext: 'CadMText',
 }
 
 export const stylePresets: readonly StylePreset[] = [

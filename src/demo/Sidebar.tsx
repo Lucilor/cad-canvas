@@ -57,7 +57,7 @@ export function Sidebar({ demo }: { demo: CadDemoModel }) {
         </div>
         <div className={statCell}>
           <dt className={statLabel}>实体类型</dt>
-          <dd className={`${statValue} m-0`}>05</dd>
+          <dd className={`${statValue} m-0`}>06</dd>
         </div>
         <div className={statCell}>
           <dt className={statLabel}>图层</dt>

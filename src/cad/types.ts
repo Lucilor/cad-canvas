@@ -117,6 +117,36 @@ export interface CadEllipseData extends CadEntityDataBase {
   rotation?: number
 }
 
+export type CadMTextAlign =
+  | 'top-left'
+  | 'top-center'
+  | 'top-right'
+  | 'middle-left'
+  | 'middle-center'
+  | 'middle-right'
+  | 'bottom-left'
+  | 'bottom-center'
+  | 'bottom-right'
+
+export interface CadMTextData extends CadEntityDataBase {
+  type: 'mtext'
+  /** Anchor point in CAD coordinates. */
+  position: CadPoint
+  /** Plain text content. Newline characters create multiple paragraphs. */
+  text: string
+  /** Nominal character height in CAD units. */
+  height: number
+  /** Optional wrapping and layout width in CAD units. */
+  width?: number
+  /** Degrees, measured counter-clockwise from the CAD +X axis. */
+  rotation?: number
+  /** Alignment of the text box around `position`. Defaults to `top-left`. */
+  align?: CadMTextAlign
+  fontFamily?: string
+  /** Line-height multiplier. Defaults to `1.2`. */
+  lineHeight?: number
+}
+
 /** Input shape accepted by entity constructors and factories. A missing id is generated once. */
 interface CadEntityInputDataBase extends Omit<CadEntityDataBase, 'id'> {
   id?: string
@@ -156,16 +186,34 @@ export interface CadEllipseInputData extends CadEntityInputDataBase {
   rotation?: number
 }
 
+export interface CadMTextInputData extends CadEntityInputDataBase {
+  type: 'mtext'
+  position: CadPoint
+  text: string
+  height: number
+  width?: number
+  rotation?: number
+  align?: CadMTextAlign
+  fontFamily?: string
+  lineHeight?: number
+}
+
 export type CadEntityType =
   | CadLineData['type']
   | CadPolylineData['type']
   | CadCircleData['type']
   | CadArcData['type']
   | CadEllipseData['type']
+  | CadMTextData['type']
 
 /** Plain, serialisable entity data accepted by the canvas and entity factory. */
 export type CadEntityData =
-  CadLineData | CadPolylineData | CadCircleData | CadArcData | CadEllipseData
+  | CadLineData
+  | CadPolylineData
+  | CadCircleData
+  | CadArcData
+  | CadEllipseData
+  | CadMTextData
 
 export type CadEntityInputData =
   | CadLineInputData
@@ -173,6 +221,7 @@ export type CadEntityInputData =
   | CadCircleInputData
   | CadArcInputData
   | CadEllipseInputData
+  | CadMTextInputData
 
 /** A CadEntity subclass instance or the equivalent plain entity data. */
 export type CadEntityInput = CadEntity | CadEntityInputData
@@ -573,3 +622,4 @@ export type CadPolylineEntity = CadPolylineData
 export type CadCircleEntity = CadCircleData
 export type CadArcEntity = CadArcData
 export type CadEllipseEntity = CadEllipseData
+export type CadMTextEntity = CadMTextData

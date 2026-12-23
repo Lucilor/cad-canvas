@@ -1,4 +1,4 @@
-import { getArcSweep, getEntityBounds } from './geometry'
+import { getArcSweep, getEntityBounds, getMTextLayout } from './geometry'
 import type { CadEntityData, CadPoint } from './types'
 
 export interface CadHitTestOptions {
@@ -207,5 +207,23 @@ export function hitTestEntity(
       return hitTestArc(entity, point, tolerance)
     case 'ellipse':
       return hitTestEllipse(entity, point, tolerance, includeFill)
+    case 'mtext': {
+      const layout = getMTextLayout(entity)
+      const radians = (-(entity.rotation ?? 0) * Math.PI) / 180
+      const dx = point[0] - entity.position[0]
+      const dy = point[1] - entity.position[1]
+      const cos = Math.cos(radians)
+      const sin = Math.sin(radians)
+      const local: CadPoint = [
+        entity.position[0] + dx * cos - dy * sin,
+        entity.position[1] + dx * sin + dy * cos,
+      ]
+      return (
+        local[0] >= layout.unrotatedMinX - tolerance &&
+        local[0] <= layout.unrotatedMaxX + tolerance &&
+        local[1] >= layout.unrotatedMinY - tolerance &&
+        local[1] <= layout.unrotatedMaxY + tolerance
+      )
+    }
   }
 }

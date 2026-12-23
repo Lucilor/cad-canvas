@@ -6,6 +6,7 @@ import { CadCircle } from './CadCircle'
 import { CadEllipse } from './CadEllipse'
 import { CadEntity } from './CadEntity'
 import { CadLine } from './CadLine'
+import { CadMText } from './CadMText'
 import { CadPolyline } from './CadPolyline'
 
 function instantiate(data: CadEntityData): CadEntity {
@@ -20,6 +21,8 @@ function instantiate(data: CadEntityData): CadEntity {
       return new CadArc(data)
     case 'ellipse':
       return new CadEllipse(data)
+    case 'mtext':
+      return new CadMText(data)
   }
 }
 

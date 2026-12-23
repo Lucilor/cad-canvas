@@ -9,6 +9,7 @@ import type {
   CadInteractionOptions,
   CadLineCap,
   CadLineJoin,
+  CadMTextAlign,
   CadPoint,
   CadStateStyles,
   CadStyle,
@@ -16,7 +17,25 @@ import type {
 
 type Fail = (reason: string) => never
 
-const ENTITY_TYPES = ['line', 'polyline', 'circle', 'arc', 'ellipse'] as const
+const ENTITY_TYPES = [
+  'line',
+  'polyline',
+  'circle',
+  'arc',
+  'ellipse',
+  'mtext',
+] as const
+const MTEXT_ALIGNS: readonly CadMTextAlign[] = [
+  'top-left',
+  'top-center',
+  'top-right',
+  'middle-left',
+  'middle-center',
+  'middle-right',
+  'bottom-left',
+  'bottom-center',
+  'bottom-right',
+]
 const LINE_CAPS: readonly CadLineCap[] = ['butt', 'round', 'square']
 const LINE_JOINS: readonly CadLineJoin[] = ['miter', 'round', 'bevel']
 const ENTITY_BASE_FIELDS = [
@@ -42,6 +61,16 @@ const ENTITY_GEOMETRY_FIELDS: Record<CadEntityType, readonly string[]> = {
   circle: ['center', 'radius'],
   arc: ['center', 'radius', 'startAngle', 'endAngle'],
   ellipse: ['center', 'radiusX', 'radiusY', 'rotation'],
+  mtext: [
+    'position',
+    'text',
+    'height',
+    'width',
+    'rotation',
+    'align',
+    'fontFamily',
+    'lineHeight',
+  ],
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -400,6 +429,62 @@ export function validateEntity(
       }
       break
     }
+    case 'mtext': {
+      if (
+        typeof input.text !== 'string' ||
+        input.text.trim() === '' ||
+        input.text.includes('\0')
+      ) {
+        return fail('text must be a non-empty string without null characters')
+      }
+      let align: CadMTextAlign | undefined
+      if (input.align !== undefined) {
+        if (
+          typeof input.align !== 'string' ||
+          !(MTEXT_ALIGNS as readonly string[]).includes(input.align)
+        ) {
+          return fail(`align must be one of ${MTEXT_ALIGNS.join(', ')}`)
+        }
+        align = input.align as CadMTextAlign
+      }
+      let fontFamily: string | undefined
+      if (input.fontFamily !== undefined) {
+        if (
+          typeof input.fontFamily !== 'string' ||
+          input.fontFamily.trim() === ''
+        ) {
+          return fail('fontFamily must be a non-empty string')
+        }
+        fontFamily = input.fontFamily
+      }
+      entity = {
+        ...base,
+        type: 'mtext',
+        position: readPoint(input.position, fail, 'position'),
+        text: input.text,
+        height: readPositiveNumber(input.height, fail, 'height'),
+        ...(input.width === undefined
+          ? {}
+          : { width: readPositiveNumber(input.width, fail, 'width') }),
+        ...(input.rotation === undefined
+          ? {}
+          : {
+              rotation: readFiniteNumber(input.rotation, fail, 'rotation'),
+            }),
+        ...(align === undefined ? {} : { align }),
+        ...(fontFamily === undefined ? {} : { fontFamily }),
+        ...(input.lineHeight === undefined
+          ? {}
+          : {
+              lineHeight: readPositiveNumber(
+                input.lineHeight,
+                fail,
+                'lineHeight',
+              ),
+            }),
+      }
+      break
+    }
   }
 
   seen?.add(id)
@@ -481,6 +566,23 @@ export function cloneCadEntity(entity: CadEntityData): CadEntityData {
         radiusX: entity.radiusX,
         radiusY: entity.radiusY,
         ...(entity.rotation === undefined ? {} : { rotation: entity.rotation }),
+      }
+    case 'mtext':
+      return {
+        ...base,
+        type: 'mtext',
+        position: [entity.position[0], entity.position[1]],
+        text: entity.text,
+        height: entity.height,
+        ...(entity.width === undefined ? {} : { width: entity.width }),
+        ...(entity.rotation === undefined ? {} : { rotation: entity.rotation }),
+        ...(entity.align === undefined ? {} : { align: entity.align }),
+        ...(entity.fontFamily === undefined
+          ? {}
+          : { fontFamily: entity.fontFamily }),
+        ...(entity.lineHeight === undefined
+          ? {}
+          : { lineHeight: entity.lineHeight }),
       }
   }
 }

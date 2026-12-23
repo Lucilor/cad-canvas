@@ -1,4 +1,4 @@
-import type { CadEntityData, CadPoint } from './types'
+import type { CadEntityData, CadMTextData, CadPoint } from './types'
 
 export interface CadBounds {
   minX: number
@@ -96,6 +96,17 @@ export function buildPathData(entity: CadEntityData): number[] {
         true,
       )
       break
+    case 'mtext': {
+      const { corners } = getMTextLayout(entity)
+      commands.push(
+        { type: 'M', x: corners[0][0], y: corners[0][1] },
+        { type: 'L', x: corners[1][0], y: corners[1][1] },
+        { type: 'L', x: corners[2][0], y: corners[2][1] },
+        { type: 'L', x: corners[3][0], y: corners[3][1] },
+        { type: 'Z' },
+      )
+      break
+    }
   }
 
   return serializeRenderPath(commands)
@@ -288,7 +299,106 @@ export function getEntityBounds(entity: CadEntityData): CadBounds {
         maxY: entity.center[1] + halfHeight,
       }
     }
+    case 'mtext':
+      return mTextLayoutBounds(getMTextLayout(entity))
   }
+}
+
+export interface CadMTextLayout {
+  width: number
+  height: number
+  lineCount: number
+  unrotatedMinX: number
+  unrotatedMinY: number
+  unrotatedMaxX: number
+  unrotatedMaxY: number
+  corners: CadPoint[]
+}
+
+/** Computes deterministic MTEXT layout geometry without depending on font loading. */
+export function getMTextLayout(entity: CadMTextData): CadMTextLayout {
+  const lineHeight = entity.height * (entity.lineHeight ?? 1.2)
+  const lines = layoutMTextLines(entity)
+  const naturalWidth = lines.reduce(
+    (width, line) =>
+      Math.max(width, Array.from(line).length * entity.height * 0.6),
+    entity.height * 0.6,
+  )
+  const width = entity.width ?? naturalWidth
+  const height = Math.max(1, lines.length) * lineHeight
+  const horizontal = (entity.align ?? 'top-left').split('-')[1]
+  const vertical = (entity.align ?? 'top-left').split('-')[0]
+  const minX =
+    entity.position[0] -
+    (horizontal === 'center' ? width / 2 : horizontal === 'right' ? width : 0)
+  const maxX = minX + width
+  const maxY =
+    entity.position[1] +
+    (vertical === 'middle' ? height / 2 : vertical === 'bottom' ? height : 0)
+  const minY = maxY - height
+  const baseCorners: CadPoint[] = [
+    [minX, minY],
+    [maxX, minY],
+    [maxX, maxY],
+    [minX, maxY],
+  ]
+  const radians = ((entity.rotation ?? 0) * Math.PI) / 180
+  const cos = Math.cos(radians)
+  const sin = Math.sin(radians)
+  const corners = baseCorners.map<CadPoint>(([x, y]) => {
+    const dx = x - entity.position[0]
+    const dy = y - entity.position[1]
+    return [
+      entity.position[0] + dx * cos - dy * sin,
+      entity.position[1] + dx * sin + dy * cos,
+    ]
+  })
+  return {
+    width,
+    height,
+    lineCount: lines.length,
+    unrotatedMinX: minX,
+    unrotatedMinY: minY,
+    unrotatedMaxX: maxX,
+    unrotatedMaxY: maxY,
+    corners,
+  }
+}
+
+function layoutMTextLines(entity: CadMTextData): string[] {
+  const paragraphs = entity.text.split(/\r\n?|\n/)
+  if (entity.width === undefined) return paragraphs
+  const capacity = Math.max(1, Math.floor(entity.width / (entity.height * 0.6)))
+  const lines: string[] = []
+  for (const paragraph of paragraphs) {
+    if (paragraph.length === 0) {
+      lines.push('')
+      continue
+    }
+    const tokens = paragraph.match(/\S+\s*|\s+/g) ?? [paragraph]
+    let line = ''
+    for (const token of tokens) {
+      const next = line + token
+      if (Array.from(next).length <= capacity) {
+        line = next
+        continue
+      }
+      if (line.trim() !== '') {
+        lines.push(line.trimEnd())
+      }
+      const characters = Array.from(token)
+      while (characters.length > capacity) {
+        lines.push(characters.splice(0, capacity).join(''))
+      }
+      line = characters.join('')
+    }
+    lines.push(line)
+  }
+  return lines.length === 0 ? [''] : lines
+}
+
+function mTextLayoutBounds(layout: CadMTextLayout): CadBounds {
+  return pointsBounds(layout.corners)
 }
 
 export function getSceneBounds(
