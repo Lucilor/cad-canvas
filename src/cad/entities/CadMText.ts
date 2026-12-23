@@ -265,7 +265,7 @@ export class CadMText extends CadEntity {
       text: this._text,
       fontSize: this._height,
       fontFamily: this._fontFamily,
-      lineHeight: this._lineHeight,
+      lineHeight: this._height * this._lineHeight,
       textAlign,
       verticalAlign,
       textWrap: this._width === undefined ? 'none' : 'normal',

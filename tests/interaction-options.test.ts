@@ -25,6 +25,8 @@ describe('validateInteractionOptions', () => {
       drag: true,
       contextMenu: true,
       boxSelect: true,
+      pan: true,
+      zoom: true,
       hitTolerance: 6,
       dragThreshold: 4,
     })
@@ -33,7 +35,7 @@ describe('validateInteractionOptions', () => {
     )
   })
 
-  it('disables every interaction kind with false but keeps thresholds', () => {
+  it('disables every interaction and navigation switch with false but keeps thresholds', () => {
     expect(validateInteractionOptions(false)).toEqual({
       hover: false,
       click: false,
@@ -41,6 +43,8 @@ describe('validateInteractionOptions', () => {
       drag: false,
       contextMenu: false,
       boxSelect: false,
+      pan: false,
+      zoom: false,
       hitTolerance: 6,
       dragThreshold: 4,
     })
@@ -50,6 +54,8 @@ describe('validateInteractionOptions', () => {
     expect(
       validateInteractionOptions({
         drag: false,
+        pan: false,
+        zoom: false,
         hitTolerance: 0,
         dragThreshold: 0,
       }),
@@ -60,6 +66,8 @@ describe('validateInteractionOptions', () => {
       drag: false,
       contextMenu: true,
       boxSelect: true,
+      pan: false,
+      zoom: false,
       hitTolerance: 0,
       dragThreshold: 0,
     })
@@ -72,6 +80,12 @@ describe('validateInteractionOptions', () => {
     expect(() => validateInteractionOptions([])).toThrow(TypeError)
     expect(() => validateInteractionOptions({ hover: 'yes' })).toThrow(
       'Invalid CadCanvas interaction.hover: expected a boolean',
+    )
+    expect(() => validateInteractionOptions({ pan: 'yes' })).toThrow(
+      'Invalid CadCanvas interaction.pan: expected a boolean',
+    )
+    expect(() => validateInteractionOptions({ zoom: 1 })).toThrow(
+      'Invalid CadCanvas interaction.zoom: expected a boolean',
     )
     expect(() => validateInteractionOptions({ dragThreshold: -1 })).toThrow(
       'Invalid CadCanvas interaction.dragThreshold: expected a finite number >= 0',

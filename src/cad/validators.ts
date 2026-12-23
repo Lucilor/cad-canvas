@@ -467,6 +467,8 @@ const DEFAULT_INTERACTION: Required<CadInteractionOptions> = {
   drag: true,
   contextMenu: true,
   boxSelect: true,
+  pan: true,
+  zoom: true,
   hitTolerance: 6,
   dragThreshold: 4,
 }
@@ -484,6 +486,8 @@ export function validateInteractionOptions(
       drag: false,
       contextMenu: false,
       boxSelect: false,
+      pan: false,
+      zoom: false,
     }
   }
   if (!isRecord(value)) {
@@ -500,6 +504,8 @@ export function validateInteractionOptions(
     'drag',
     'contextMenu',
     'boxSelect',
+    'pan',
+    'zoom',
   ] as const) {
     if (value[key] === undefined) continue
     if (typeof value[key] !== 'boolean') {
@@ -792,12 +798,11 @@ export function validateEntity(
       break
     }
     case 'mtext': {
-      if (
-        typeof input.text !== 'string' ||
-        input.text.trim() === '' ||
-        input.text.includes('\0')
-      ) {
-        return fail('text must be a non-empty string without null characters')
+      if (typeof input.text !== 'string' || input.text.includes('\0')) {
+        return fail('text must be a string without null characters')
+      }
+      if (input.text.trim() === '') {
+        console.warn(`[CadCanvas] MTEXT entity "${id}" has empty text`)
       }
       let align: CadMTextAlign | undefined
       if (input.align !== undefined) {

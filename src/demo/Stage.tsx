@@ -140,7 +140,7 @@ export function Stage({
             <kbd className={kbd}>空白拖动</kbd> 框选
           </span>
           <span className={hintSpan}>
-            <kbd className={kbd}>Space</kbd> + 拖拽平移
+            <kbd className={kbd}>中键</kbd> 拖拽平移
           </span>
           <span className={hintSpan}>
             <kbd className={kbd}>滚轮</kbd> 缩放

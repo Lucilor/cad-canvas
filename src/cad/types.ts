@@ -503,6 +503,10 @@ export interface CadInteractionOptions {
   contextMenu?: boolean
   /** Enable drag-selection on empty canvas space. Defaults to `true`. */
   boxSelect?: boolean
+  /** Enable viewport panning by dragging with the middle mouse button. Defaults to `true`. */
+  pan?: boolean
+  /** Enable wheel zooming around the pointer. Defaults to `true`. */
+  zoom?: boolean
   /** Extra hit-test tolerance around outlines, in CSS pixels. Defaults to `6`. */
   hitTolerance?: number
   /** Pointer travel, in CSS pixels, required before a press becomes a drag. Defaults to `4`. */

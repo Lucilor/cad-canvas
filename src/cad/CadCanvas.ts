@@ -688,7 +688,6 @@ export class CadCanvas {
   private resettingIds = false
   private marqueePreview: { bounds: CadBounds; mode: CadBoxSelectMode } | null =
     null
-  private spacePressed = false
   private ignoreClick = false
   private lastPointerScreen: CadScreenPoint | null = null
 
@@ -773,15 +772,21 @@ export class CadCanvas {
         height: size.height,
         fill: background,
         type: 'design',
-        zoom: { min: MIN_CAD_ZOOM, max: MAX_CAD_ZOOM },
+        zoom: {
+          min: MIN_CAD_ZOOM,
+          max: MAX_CAD_ZOOM,
+          disabled: !interaction.zoom,
+        },
         move: {
-          holdSpaceKey: true,
+          disabled: !interaction.pan,
+          holdSpaceKey: false,
           holdMiddleKey: true,
           holdRightKey: false,
           drag: false,
           scroll: false,
         },
         wheel: {
+          disabled: !interaction.zoom,
           zoomMode: 'mouse',
           zoomSpeed: 0.05,
           getMove: () => ({ x: 0, y: 0 }),
@@ -1955,6 +1960,7 @@ export class CadCanvas {
       ...this.interaction,
       ...options,
     })
+    this.applyViewportInteractionOptions()
     const selectionModeEnded =
       hadSelectionMode && !this.interaction.click && !this.interaction.boxSelect
     let hoverChanged = false
@@ -3291,10 +3297,6 @@ export class CadCanvas {
       this.host.style.cursor = 'grabbing'
       return
     }
-    if (this.spacePressed) {
-      this.host.style.cursor = 'grab'
-      return
-    }
     if (this.hoveredId !== null) {
       const entity = this.getEntityById(this.hoveredId)
       if (entity !== undefined) {
@@ -3530,7 +3532,6 @@ export class CadCanvas {
     this.host.addEventListener('dblclick', this.onDoubleClick, options)
     this.host.addEventListener('contextmenu', this.onContextMenu, options)
     window.addEventListener('keydown', this.onKeyDown, options)
-    window.addEventListener('keyup', this.onKeyUp, options)
     window.addEventListener('blur', this.onWindowBlur, options)
   }
 
@@ -3540,10 +3541,6 @@ export class CadCanvas {
 
     const pointer = this.pointerInfo(event.clientX, event.clientY)
     this.lastPointerScreen = pointer.screenPoint
-    if (this.spacePressed) {
-      this.ignoreClick = true
-      return
-    }
 
     this.updateHoverFromPointer(pointer, event)
     const hit = this.findHitEntity(pointer.point)
@@ -3761,7 +3758,7 @@ export class CadCanvas {
       this.ignoreClick = false
       return
     }
-    if (this.spacePressed || !this.interaction.click) return
+    if (!this.interaction.click) return
 
     const pointer = this.pointerInfo(event.clientX, event.clientY)
     const hit = this.findHitEntity(pointer.point)
@@ -3781,7 +3778,7 @@ export class CadCanvas {
   }
 
   private readonly onDoubleClick = (event: MouseEvent): void => {
-    if (this.spacePressed || !this.interaction.doubleClick) return
+    if (!this.interaction.doubleClick) return
     const pointer = this.pointerInfo(event.clientX, event.clientY)
     const hit = this.findHitEntity(pointer.point)
     if (hit === null) return
@@ -3857,7 +3854,6 @@ export class CadCanvas {
     if (
       !this.destroyed &&
       this.gesture === null &&
-      !this.spacePressed &&
       !event.defaultPrevented &&
       !event.isComposing &&
       !event.repeat &&
@@ -3885,23 +3881,9 @@ export class CadCanvas {
         return
       }
     }
-    if (event.code !== 'Space' || isEditableTarget(event.target)) return
-    if (this.lastPointerScreen !== null) event.preventDefault()
-    if (!this.spacePressed) {
-      this.spacePressed = true
-      this.refreshCursor()
-    }
-  }
-
-  private readonly onKeyUp = (event: KeyboardEvent): void => {
-    if (event.code === 'Space' && this.spacePressed) {
-      this.spacePressed = false
-      this.refreshCursor()
-    }
   }
 
   private readonly onWindowBlur = (): void => {
-    this.spacePressed = false
     const gesture = this.gesture
     if (gesture !== null) {
       const active =
@@ -3991,6 +3973,28 @@ export class CadCanvas {
     this.leafer.on('move.end', onChange('pan'))
     this.leafer.on('zoom', onChange('zoom'))
     this.leafer.on('zoom.end', onChange('zoom'))
+  }
+
+  private applyViewportInteractionOptions(): void {
+    const pan = this.interaction.pan
+    const zoom = this.interaction.zoom
+    // The viewport plugin validates moves and scales against the Leafer config.
+    const config = this.leafer.config
+    if (config.move !== undefined) config.move.disabled = !pan
+    if (config.zoom !== undefined) config.zoom.disabled = !zoom
+    const interaction = this.leafer.interaction
+    if (interaction === undefined) return
+    // The wheel handler checks the interaction config before dispatching events.
+    const interactionConfig = interaction.config
+    if (interactionConfig.move !== undefined) {
+      interactionConfig.move.disabled = !pan
+    }
+    if (interactionConfig.zoom !== undefined) {
+      interactionConfig.zoom.disabled = !zoom
+    }
+    if (interactionConfig.wheel !== undefined) {
+      interactionConfig.wheel.disabled = !zoom
+    }
   }
 
   private handleHostResize(): void {

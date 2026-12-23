@@ -234,7 +234,7 @@ root.innerHTML = `
             <p>点击「随机新增 <span data-add-count>${DEFAULT_BATCH_LABEL}</span>」开始压测</p>
           </div>
           <div class="perf-stage-foot">
-            <span>滚轮缩放 · Space + 拖动平移</span>
+            <span>滚轮缩放 · 中键拖动平移</span>
             <span class="zoom-readout"><i aria-hidden="true"></i><span id="perf-zoom">50%</span></span>
           </div>
         </div>

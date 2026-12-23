@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'bun:test'
+import { describe, expect, it, spyOn } from 'bun:test'
 import { Matrix } from 'leafer-ui'
 
 import { CadMText, createCadEntity } from '../src/cad/entities'
@@ -47,6 +47,7 @@ describe('CadMText', () => {
     expect(text.lineHeight).toBe(1.5)
     expect(text.element.text).toBe('hello\nworld')
     expect(text.element.fontSize).toBe(4)
+    expect(text.element.lineHeight).toBe(6)
     expect(text.element.scaleY).toBe(-1)
 
     const clone = text.clone()
@@ -95,6 +96,7 @@ describe('CadMText', () => {
     expect(text.height).toBe(8)
     expect(text.width).toBe(36)
     expect(text.text).toBe('hello\nworld')
+    expect(text.element.lineHeight).toBe(12)
 
     text.mirror('x')
     expect(text.rotation).toBe(270)
@@ -115,10 +117,45 @@ describe('CadMText', () => {
     ).toThrow(RangeError)
     expect(text.toObject()).toEqual(before)
   })
+
+  it('constructs, renders, updates, clones, and validates empty text', () => {
+    const warn = spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      const text = new CadMText({
+        id: 'empty-mtext',
+        position: [0, 0],
+        text: '',
+        height: 10,
+      })
+      expect(text.text).toBe('')
+      expect(text.element.text).toBe('')
+      const layout = getMTextLayout(text.toObject())
+      expect(layout.lineCount).toBe(1)
+      expect(layout.width).toBe(6)
+      expect(layout.height).toBe(12)
+
+      text.text = '   '
+      expect(text.text).toBe('   ')
+      text.text = ''
+      expect(text.toObject().text).toBe('')
+      expect(text.clone().text).toBe('')
+      expect(validateEntity(text.toObject())).toEqual(text.toObject())
+      expect(
+        normalizeCadDocument({
+          format: 'cad-canvas',
+          version: 1,
+          entities: [text.toObject()],
+        }).entities[0],
+      ).toMatchObject({ type: 'mtext', text: '' })
+      expect(warn).toHaveBeenCalled()
+    } finally {
+      warn.mockRestore()
+    }
+  })
 })
 
 describe('MTEXT validation and geometry', () => {
-  it('strictly validates text-specific fields', () => {
+  it('allows empty text with a warning and validates text-specific fields', () => {
     const valid: CadMTextData = {
       id: 'mtext',
       type: 'mtext',
@@ -128,8 +165,25 @@ describe('MTEXT validation and geometry', () => {
     }
     expect(validateEntity(valid)).toEqual(valid)
 
+    const warn = spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      for (const text of ['', '   ', '\n']) {
+        expect(validateEntity({ ...valid, text })).toMatchObject({ text })
+      }
+      expect(warn).toHaveBeenCalledTimes(3)
+      expect(String(warn.mock.calls[0]?.[0])).toContain(
+        'MTEXT entity "mtext" has empty text',
+      )
+    } finally {
+      warn.mockRestore()
+    }
+
     const invalid: Array<[object, string]> = [
-      [{ ...valid, text: '' }, 'text must be a non-empty string'],
+      [{ ...valid, text: 1 }, 'text must be a string without null characters'],
+      [
+        { ...valid, text: 'a\0b' },
+        'text must be a string without null characters',
+      ],
       [{ ...valid, height: 0 }, 'height must be greater than 0'],
       [{ ...valid, width: -1 }, 'width must be greater than 0'],
       [{ ...valid, lineHeight: 0 }, 'lineHeight must be greater than 0'],
