@@ -18,6 +18,7 @@ import type {
   IMatrixData,
   IPointData,
   ITransition,
+  Group,
   Line,
   Text,
 } from 'leafer-ui'
@@ -249,7 +250,7 @@ export abstract class CadEntity {
   }
 }
 
-export type CadLeaferElement = Line | Ellipse | Text
+export type CadLeaferElement = Line | Ellipse | Text | Group
 
 /** Lets bounds queries treat another CAD entity as the relative Leafer leaf. */
 function resolveLeaferRelative(

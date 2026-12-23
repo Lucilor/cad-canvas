@@ -6,8 +6,8 @@
 
 ## 特性
 
-- **实体类型**：直线、折线、圆、圆弧、椭圆。
-- **独立实体类**：`CadLine`、`CadPolyline`、`CadCircle`、`CadArc`、`CadEllipse` 封装各自的数据与变形逻辑，方法支持链式调用。
+- **实体类型**：直线、折线、圆、圆弧、椭圆、复合标注、多行文本。
+- **独立实体类**：`CadLine`、`CadPolyline`、`CadCircle`、`CadArc`、`CadEllipse`、`CadDimension`、`CadMText` 封装各自的数据与变形逻辑，方法支持链式调用。
 - **原生级变形**：平移、绕任意点旋转、等比缩放和沿任意轴镜像都会直接变换实体几何；圆弧镜像后仍保持正确的逆时针扫掠方向。
 - **实体交互**：支持悬停、单击选择、`Shift`/`Ctrl`/`Cmd` 多选、空白处取消选择、双击、右键菜单和拖动。编组和块实例的成员会一起悬停、选择和拖动。拖动使用指针捕获，`Escape` 可取消并还原几何；命中检测同时考虑轮廓容差和实体的闭合填充。
 - **框选**：在空白处拖动时，从左向右绘制实线窗口并选中被完全包围的实体，从右向左绘制虚线交叉框并选中接触到的实体。按住 `Shift`/`Ctrl`/`Cmd` 累加选择，按住 `Alt` 减去选择；命中一个成员时会自动扩展到整个编组或块实例。画布会为编组和块实例绘制不同颜色的虚线包围框。
@@ -108,16 +108,17 @@ canvas.render(entities)
 
 每个实体类在构造时接收对应的几何字段（省略 `type`），例如 `new CadCircle({ center, radius, style })`。`type`、`visible`、`style`、交互开关、状态样式和组织元数据由基类统一管理。可选的 `id` 省略时自动生成 UUID v4；显式 `id` 须为非空字符串，旧图纸中的 `profile:stepped` 等标识原样保留。自定义 `properties` 是该实体专属的 JSON 对象。
 
-| 类            | `type`       | 几何字段                                     | 说明                                                                                  |
-| ------------- | ------------ | -------------------------------------------- | ------------------------------------------------------------------------------------- |
-| `CadLine`     | `'line'`     | `start`, `end`                               | 两点间的直线段                                                                        |
-| `CadPolyline` | `'polyline'` | `points`, `closed?`                          | 至少两个点；`closed: true` 时闭合                                                     |
-| `CadCircle`   | `'circle'`   | `center`, `radius`                           | 圆                                                                                    |
-| `CadArc`      | `'arc'`      | `center`, `radius`, `startAngle`, `endAngle` | 角度为度，自 CAD +X 轴逆时针；从 `startAngle` 逆时针扫到 `endAngle`，起止相同表示整圆 |
-| `CadEllipse`  | `'ellipse'`  | `center`, `radiusX`, `radiusY`, `rotation?`  | `rotation` 为度，在 CAD 坐标系中逆时针                                                |
-| `CadMText`    | `'mtext'`    | `position`, `text`, `height`, `width?`       | 纯文本 MTEXT；支持 `\n` 换行、宽度换行、九点锚点、旋转、字体和行高                    |
+| 类             | `type`        | 几何字段                                     | 说明                                                                                  |
+| -------------- | ------------- | -------------------------------------------- | ------------------------------------------------------------------------------------- |
+| `CadLine`      | `'line'`      | `start`, `end`                               | 两点间的直线段                                                                        |
+| `CadPolyline`  | `'polyline'`  | `points`, `closed?`                          | 至少两个点；`closed: true` 时闭合                                                     |
+| `CadCircle`    | `'circle'`    | `center`, `radius`                           | 圆                                                                                    |
+| `CadArc`       | `'arc'`       | `center`, `radius`, `startAngle`, `endAngle` | 角度为度，自 CAD +X 轴逆时针；从 `startAngle` 逆时针扫到 `endAngle`，起止相同表示整圆 |
+| `CadEllipse`   | `'ellipse'`   | `center`, `radiusX`, `radiusY`, `rotation?`  | `rotation` 为度，在 CAD 坐标系中逆时针                                                |
+| `CadMText`     | `'mtext'`     | `position`, `text`, `height`, `width?`       | 纯文本 MTEXT；支持 `\n` 换行、宽度换行、九点锚点、旋转、字体和行高                    |
+| `CadDimension` | `'dimension'` | `dimensionType`, 几何定义点/线位置           | 统一复合标注；`dimensionType` 支持 `linear`、`aligned` 和 `angular`                   |
 
-所有坐标、半径和文本尺寸都以 CAD 单位表示。`radius`、`radiusX`、`radiusY`、`height`、`width` 和 `lineHeight` 必须大于 0，否则会抛出 `CadEntityError`。构造字段分别由 `CadLineProps`、`CadPolylineProps`、`CadCircleProps`、`CadArcProps`、`CadEllipseProps` 和 `CadMTextProps` 描述。
+所有坐标、半径和文本尺寸都以 CAD 单位表示。`radius`、`radiusX`、`radiusY`、`height`、`width` 和 `lineHeight` 必须大于 0，否则会抛出 `CadEntityError`。构造字段分别由 `CadLineProps`、`CadPolylineProps`、`CadCircleProps`、`CadArcProps`、`CadEllipseProps`、`CadMTextProps` 和 `CadDimensionProps` 描述。
 
 ```ts
 const note = new CadMText({
@@ -135,6 +136,45 @@ const note = new CadMText({
 
 MTEXT 的 `position` 是九点对齐锚点；`align` 可选 `top-left`、`top-center`、`top-right`、`middle-left`、`middle-center`、`middle-right`、`bottom-left`、`bottom-center` 和 `bottom-right`，默认 `top-left`。`width` 是换行宽度，省略时不自动换行；显式 `\n` 始终换行。`lineHeight` 是字高倍数，默认 `1.2`。首版只处理普通文本和换行，不解释 DXF 的富文本或格式转义。文本填充优先采用 `style.fill`，否则采用解析后的 CAD `color` / `style.stroke`。
 
+标注使用一个实体 ID 和交互单位；尺寸线/弧线、两条尺寸界线、箭头和文字是内部子元素，不会额外写入文档。线性标注测量其旋转测量基准上的投影距离，对齐标注测量两定义点距离，角度标注显示两射线的较小夹角。
+
+```ts
+const length = new CadDimension({
+  dimensionType: 'linear',
+  start: [100, 100],
+  end: [300, 100],
+  dimensionLinePoint: [100, 60],
+  axis: 'horizontal',
+  arrow: { type: 'closed', size: 6 },
+  dimensionLineStyle: { strokeWidth: 1.25 },
+  extensionLineStyle: { opacity: 0.65 },
+  arrowStyle: { fill: '#67e8f9' },
+  textStyle: {
+    height: 8,
+    fontFamily: 'sans-serif',
+    fill: '#e6fbff',
+  },
+})
+
+const aligned = new CadDimension({
+  dimensionType: 'aligned',
+  start: [100, 100],
+  end: [240, 180],
+  dimensionLinePoint: [80, 210],
+})
+
+const angle = new CadDimension({
+  dimensionType: 'angular',
+  center: [400, 200],
+  start: [500, 200],
+  end: [400, 300],
+  radius: 60,
+  textOverride: '90°',
+})
+```
+
+`textOverride` 可覆盖自动生成的数值。`arrow.type` 支持 `closed`、`open` 和 `tick`，`arrow.size` 使用 CAD 单位。`extensionLineOffset`、`extensionLineOvershoot` 和 `textOffset` 可调整尺寸界线间隙、超出量与文字偏移。线性标注的 `rotation` 描述测量基准旋转，便于在旋转或镜像后保持其线性语义；`axis: 'vertical'` 在该旋转基础上再偏转 90°。
+
 ```ts
 type CadPoint = [x: number, y: number]
 type CadMirrorAxis = 'x' | 'y' | { point: CadPoint; angle: number }
@@ -142,7 +182,7 @@ type CadMirrorAxis = 'x' | 'y' | { point: CadPoint; angle: number }
 abstract class CadEntity {
   readonly id: string
   readonly type: CadEntityType
-  readonly element: Line | Ellipse | Text
+  readonly element: Line | Ellipse | Text | Group
   properties: CadDocumentProperties
   visible: boolean
   layer: string
@@ -189,7 +229,7 @@ abstract class CadEntity {
 }
 ```
 
-- `element` 是表示该实体几何的原生 Leafer `Line`、`Ellipse` 或 `Text` 元素，几何字段与它保持同步。`getTransform`、`getBounds`、`getLayoutBounds`、`getLayoutPoints` 直接转发给 `element`，签名、默认值与语义和 Leafer UI 相同：边界查询默认 `type = 'box'`、`relative = 'world'`；`relative` 除 Leafer 的 `ILocationType | ILeaf` 外也可传另一个 `CadEntity`。`setTransform`、`transform` 保留相同的参数签名，但会校验矩阵并立即写回几何字段，结果可随 `toObject()` 导出并随 `clone()` 保留；详见[变形操作](#变形操作)。
+- `element` 是表示该实体几何的原生 Leafer `Line`、`Ellipse`、`Text` 或 `Group` 元素，几何字段与它保持同步；`CadDimension` 使用包含尺寸线、尺寸界线、箭头和文字的 `Group`。`getTransform`、`getBounds`、`getLayoutBounds`、`getLayoutPoints` 直接转发给 `element`，签名、默认值与语义和 Leafer UI 相同：边界查询默认 `type = 'box'`、`relative = 'world'`；`relative` 除 Leafer 的 `ILocationType | ILeaf` 外也可传另一个 `CadEntity`。`setTransform`、`transform` 保留相同的参数签名，但会校验矩阵并立即写回几何字段，结果可随 `toObject()` 导出并随 `clone()` 保留；详见[变形操作](#变形操作)。
 - `clone(options?)` 返回同类型类实例的深拷贝，默认保留原 `id`；传 `{ resetId: true }` 时只为副本生成新 UUID，源对象不变。`resetIds()` 原地替换当前实例的 UUID 并返回 `this`；画布事件给出的活实体也可直接重置，画布会同步块成员引用、选择、悬停和拖动所用的 id，而 `getEntities()` 的副本重置后不会影响画布。`toObject()` 返回包含当前 `id` 和自定义属性的普通 `CadEntityData` 对象，适合序列化或传给几何辅助函数。
 - `properties` 是独立的普通 JSON 对象，可修改其中的业务数据；空对象在 `toObject()` / JSON 输出中省略，读取实例时始终为对象。传入、克隆、读取和导出都会深拷贝并校验其内容，非法运行期值会在下一次需要验证的操作中抛错。
 - `interactive` 默认为 `true`；设为 `false` 后实体忽略指针命中（不参与悬停、点击、双击、右键或拖动）。`draggable` 默认为 `true`；设为 `false` 后仍可被选择，但不能拖动。
@@ -197,7 +237,7 @@ abstract class CadEntity {
 - `groupId`、`blockInstanceId`、`blockName` 是编组/块归属元数据，由 `group()`、`insertBlock()` 等画布方法维护，也会随 `clone()` / `createCadEntity()` 复制；块定义在存储时会扁平化组织关系，不保留这些字段。通常应通过画布 API 而不是直接修改这些字段来组织实体。
 - `visible` 默认为 `true`。隐藏实体仍可用代码选择，但不会被拾取、命中、框选或计入 `fitToView()`；它的选择/悬停/拖动样式也不会绘制。
 - 类实例的几何字段可直接读取，例如 `line.start`、`polyline.points`、`ellipse.rotation`、`mtext.text`；`CadEllipse.rotation` 始终归一化到 `(-90, 90]`，MTEXT 镜像会变换锚点和文字方向但不会反转字形。
-- 数据接口 `CadLineData`、`CadPolylineData`、`CadCircleData`、`CadArcData`、`CadEllipseData`、`CadMTextData` 和联合类型 `CadEntityData` 仍可表示纯数据；旧名称 `CadLineEntity` 等保留为对应 `*Data` 类型的别名。
+- 数据接口 `CadLineData`、`CadPolylineData`、`CadCircleData`、`CadArcData`、`CadEllipseData`、`CadMTextData`、`CadLinearDimensionData`、`CadAlignedDimensionData`、`CadAngularDimensionData` 和联合类型 `CadEntityData` 仍可表示纯数据；旧名称 `CadLineEntity` 等保留为对应 `*Data` 类型的别名，`CadDimensionData`/`CadDimensionEntity` 表示三类标注数据联合。
 - `createCadEntity(input)` 与 `createCadEntities(input)` 接受类实例或纯数据（可混用）并返回校验过的深拷贝，交互元数据同样会被复制。`CadCanvas` 内部使用它们，因此 `entities` 选项和 `render()` 都同时接受类实例与纯数据。
 
 ### 变形操作
@@ -217,7 +257,7 @@ const copy = arc.clone().mirror({ point: [100, 100], angle: 30 })
 - **原地 + 链式**：`translate` / `rotate` / `scale` / `mirror` 直接修改当前实体并返回 `this`，因此可以任意顺序串联。所有变形都不会自动重绘画布；修改后调用 `canvas.render(entities)`。
 - **`translate(dx, dy)`**：沿 CAD 坐标轴平移。
 - **`rotate(angle, origin = [0, 0])`**：绕 `origin` 逆时针旋转 `angle` 度。线段与折线旋转端点，圆与圆弧旋转圆心，圆弧角度同步增加，椭圆增加自身旋转角。
-- **`scale(factor, origin = [0, 0])`**：绕 `origin` 等比缩放，`factor` 必须为 `(0, 1_000_000]` 内的有限数。圆的半径、椭圆的半径轴按比例缩放，圆弧角度不变。
+- **`scale(factor, origin = [0, 0])`**：绕 `origin` 等比缩放，`factor` 必须为 `(0, 1_000_000]` 内的有限数。圆的半径、椭圆的半径轴按比例缩放，圆弧角度不变；标注会同步缩放箭头、文字高度、文字偏移和尺寸界线间隙/超出量。
 - **`mirror(axis)`**：`'x'` 表示沿 X 轴反射（翻转 Y），`'y'` 表示沿 Y 轴反射（翻转 X）；`{ point, angle }` 表示沿经过 `point`、方向角为 `angle` 度的直线反射。圆弧镜像时会重排起止角以保持正确的逆时针扫掠几何，整圆保持整圆；椭圆旋转角重新归一化。
 - **`setTransform(matrix, …)` / `transform(matrix, …)`**：Leafer 风格的矩阵入口，两者都把 `{ a, b, c, d, e, f }` 指定的仿射变换立即写回几何字段并同步 `element`；后续查询、`toObject()`、`clone()` 和普通变形都会基于变换后的几何。线段和折线支持任意有限仿射矩阵；圆和圆弧仅支持等比缩放、旋转、反射及其组合，非等比、错切或退化矩阵抛 `RangeError`；椭圆支持任意非退化仿射矩阵，结果以新的半径轴和归一化旋转角表示。省略 `matrix` 时不做任何事；矩阵字段缺失或非有限、或结果超出坐标/半径限制时抛 `RangeError`，且失败不会修改实体。为兼容 Leafer 签名而保留的 `resize`、`transition`、`boundsType` 参数不产生额外效果。
 - **错误处理**：普通变形参数类型错误抛 `TypeError`；矩阵无效或字段非有限、普通变形数值非有限、缩放系数不在允许范围、圆/圆弧遇到非等比/错切/退化矩阵，或坐标/半径超出限制时抛 `RangeError`；单次调用失败不会留下部分修改。
@@ -235,7 +275,7 @@ interface CadStyle {
 }
 ```
 
-`defaultStyle` 与实体 `style` 逐字段合并，实体字段优先。`fill` 可用于闭合折线、圆和椭圆；圆弧与开放折线只绘制轮廓。
+`defaultStyle` 与实体 `style` 逐字段合并，实体字段优先。`fill` 可用于闭合折线、圆和椭圆；圆弧与开放折线只绘制轮廓。标注还支持 `dimensionLineStyle`、`extensionLineStyle`、`arrowStyle` 和 `textStyle`；部件样式在实体基础样式/CAD 颜色之后应用，悬停、选中和拖动样式最后覆盖，因此整个标注仍能保持统一交互反馈。`textStyle` 复用 `CadStyle` 的颜色/线宽/透明度，并额外提供 `height`、`fontFamily`、`lineHeight` 和 `rotation`。
 
 交互状态样式分为画布级和实体级两层：
 
@@ -468,7 +508,7 @@ interface CadInteractionOptions {
 }
 ```
 
-命中检测按实体列表的逆序查找最上层实体，只考虑 `visible !== false`、`interactive !== false`、所在图层可见且未锁定的实体。默认命中几何轮廓（线端与圆弧末端也计入容差），当实体的基础样式（`defaultStyle` + `style`）给出了可见 `fill` 时，闭合折线、圆和椭圆的内部也可以命中；容差会按当前缩放换算为 CAD 单位。命中后，悬停、点击、拖动与框选都会通过 `groupId` / `blockInstanceId` 扩展到整个编组或块实例。
+命中检测按实体列表的逆序查找最上层实体，只考虑 `visible !== false`、`interactive !== false`、所在图层可见且未锁定的实体。默认命中几何轮廓（线端与圆弧末端也计入容差），当实体的基础样式（`defaultStyle` + `style`）给出了可见 `fill` 时，闭合折线、圆和椭圆的内部也可以命中；容差会按当前缩放换算为 CAD 单位。标注的尺寸线/弧、尺寸界线、箭头轮廓和文字框分别参与命中与 crossing 框选，但整个标注始终作为一个选择单位。命中后，悬停、点击、拖动与框选都会通过 `groupId` / `blockInstanceId` 扩展到整个编组或块实例。
 
 - **悬停**：指针进入实体时，命中实体及其编组/块实例成员一起应用悬停样式并触发 `hover`；切换到另一个实体或离开画布时，旧实体触发 `hoverEnd`。多个成员同时悬停时只触发一次事件，`affectedIds` 会包含全部成员。
 - **单击**：先触发 `click`，未调用 `preventDefault()` 时执行默认选择：普通单击只选中命中的实体单元（编组或块实例会整体选中），`Shift`/`Ctrl`/`Cmd` + 单击切换整个单元的选中状态，点击空白处清空选择；`selectionChange` 在状态实际变化后触发。

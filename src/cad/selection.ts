@@ -1,6 +1,7 @@
 import type { CadEntityData, CadBoxSelectMode, CadPoint } from './types'
 import {
   getArcSweep,
+  getDimensionLayout,
   getEntityBounds,
   getMTextLayout,
   type CadBounds,
@@ -251,6 +252,8 @@ export function sampleEntityOutline(entity: CadEntityData): CadPoint[] {
       const { corners } = getMTextLayout(entity)
       return [...corners, corners[0]]
     }
+    case 'dimension':
+      return getDimensionLayout(entity).dimensionLine
   }
 }
 
@@ -332,6 +335,25 @@ export function matchEntitiesInBox(
       if (
         outlineIntersectsBox(outline, box) ||
         pointInsideOutline([box.minX, box.minY], outline)
+      ) {
+        matched.push(entity.id)
+      }
+      continue
+    }
+    if (entity.type === 'dimension') {
+      const layout = getDimensionLayout(entity)
+      const paths = [
+        layout.dimensionLine,
+        ...layout.extensionLines,
+        ...layout.arrows.map((arrow) => arrow.points),
+        [...layout.text.corners, layout.text.corners[0]],
+      ]
+      if (
+        paths.some(
+          (path) =>
+            outlineIntersectsBox(path, box) ||
+            pointInsideOutline([box.minX, box.minY], path),
+        )
       ) {
         matched.push(entity.id)
       }

@@ -6,8 +6,13 @@ import './index.css'
 const rootElement = document.getElementById('root')
 if (!rootElement) throw new Error('Missing #root root element')
 
-createRoot(rootElement).render(
+const root = createRoot(rootElement)
+root.render(
   <StrictMode>
     <App />
   </StrictMode>,
 )
+
+if (import.meta.hot) {
+  import.meta.hot.dispose(() => root.unmount())
+}

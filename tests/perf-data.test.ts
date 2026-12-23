@@ -83,7 +83,7 @@ describe('performance-test random data', () => {
         expect(entity.position[0]).toBeLessThanOrEqual(PERF_WORLD.maxX)
         expect(entity.position[1]).toBeGreaterThanOrEqual(PERF_WORLD.minY)
         expect(entity.position[1]).toBeLessThanOrEqual(PERF_WORLD.maxY)
-      } else {
+      } else if (entity.type !== 'dimension') {
         expect(entity.center[0]).toBeGreaterThanOrEqual(PERF_WORLD.minX)
         expect(entity.center[0]).toBeLessThanOrEqual(PERF_WORLD.maxX)
         expect(entity.center[1]).toBeGreaterThanOrEqual(PERF_WORLD.minY)

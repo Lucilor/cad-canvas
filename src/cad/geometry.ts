@@ -1,4 +1,10 @@
-import type { CadEntityData, CadMTextData, CadPoint } from './types'
+import type {
+  CadDimensionData,
+  CadDimensionArrowType,
+  CadEntityData,
+  CadMTextData,
+  CadPoint,
+} from './types'
 
 export interface CadBounds {
   minX: number
@@ -28,6 +34,7 @@ const PATH_CLOSE = 11
 
 const DEG_TO_RAD = Math.PI / 180
 const CARDINAL_ANGLES = [0, 90, 180, 270] as const
+const DEFAULT_DIMENSION_TEXT_HEIGHT = 4
 
 export function normalizeDegrees(angle: number): number {
   return ((angle % 360) + 360) % 360
@@ -107,9 +114,36 @@ export function buildPathData(entity: CadEntityData): number[] {
       )
       break
     }
+    case 'dimension': {
+      const layout = getDimensionLayout(entity)
+      appendPointPath(commands, layout.dimensionLine)
+      for (const extensionLine of layout.extensionLines) {
+        appendPointPath(commands, extensionLine)
+      }
+      for (const arrow of layout.arrows) {
+        appendPointPath(commands, arrow.points)
+        if (arrow.closed) commands.push({ type: 'Z' })
+      }
+      appendPointPath(commands, [
+        ...layout.text.corners,
+        layout.text.corners[0],
+      ])
+      break
+    }
   }
 
   return serializeRenderPath(commands)
+}
+
+function appendPointPath(
+  commands: CadPathCommand[],
+  points: readonly CadPoint[],
+): void {
+  if (points.length === 0) return
+  commands.push({ type: 'M', x: points[0][0], y: points[0][1] })
+  for (const point of points.slice(1)) {
+    commands.push({ type: 'L', x: point[0], y: point[1] })
+  }
 }
 
 /**
@@ -301,7 +335,417 @@ export function getEntityBounds(entity: CadEntityData): CadBounds {
     }
     case 'mtext':
       return mTextLayoutBounds(getMTextLayout(entity))
+    case 'dimension': {
+      const layout = getDimensionLayout(entity)
+      return pointsBounds([
+        ...layout.dimensionLine,
+        ...layout.extensionLines.flat(),
+        ...layout.arrows.flatMap((arrow) => arrow.points),
+        ...layout.text.corners,
+      ])
+    }
   }
+}
+
+export interface CadDimensionArrowLayout {
+  type: CadDimensionArrowType
+  points: CadPoint[]
+  closed: boolean
+}
+
+export interface CadDimensionTextLayout {
+  position: CadPoint
+  rotation: number
+  value: string
+  height: number
+  boxHeight: number
+  width: number
+  unrotatedMinX: number
+  unrotatedMaxY: number
+  fontFamily: string | undefined
+  lineHeight: number
+  corners: CadPoint[]
+}
+
+export interface CadDimensionLayout {
+  dimensionLine: CadPoint[]
+  extensionLines: [CadPoint, CadPoint][]
+  arrows: CadDimensionArrowLayout[]
+  text: CadDimensionTextLayout
+  measuredValue: number
+  unit: 'length' | 'angle'
+}
+
+interface LinearLayoutFrame {
+  direction: CadPoint
+  normal: CadPoint
+  start: CadPoint
+  end: CadPoint
+  extensionLines: [CadPoint, CadPoint][]
+}
+
+/** Resolves all visible dimension geometry in CAD coordinates. */
+export function getDimensionLayout(
+  entity: CadDimensionData,
+): CadDimensionLayout {
+  const textHeight = entity.textStyle?.height ?? DEFAULT_DIMENSION_TEXT_HEIGHT
+  const arrowType = entity.arrow?.type ?? 'closed'
+  const arrowSize = entity.arrow?.size ?? textHeight
+  const textOffset = entity.textOffset ?? textHeight * 0.75
+  const extensionLineOffset = entity.extensionLineOffset ?? 0
+  const extensionLineOvershoot =
+    entity.extensionLineOvershoot ?? textHeight * 0.25
+  let dimensionLine: CadPoint[]
+  let extensionLines: [CadPoint, CadPoint][]
+  let arrows: CadDimensionArrowLayout[]
+  let textAnchor: CadPoint
+  let textNormal: CadPoint
+  let textRotation: number
+  let measuredValue: number
+  let unit: 'length' | 'angle'
+
+  if (entity.dimensionType === 'angular') {
+    const startAngle = angleOf(entity.start, entity.center)
+    const endAngle = angleOf(entity.end, entity.center)
+    const sweep = shortestAngularSweep(startAngle, endAngle)
+    const pointCount = Math.max(8, Math.ceil((Math.abs(sweep) * 2) / 5))
+    dimensionLine = Array.from({ length: pointCount + 1 }, (_, index) =>
+      pointAtAngle(
+        entity.center,
+        entity.radius,
+        startAngle + (sweep * index) / pointCount,
+      ),
+    )
+    const arcStart = dimensionLine[0]
+    const arcEnd = dimensionLine[dimensionLine.length - 1]
+    extensionLines = [
+      buildExtensionLine(
+        entity.start,
+        arcStart,
+        extensionLineOffset,
+        extensionLineOvershoot,
+      ),
+      buildExtensionLine(
+        entity.end,
+        arcEnd,
+        extensionLineOffset,
+        extensionLineOvershoot,
+      ),
+    ]
+    const sign = Math.sign(sweep) || 1
+    arrows = [
+      createArrow(
+        arrowType,
+        arcStart,
+        tangentAtAngle(startAngle, sign),
+        arrowSize,
+      ),
+      createArrow(
+        arrowType,
+        arcEnd,
+        tangentAtAngle(startAngle + sweep, -sign),
+        arrowSize,
+      ),
+    ]
+    const middleAngle = startAngle + sweep / 2
+    textAnchor = pointAtAngle(entity.center, entity.radius, middleAngle)
+    textNormal = unitVectorAtAngle(middleAngle)
+    textRotation = readableRotation(middleAngle + 90)
+    measuredValue = Math.abs(sweep)
+    unit = 'angle'
+  } else {
+    const frame =
+      entity.dimensionType === 'linear'
+        ? getLinearLayoutFrame(
+            entity.start,
+            entity.end,
+            entity.dimensionLinePoint,
+            ((entity.rotation ?? 0) + (entity.axis === 'vertical' ? 90 : 0)) *
+              DEG_TO_RAD,
+            extensionLineOffset,
+            extensionLineOvershoot,
+          )
+        : getAlignedLayoutFrame(
+            entity.start,
+            entity.end,
+            entity.dimensionLinePoint,
+            extensionLineOffset,
+            extensionLineOvershoot,
+          )
+    dimensionLine = [frame.start, frame.end]
+    extensionLines = frame.extensionLines
+    arrows = [
+      createArrow(arrowType, frame.start, frame.direction, arrowSize),
+      createArrow(
+        arrowType,
+        frame.end,
+        [-frame.direction[0], -frame.direction[1]],
+        arrowSize,
+      ),
+    ]
+    textAnchor = midpoint(frame.start, frame.end)
+    textNormal = frame.normal
+    textRotation = readableRotation(angleInDegrees(frame.direction))
+    measuredValue = distance(frame.start, frame.end)
+    unit = 'length'
+  }
+
+  const position: CadPoint = [
+    textAnchor[0] + textNormal[0] * textOffset,
+    textAnchor[1] + textNormal[1] * textOffset,
+  ]
+  const rotation = entity.textStyle?.rotation ?? textRotation
+  const value =
+    entity.textOverride ??
+    (unit === 'angle'
+      ? `${formatDimensionValue(measuredValue)}°`
+      : formatDimensionValue(measuredValue))
+  const textData: CadMTextData = {
+    id: entity.id,
+    type: 'mtext',
+    position,
+    text: value || ' ',
+    height: textHeight,
+    rotation,
+    align: 'middle-center',
+    fontFamily: entity.textStyle?.fontFamily,
+    lineHeight: entity.textStyle?.lineHeight,
+  }
+  const textLayout = getMTextLayout(textData)
+  return {
+    dimensionLine,
+    extensionLines,
+    arrows,
+    text: {
+      position,
+      rotation,
+      value,
+      height: textHeight,
+      boxHeight: textLayout.height,
+      width: textLayout.width,
+      unrotatedMinX: textLayout.unrotatedMinX,
+      unrotatedMaxY: textLayout.unrotatedMaxY,
+      fontFamily: entity.textStyle?.fontFamily,
+      lineHeight: entity.textStyle?.lineHeight ?? 1.2,
+      corners: textLayout.corners,
+    },
+    measuredValue,
+    unit,
+  }
+}
+
+function getLinearLayoutFrame(
+  start: CadPoint,
+  end: CadPoint,
+  dimensionLinePoint: CadPoint,
+  angle: number,
+  extensionLineOffset: number,
+  extensionLineOvershoot: number,
+): LinearLayoutFrame {
+  const direction: CadPoint = [Math.cos(angle), Math.sin(angle)]
+  return buildLineFrame(
+    start,
+    end,
+    dimensionLinePoint,
+    direction,
+    extensionLineOffset,
+    extensionLineOvershoot,
+  )
+}
+
+function getAlignedLayoutFrame(
+  start: CadPoint,
+  end: CadPoint,
+  dimensionLinePoint: CadPoint,
+  extensionLineOffset: number,
+  extensionLineOvershoot: number,
+): LinearLayoutFrame {
+  const length = distance(start, end)
+  const direction: CadPoint =
+    length === 0
+      ? [1, 0]
+      : [(end[0] - start[0]) / length, (end[1] - start[1]) / length]
+  return buildLineFrame(
+    start,
+    end,
+    dimensionLinePoint,
+    direction,
+    extensionLineOffset,
+    extensionLineOvershoot,
+  )
+}
+
+function buildLineFrame(
+  start: CadPoint,
+  end: CadPoint,
+  dimensionLinePoint: CadPoint,
+  direction: CadPoint,
+  extensionLineOffset: number,
+  extensionLineOvershoot: number,
+): LinearLayoutFrame {
+  const normal: CadPoint = [-direction[1], direction[0]]
+  const lineCoordinate = dot(dimensionLinePoint, normal)
+  const project = (point: CadPoint): CadPoint => {
+    const delta = lineCoordinate - dot(point, normal)
+    return [point[0] + normal[0] * delta, point[1] + normal[1] * delta]
+  }
+  const dimensionStart = project(start)
+  const dimensionEnd = project(end)
+  const projectionOrder = dot(
+    [dimensionEnd[0] - dimensionStart[0], dimensionEnd[1] - dimensionStart[1]],
+    direction,
+  )
+  const normalizedDirection: CadPoint =
+    projectionOrder < 0 ? [-direction[0], -direction[1]] : direction
+  return {
+    direction: normalizedDirection,
+    normal,
+    start: dimensionStart,
+    end: dimensionEnd,
+    extensionLines: [
+      buildExtensionLine(
+        start,
+        dimensionStart,
+        extensionLineOffset,
+        extensionLineOvershoot,
+      ),
+      buildExtensionLine(
+        end,
+        dimensionEnd,
+        extensionLineOffset,
+        extensionLineOvershoot,
+      ),
+    ],
+  }
+}
+
+function buildExtensionLine(
+  definition: CadPoint,
+  dimensionPoint: CadPoint,
+  offset: number,
+  overshoot: number,
+): [CadPoint, CadPoint] {
+  const length = distance(definition, dimensionPoint)
+  if (length === 0) return [[...definition], [...dimensionPoint]]
+  const direction: CadPoint = [
+    (dimensionPoint[0] - definition[0]) / length,
+    (dimensionPoint[1] - definition[1]) / length,
+  ]
+  const start: CadPoint = [
+    definition[0] + direction[0] * Math.min(offset, length),
+    definition[1] + direction[1] * Math.min(offset, length),
+  ]
+  const end: CadPoint = [
+    dimensionPoint[0] + direction[0] * overshoot,
+    dimensionPoint[1] + direction[1] * overshoot,
+  ]
+  return [start, end]
+}
+
+function createArrow(
+  type: CadDimensionArrowType,
+  tip: CadPoint,
+  directionToTip: CadPoint,
+  size: number,
+): CadDimensionArrowLayout {
+  const perpendicular: CadPoint = [-directionToTip[1], directionToTip[0]]
+  const base: CadPoint = [
+    tip[0] - directionToTip[0] * size,
+    tip[1] - directionToTip[1] * size,
+  ]
+  if (type === 'tick') {
+    const tick = size * 0.6
+    return {
+      type,
+      points: [
+        [
+          tip[0] - (perpendicular[0] * tick) / 2,
+          tip[1] - (perpendicular[1] * tick) / 2,
+        ],
+        [
+          tip[0] + (perpendicular[0] * tick) / 2,
+          tip[1] + (perpendicular[1] * tick) / 2,
+        ],
+      ],
+      closed: false,
+    }
+  }
+  const width = size * 0.3
+  const sideA: CadPoint = [
+    base[0] + perpendicular[0] * width,
+    base[1] + perpendicular[1] * width,
+  ]
+  const sideB: CadPoint = [
+    base[0] - perpendicular[0] * width,
+    base[1] - perpendicular[1] * width,
+  ]
+  return {
+    type,
+    points:
+      type === 'closed'
+        ? [sideA, [...tip], sideB, [...sideA]]
+        : [sideA, [...tip], sideB],
+    closed: type === 'closed',
+  }
+}
+
+function dot(left: CadPoint, right: CadPoint): number {
+  return left[0] * right[0] + left[1] * right[1]
+}
+
+function distance(left: CadPoint, right: CadPoint): number {
+  return Math.hypot(left[0] - right[0], left[1] - right[1])
+}
+
+function midpoint(left: CadPoint, right: CadPoint): CadPoint {
+  return [(left[0] + right[0]) / 2, (left[1] + right[1]) / 2]
+}
+
+function angleOf(point: CadPoint, center: CadPoint): number {
+  return (
+    (Math.atan2(point[1] - center[1], point[0] - center[0]) * 180) / Math.PI
+  )
+}
+
+function pointAtAngle(
+  center: CadPoint,
+  radius: number,
+  angle: number,
+): CadPoint {
+  const radians = angle * DEG_TO_RAD
+  return [
+    center[0] + radius * Math.cos(radians),
+    center[1] + radius * Math.sin(radians),
+  ]
+}
+
+function unitVectorAtAngle(angle: number): CadPoint {
+  const radians = angle * DEG_TO_RAD
+  return [Math.cos(radians), Math.sin(radians)]
+}
+
+function tangentAtAngle(angle: number, sign: number): CadPoint {
+  const vector = unitVectorAtAngle(angle + 90 * sign)
+  return vector
+}
+
+function shortestAngularSweep(start: number, end: number): number {
+  const positive = normalizeDegrees(end - start)
+  if (positive === 180) return 180
+  return positive > 180 ? positive - 360 : positive
+}
+
+function angleInDegrees(direction: CadPoint): number {
+  return (Math.atan2(direction[1], direction[0]) * 180) / Math.PI
+}
+
+function readableRotation(angle: number): number {
+  const normalized = normalizeDegrees(angle)
+  return normalized > 90 && normalized < 270 ? normalized - 180 : normalized
+}
+
+function formatDimensionValue(value: number): string {
+  return value.toFixed(3).replace(/\.?0+$/, '')
 }
 
 export interface CadMTextLayout {

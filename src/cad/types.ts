@@ -147,6 +147,82 @@ export interface CadMTextData extends CadEntityDataBase {
   lineHeight?: number
 }
 
+export type CadDimensionType = 'linear' | 'aligned' | 'angular'
+export type CadDimensionArrowType = 'closed' | 'open' | 'tick'
+export type CadLinearDimensionAxis = 'horizontal' | 'vertical'
+
+export interface CadDimensionArrow {
+  /** Arrowhead shape. Defaults to `closed`. */
+  type?: CadDimensionArrowType
+  /** Arrowhead length in CAD units. Defaults to the measured text height. */
+  size?: number
+}
+
+/** Visual style used only by a dimension's text. */
+export interface CadDimensionTextStyle extends CadStyle {
+  /** Nominal character height in CAD units. */
+  height?: number
+  fontFamily?: string
+  /** Line-height multiplier. Defaults to `1.2`. */
+  lineHeight?: number
+  /**
+   * Absolute text rotation in degrees. When omitted, the rotation follows the
+   * dimension geometry.
+   */
+  rotation?: number
+}
+
+export interface CadDimensionDataBase extends CadEntityDataBase {
+  type: 'dimension'
+  /** Explicit display text. When omitted, the measured value is generated. */
+  textOverride?: string
+  arrow?: CadDimensionArrow
+  /** Distance between a definition point and the start of its extension line. */
+  extensionLineOffset?: number
+  /** Distance the extension line continues past the dimension line. */
+  extensionLineOvershoot?: number
+  /** Normal offset applied to the generated text position. */
+  textOffset?: number
+  dimensionLineStyle?: CadStyle
+  extensionLineStyle?: CadStyle
+  arrowStyle?: CadStyle
+  textStyle?: CadDimensionTextStyle
+}
+
+export interface CadLinearDimensionData extends CadDimensionDataBase {
+  dimensionType: 'linear'
+  start: CadPoint
+  end: CadPoint
+  /** A point on the dimension line, in CAD coordinates. */
+  dimensionLinePoint: CadPoint
+  axis: CadLinearDimensionAxis
+  /**
+   * Rotation of the linear measurement basis in degrees. Defaults to `0`.
+   * This lets a transformed linear dimension remain linear at an arbitrary angle.
+   */
+  rotation?: number
+}
+
+export interface CadAlignedDimensionData extends CadDimensionDataBase {
+  dimensionType: 'aligned'
+  start: CadPoint
+  end: CadPoint
+  /** A point on the dimension line, in CAD coordinates. */
+  dimensionLinePoint: CadPoint
+}
+
+export interface CadAngularDimensionData extends CadDimensionDataBase {
+  dimensionType: 'angular'
+  center: CadPoint
+  start: CadPoint
+  end: CadPoint
+  /** Radius of the dimension arc in CAD units. */
+  radius: number
+}
+
+export type CadDimensionData =
+  CadLinearDimensionData | CadAlignedDimensionData | CadAngularDimensionData
+
 /** Input shape accepted by entity constructors and factories. A missing id is generated once. */
 interface CadEntityInputDataBase extends Omit<CadEntityDataBase, 'id'> {
   id?: string
@@ -198,6 +274,38 @@ export interface CadMTextInputData extends CadEntityInputDataBase {
   lineHeight?: number
 }
 
+interface CadDimensionInputDataBase
+  extends Omit<CadDimensionDataBase, 'id'>, CadEntityInputDataBase {}
+
+export interface CadLinearDimensionInputData extends CadDimensionInputDataBase {
+  dimensionType: 'linear'
+  start: CadPoint
+  end: CadPoint
+  dimensionLinePoint: CadPoint
+  axis: CadLinearDimensionAxis
+  rotation?: number
+}
+
+export interface CadAlignedDimensionInputData extends CadDimensionInputDataBase {
+  dimensionType: 'aligned'
+  start: CadPoint
+  end: CadPoint
+  dimensionLinePoint: CadPoint
+}
+
+export interface CadAngularDimensionInputData extends CadDimensionInputDataBase {
+  dimensionType: 'angular'
+  center: CadPoint
+  start: CadPoint
+  end: CadPoint
+  radius: number
+}
+
+export type CadDimensionInputData =
+  | CadLinearDimensionInputData
+  | CadAlignedDimensionInputData
+  | CadAngularDimensionInputData
+
 export type CadEntityType =
   | CadLineData['type']
   | CadPolylineData['type']
@@ -205,6 +313,7 @@ export type CadEntityType =
   | CadArcData['type']
   | CadEllipseData['type']
   | CadMTextData['type']
+  | CadDimensionData['type']
 
 /** Plain, serialisable entity data accepted by the canvas and entity factory. */
 export type CadEntityData =
@@ -214,6 +323,7 @@ export type CadEntityData =
   | CadArcData
   | CadEllipseData
   | CadMTextData
+  | CadDimensionData
 
 export type CadEntityInputData =
   | CadLineInputData
@@ -222,6 +332,7 @@ export type CadEntityInputData =
   | CadArcInputData
   | CadEllipseInputData
   | CadMTextInputData
+  | CadDimensionInputData
 
 /** A CadEntity subclass instance or the equivalent plain entity data. */
 export type CadEntityInput = CadEntity | CadEntityInputData
@@ -623,3 +734,4 @@ export type CadCircleEntity = CadCircleData
 export type CadArcEntity = CadArcData
 export type CadEllipseEntity = CadEllipseData
 export type CadMTextEntity = CadMTextData
+export type CadDimensionEntity = CadDimensionData

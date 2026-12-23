@@ -5,6 +5,8 @@ import '@leafer-in/viewport'
 import { getSceneBounds, type CadBounds } from './geometry'
 import { createCadEntities } from './entities/factory'
 import type { CadEntity } from './entities/CadEntity'
+import { CadDimension } from './entities/CadDimension'
+import { hitTestEntity } from './hit-test'
 import {
   CadContextMenuController,
   CadContextMenuRegistry,
@@ -2596,24 +2598,44 @@ export class CadCanvas {
   }
 
   private resolveEffectiveStyle(entity: CadEntity): CadResolvedStyle {
-    const hovered = this.hoveredIds.has(entity.id)
-    const selected = this.selection.has(entity.id)
-    const dragging = this.draggingIds.has(entity.id)
+    return this.resolveEffectiveComponentStyle(entity)
+  }
+
+  private resolveEffectiveComponentStyle(
+    entity: CadEntity,
+    componentStyle?: CadStyle,
+  ): CadResolvedStyle {
+    const base = this.resolveEntityBaseStyle(entity)
+    return resolveCadStyle([
+      base,
+      componentStyle,
+      ...this.getEntityStateStyleLayers(entity),
+    ])
+  }
+
+  private resolveEntityBaseStyle(entity: CadEntity): CadResolvedStyle {
     const base = resolveCadStyle([this.defaultStyle, entity.style])
     const cadColor = this.resolveEntityColor(entity)
     if (cadColor !== undefined && entity.style?.stroke === undefined) {
       base.stroke = rgbToHex(cadColor)
     }
+    return base
+  }
 
-    return resolveCadStyle([
-      base,
+  private getEntityStateStyleLayers(
+    entity: CadEntity,
+  ): Array<CadStyle | undefined> {
+    const hovered = this.hoveredIds.has(entity.id)
+    const selected = this.selection.has(entity.id)
+    const dragging = this.draggingIds.has(entity.id)
+    return [
       hovered ? this.stateStyles.hover : undefined,
       hovered ? entity.hoverStyle : undefined,
       selected ? this.stateStyles.selected : undefined,
       selected ? entity.selectedStyle : undefined,
       dragging ? this.stateStyles.dragging : undefined,
       dragging ? entity.draggingStyle : undefined,
-    ])
+    ]
   }
 
   private renderEntities(): void {
@@ -2622,6 +2644,53 @@ export class CadCanvas {
 
     for (const entity of this.entities) {
       if (!this.isEntityRendered(entity)) continue
+
+      if (entity instanceof CadDimension) {
+        const view = entity.element.clone() as unknown as Group
+        view.updateLayout()
+        view.set({ name: entity.id, hittable: false })
+        for (const child of view.children) {
+          const childName = child.name ?? ''
+          const component =
+            childName === 'dimension-text'
+              ? entity.textStyle
+              : childName.startsWith('arrow-')
+                ? entity.arrowStyle
+                : childName.startsWith('extension-line-')
+                  ? entity.extensionLineStyle
+                  : entity.dimensionLineStyle
+          const componentStyle = this.resolveEffectiveComponentStyle(
+            entity,
+            component,
+          )
+          child.set(
+            childName === 'dimension-text'
+              ? {
+                  opacity: componentStyle.opacity,
+                  hittable: false,
+                  stroke: undefined,
+                  fill: componentStyle.fill ?? componentStyle.stroke,
+                }
+              : {
+                  opacity: componentStyle.opacity,
+                  hittable: false,
+                  stroke: componentStyle.stroke,
+                  strokeWidth: componentStyle.strokeWidth,
+                  strokeScaleFixed: true,
+                  strokeAlign: 'center',
+                  strokeCap: strokeCapFor(componentStyle.lineCap),
+                  strokeJoin: componentStyle.lineJoin,
+                  ...(childName.startsWith('arrow-') &&
+                  (entity.arrow?.type ?? 'closed') === 'closed'
+                    ? { fill: componentStyle.fill ?? componentStyle.stroke }
+                    : {}),
+                },
+          )
+        }
+        this.entityViews.set(entity.id, view as unknown as CadEntityView)
+        this.worldLayer.add(view)
+        continue
+      }
 
       const style = this.resolveEffectiveStyle(entity)
       const fill = style.fill === undefined ? {} : { fill: style.fill }
@@ -2890,6 +2959,18 @@ export class CadCanvas {
       }
       const view = this.entityViews.get(entity.id)
       if (!view) continue
+      if (entity instanceof CadDimension) {
+        if (
+          hitTestEntity(
+            entity.toObject(),
+            point,
+            this.interaction.hitTolerance / this.getViewport().zoom,
+          )
+        ) {
+          return entity
+        }
+        continue
+      }
       // Picking uses Leafer's own stroke/fill aware hit testing. The view is
       // hidden from canvas-level pointer routing, so temporarily enable it.
       view.hittable = true

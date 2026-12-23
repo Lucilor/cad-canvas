@@ -1,5 +1,6 @@
 export { CadArc, type CadArcProps } from './CadArc'
 export { CadCircle, type CadCircleProps } from './CadCircle'
+export { CadDimension, type CadDimensionProps } from './CadDimension'
 export { CadEllipse, type CadEllipseProps } from './CadEllipse'
 export { CadEntity, type CadLeaferElement } from './CadEntity'
 export { CadLine, type CadLineProps } from './CadLine'

@@ -1,4 +1,9 @@
-import { getArcSweep, getEntityBounds, getMTextLayout } from './geometry'
+import {
+  getArcSweep,
+  getDimensionLayout,
+  getEntityBounds,
+  getMTextLayout,
+} from './geometry'
 import type { CadEntityData, CadPoint } from './types'
 
 export interface CadHitTestOptions {
@@ -223,6 +228,42 @@ export function hitTestEntity(
         local[0] <= layout.unrotatedMaxX + tolerance &&
         local[1] >= layout.unrotatedMinY - tolerance &&
         local[1] <= layout.unrotatedMaxY + tolerance
+      )
+    }
+    case 'dimension': {
+      const layout = getDimensionLayout(entity)
+      const paths = [
+        layout.dimensionLine,
+        ...layout.extensionLines,
+        ...layout.arrows.map((arrow) => arrow.points),
+      ]
+      for (const path of paths) {
+        for (let index = 1; index < path.length; index += 1) {
+          if (
+            distanceToSegment(point, path[index - 1], path[index]) <= tolerance
+          ) {
+            return true
+          }
+        }
+      }
+      const radians = (-layout.text.rotation * Math.PI) / 180
+      const dx = point[0] - layout.text.position[0]
+      const dy = point[1] - layout.text.position[1]
+      const local: CadPoint = [
+        layout.text.position[0] +
+          dx * Math.cos(radians) -
+          dy * Math.sin(radians),
+        layout.text.position[1] +
+          dx * Math.sin(radians) +
+          dy * Math.cos(radians),
+      ]
+      const halfWidth = layout.text.width / 2
+      const halfHeight = layout.text.boxHeight / 2
+      return (
+        local[0] >= layout.text.position[0] - halfWidth - tolerance &&
+        local[0] <= layout.text.position[0] + halfWidth + tolerance &&
+        local[1] >= layout.text.position[1] - halfHeight - tolerance &&
+        local[1] <= layout.text.position[1] + halfHeight + tolerance
       )
     }
   }

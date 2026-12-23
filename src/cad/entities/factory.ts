@@ -3,6 +3,7 @@ import { CadEntityError } from '../errors'
 import { validateEntity } from '../validators'
 import { CadArc } from './CadArc'
 import { CadCircle } from './CadCircle'
+import { CadDimension } from './CadDimension'
 import { CadEllipse } from './CadEllipse'
 import { CadEntity } from './CadEntity'
 import { CadLine } from './CadLine'
@@ -23,6 +24,8 @@ function instantiate(data: CadEntityData): CadEntity {
       return new CadEllipse(data)
     case 'mtext':
       return new CadMText(data)
+    case 'dimension':
+      return new CadDimension(data)
   }
 }
 

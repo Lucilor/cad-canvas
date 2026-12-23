@@ -3,6 +3,12 @@ import { parseCadColor } from './color'
 import { createCadUuid } from './ids'
 import { cloneCadProperties, cloneOptionalCadProperties } from './json'
 import type {
+  CadDimensionArrow,
+  CadDimensionArrowType,
+  CadDimensionData,
+  CadDimensionDataBase,
+  CadDimensionTextStyle,
+  CadDimensionType,
   CadEntityData,
   CadEntityDataBase,
   CadEntityType,
@@ -24,7 +30,18 @@ const ENTITY_TYPES = [
   'arc',
   'ellipse',
   'mtext',
+  'dimension',
 ] as const
+const DIMENSION_TYPES: readonly CadDimensionType[] = [
+  'linear',
+  'aligned',
+  'angular',
+]
+const DIMENSION_ARROW_TYPES: readonly CadDimensionArrowType[] = [
+  'closed',
+  'open',
+  'tick',
+]
 const MTEXT_ALIGNS: readonly CadMTextAlign[] = [
   'top-left',
   'top-center',
@@ -70,6 +87,25 @@ const ENTITY_GEOMETRY_FIELDS: Record<CadEntityType, readonly string[]> = {
     'align',
     'fontFamily',
     'lineHeight',
+  ],
+  dimension: [
+    'dimensionType',
+    'start',
+    'end',
+    'center',
+    'dimensionLinePoint',
+    'axis',
+    'radius',
+    'rotation',
+    'textOverride',
+    'arrow',
+    'extensionLineOffset',
+    'extensionLineOvershoot',
+    'textOffset',
+    'dimensionLineStyle',
+    'extensionLineStyle',
+    'arrowStyle',
+    'textStyle',
   ],
 }
 
@@ -165,6 +201,227 @@ function readOptionalStyle(
   if (value === undefined) return undefined
   if (!isRecord(value)) return fail(`${label} must be an object`)
   return readStyle(value, fail, label)
+}
+
+function readNonNegativeNumber(
+  value: unknown,
+  fail: Fail,
+  field: string,
+): number {
+  const number = readFiniteNumber(value, fail, field)
+  if (number < 0) return fail(`${field} must be greater than or equal to 0`)
+  return number
+}
+
+function readDimensionArrow(
+  value: unknown,
+  fail: Fail,
+): CadDimensionArrow | undefined {
+  if (value === undefined) return undefined
+  if (!isRecord(value)) return fail('arrow must be an object')
+  for (const key of Reflect.ownKeys(value)) {
+    if (key !== 'type' && key !== 'size') {
+      return fail(`unknown field arrow.${String(key)}`)
+    }
+  }
+  const arrow: CadDimensionArrow = {}
+  if (value.type !== undefined) {
+    if (
+      typeof value.type !== 'string' ||
+      !DIMENSION_ARROW_TYPES.includes(value.type as CadDimensionArrowType)
+    ) {
+      return fail(
+        `arrow.type must be one of ${DIMENSION_ARROW_TYPES.join(', ')}`,
+      )
+    }
+    arrow.type = value.type as CadDimensionArrowType
+  }
+  if (value.size !== undefined) {
+    arrow.size = readPositiveNumber(value.size, fail, 'arrow.size')
+  }
+  return arrow
+}
+
+function readDimensionTextStyle(
+  value: unknown,
+  fail: Fail,
+): CadDimensionTextStyle | undefined {
+  if (value === undefined) return undefined
+  if (!isRecord(value)) return fail('textStyle must be an object')
+  const knownStyleFields = [
+    'stroke',
+    'fill',
+    'strokeWidth',
+    'lineCap',
+    'lineJoin',
+    'opacity',
+  ]
+  const textOnlyFields = ['height', 'fontFamily', 'lineHeight', 'rotation']
+  for (const key of Reflect.ownKeys(value)) {
+    if (
+      typeof key !== 'string' ||
+      (!knownStyleFields.includes(key) && !textOnlyFields.includes(key))
+    ) {
+      return fail(`unknown field textStyle.${String(key)}`)
+    }
+  }
+  const style: CadDimensionTextStyle = readStyle(value, fail, 'textStyle')
+  if (value.height !== undefined) {
+    style.height = readPositiveNumber(value.height, fail, 'textStyle.height')
+  }
+  if (value.fontFamily !== undefined) {
+    if (
+      typeof value.fontFamily !== 'string' ||
+      value.fontFamily.trim() === ''
+    ) {
+      return fail('textStyle.fontFamily must be a non-empty string')
+    }
+    style.fontFamily = value.fontFamily
+  }
+  if (value.lineHeight !== undefined) {
+    style.lineHeight = readPositiveNumber(
+      value.lineHeight,
+      fail,
+      'textStyle.lineHeight',
+    )
+  }
+  if (value.rotation !== undefined) {
+    style.rotation = readFiniteNumber(
+      value.rotation,
+      fail,
+      'textStyle.rotation',
+    )
+  }
+  return style
+}
+
+function readDimensionFields(
+  input: Record<string, unknown>,
+  base: CadEntityDataBase,
+  fail: Fail,
+): CadDimensionData {
+  const dimensionType = input.dimensionType
+  if (
+    typeof dimensionType !== 'string' ||
+    !DIMENSION_TYPES.includes(dimensionType as CadDimensionType)
+  ) {
+    return fail(`dimensionType must be one of ${DIMENSION_TYPES.join(', ')}`)
+  }
+  const commonFields = [
+    ...ENTITY_BASE_FIELDS,
+    'dimensionType',
+    'textOverride',
+    'arrow',
+    'extensionLineOffset',
+    'extensionLineOvershoot',
+    'textOffset',
+    'dimensionLineStyle',
+    'extensionLineStyle',
+    'arrowStyle',
+    'textStyle',
+  ]
+  const geometryFields =
+    dimensionType === 'angular'
+      ? ['center', 'start', 'end', 'radius']
+      : dimensionType === 'linear'
+        ? ['start', 'end', 'dimensionLinePoint', 'axis', 'rotation']
+        : ['start', 'end', 'dimensionLinePoint']
+  const allowedFields = [...commonFields, ...geometryFields]
+  for (const key of Reflect.ownKeys(input)) {
+    if (typeof key !== 'string' || !allowedFields.includes(key)) {
+      return fail(
+        `field ${String(key)} is not valid for ${dimensionType} dimension`,
+      )
+    }
+  }
+  const common: CadDimensionDataBase = {
+    ...base,
+    type: 'dimension',
+  }
+  if (input.textOverride !== undefined) {
+    if (
+      typeof input.textOverride !== 'string' ||
+      input.textOverride.includes('\0')
+    ) {
+      return fail('textOverride must be a string without null characters')
+    }
+    common.textOverride = input.textOverride
+  }
+  const arrow = readDimensionArrow(input.arrow, fail)
+  if (arrow !== undefined) common.arrow = arrow
+  if (input.extensionLineOffset !== undefined) {
+    common.extensionLineOffset = readNonNegativeNumber(
+      input.extensionLineOffset,
+      fail,
+      'extensionLineOffset',
+    )
+  }
+  if (input.extensionLineOvershoot !== undefined) {
+    common.extensionLineOvershoot = readNonNegativeNumber(
+      input.extensionLineOvershoot,
+      fail,
+      'extensionLineOvershoot',
+    )
+  }
+  if (input.textOffset !== undefined) {
+    common.textOffset = readFiniteNumber(input.textOffset, fail, 'textOffset')
+  }
+  for (const key of [
+    'dimensionLineStyle',
+    'extensionLineStyle',
+    'arrowStyle',
+  ] as const) {
+    const style = readOptionalStyle(input[key], fail, key)
+    if (style !== undefined) common[key] = style
+  }
+  const textStyle = readDimensionTextStyle(input.textStyle, fail)
+  if (textStyle !== undefined) common.textStyle = textStyle
+
+  switch (dimensionType) {
+    case 'linear':
+      if (input.axis !== 'horizontal' && input.axis !== 'vertical') {
+        return fail('axis must be horizontal or vertical')
+      }
+      return {
+        ...common,
+        dimensionType: 'linear',
+        start: readPoint(input.start, fail, 'start'),
+        end: readPoint(input.end, fail, 'end'),
+        dimensionLinePoint: readPoint(
+          input.dimensionLinePoint,
+          fail,
+          'dimensionLinePoint',
+        ),
+        axis: input.axis,
+        ...(input.rotation === undefined
+          ? {}
+          : {
+              rotation: readFiniteNumber(input.rotation, fail, 'rotation'),
+            }),
+      }
+    case 'aligned':
+      return {
+        ...common,
+        dimensionType: 'aligned',
+        start: readPoint(input.start, fail, 'start'),
+        end: readPoint(input.end, fail, 'end'),
+        dimensionLinePoint: readPoint(
+          input.dimensionLinePoint,
+          fail,
+          'dimensionLinePoint',
+        ),
+      }
+    case 'angular':
+      return {
+        ...common,
+        dimensionType: 'angular',
+        center: readPoint(input.center, fail, 'center'),
+        start: readPoint(input.start, fail, 'start'),
+        end: readPoint(input.end, fail, 'end'),
+        radius: readPositiveNumber(input.radius, fail, 'radius'),
+      }
+  }
+  return fail('dimensionType is invalid')
 }
 
 export function validateDefaultStyle(value: unknown): Partial<CadStyle> {
@@ -485,6 +742,9 @@ export function validateEntity(
       }
       break
     }
+    case 'dimension':
+      entity = readDimensionFields(input, base, fail)
+      break
   }
 
   seen?.add(id)
@@ -584,5 +844,72 @@ export function cloneCadEntity(entity: CadEntityData): CadEntityData {
           ? {}
           : { lineHeight: entity.lineHeight }),
       }
+    case 'dimension': {
+      const common: CadDimensionDataBase = {
+        ...base,
+        type: 'dimension',
+        ...(entity.textOverride === undefined
+          ? {}
+          : { textOverride: entity.textOverride }),
+        ...(entity.arrow === undefined ? {} : { arrow: { ...entity.arrow } }),
+        ...(entity.extensionLineOffset === undefined
+          ? {}
+          : { extensionLineOffset: entity.extensionLineOffset }),
+        ...(entity.extensionLineOvershoot === undefined
+          ? {}
+          : { extensionLineOvershoot: entity.extensionLineOvershoot }),
+        ...(entity.textOffset === undefined
+          ? {}
+          : { textOffset: entity.textOffset }),
+        ...(entity.dimensionLineStyle === undefined
+          ? {}
+          : { dimensionLineStyle: { ...entity.dimensionLineStyle } }),
+        ...(entity.extensionLineStyle === undefined
+          ? {}
+          : { extensionLineStyle: { ...entity.extensionLineStyle } }),
+        ...(entity.arrowStyle === undefined
+          ? {}
+          : { arrowStyle: { ...entity.arrowStyle } }),
+        ...(entity.textStyle === undefined
+          ? {}
+          : { textStyle: { ...entity.textStyle } }),
+      }
+      if (entity.dimensionType === 'angular') {
+        return {
+          ...common,
+          dimensionType: 'angular',
+          start: [entity.start[0], entity.start[1]],
+          end: [entity.end[0], entity.end[1]],
+          center: [entity.center[0], entity.center[1]],
+          radius: entity.radius,
+        }
+      }
+      if (entity.dimensionType === 'linear') {
+        return {
+          ...common,
+          dimensionType: 'linear',
+          start: [entity.start[0], entity.start[1]],
+          end: [entity.end[0], entity.end[1]],
+          dimensionLinePoint: [
+            entity.dimensionLinePoint[0],
+            entity.dimensionLinePoint[1],
+          ],
+          axis: entity.axis,
+          ...(entity.rotation === undefined
+            ? {}
+            : { rotation: entity.rotation }),
+        }
+      }
+      return {
+        ...common,
+        dimensionType: 'aligned',
+        start: [entity.start[0], entity.start[1]],
+        end: [entity.end[0], entity.end[1]],
+        dimensionLinePoint: [
+          entity.dimensionLinePoint[0],
+          entity.dimensionLinePoint[1],
+        ],
+      }
+    }
   }
 }
