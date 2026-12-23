@@ -134,6 +134,9 @@ export function Stage({
             <kbd className={kbd}>拖动</kbd> 实体移位
           </span>
           <span className={hintSpan}>
+            <kbd className={kbd}>右键</kbd> 菜单
+          </span>
+          <span className={hintSpan}>
             <kbd className={kbd}>空白拖动</kbd> 框选
           </span>
           <span className={hintSpan}>

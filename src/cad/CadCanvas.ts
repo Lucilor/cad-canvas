@@ -2,9 +2,27 @@ import { Group, Leafer, Path, type IUI } from 'leafer-ui'
 import '@leafer-in/scale-fixed'
 import '@leafer-in/viewport'
 
-import { getSceneBounds, buildPathData, type CadBounds } from './geometry'
+import { getSceneBounds, type CadBounds } from './geometry'
 import { createCadEntities } from './entities/factory'
 import type { CadEntity } from './entities/CadEntity'
+import {
+  CadContextMenuController,
+  CadContextMenuRegistry,
+  isReservedCadContextMenuId,
+  type CadContextMenuButton,
+  type CadContextMenuItem,
+  type CadRegisterContextMenuButtonOptions,
+} from './contextMenu'
+import {
+  CadActionRegistry,
+  type CadActionConfig,
+  type CadShortcutActionContext,
+} from './actions'
+import {
+  CAD_BUILT_IN_ACTION_IDS,
+  createCadBuiltInActions,
+  isCadBuiltInActionId,
+} from './defaultActions'
 import { CadLayer } from './CadLayer'
 import {
   normalizeCadDocument,
@@ -14,6 +32,7 @@ import {
 } from './document'
 import { createCadUuid, readCadCloneOptions, readCadUuid } from './ids'
 import { CadDocumentError } from './errors'
+import { CadEventEmitter } from './events'
 import { cloneCadProperties } from './json'
 import {
   CAD_COLOR_BY_BLOCK,
@@ -51,12 +70,14 @@ import type {
   CadBoxSelectMode,
   CadCanvasEventHandler,
   CadCanvasEventHandlers,
-  CadCanvasEventMap,
+  CadCanvasEventFor,
   CadCanvasEventName,
   CadCanvasOptions,
   CadCloneOptions,
   CadDocument,
   CadDocumentProperties,
+  CadEntitiesChangeEvent,
+  CadEntityData,
   CadEntityInteractionEvent,
   CadEntityInput,
   CadGroupInput,
@@ -73,6 +94,7 @@ import type {
   CadStateStyles,
   CadStyle,
   CadViewport,
+  CadViewportChangeReason,
 } from './types'
 import {
   validateDefaultStyle,
@@ -89,6 +111,12 @@ import {
 interface ResolvedPointer {
   screenPoint: CadScreenPoint
   point: CadPoint
+}
+
+interface CadClipboardSnapshot {
+  anchor: CadPoint
+  entities: CadEntityData[]
+  instances: CadBlockInstance[]
 }
 
 interface EntityDragGesture {
@@ -130,8 +158,6 @@ interface EntityEventDetail {
   canceled?: boolean
 }
 
-type StoredListener = (event: never) => void
-
 const EVENT_NAMES: readonly CadCanvasEventName[] = [
   'hover',
   'hoverEnd',
@@ -143,6 +169,17 @@ const EVENT_NAMES: readonly CadCanvasEventName[] = [
   'contextMenu',
   'boxSelect',
   'selectionChange',
+  'entitiesChange',
+  'viewportChange',
+  'documentChange',
+  'layersChange',
+  'blocksChange',
+  'clipboardChange',
+  'styleChange',
+  'interactionChange',
+  'actionsChange',
+  'contextMenuButtonsChange',
+  'destroy',
 ]
 
 function isCadEventName(value: unknown): value is CadCanvasEventName {
@@ -150,6 +187,21 @@ function isCadEventName(value: unknown): value is CadCanvasEventName {
     typeof value === 'string' &&
     (EVENT_NAMES as readonly string[]).includes(value)
   )
+}
+
+function snapshotContextMenuButtons(
+  items: readonly CadContextMenuItem[],
+): CadContextMenuButton[] {
+  const snapshot: CadContextMenuButton[] = []
+  for (const item of items) {
+    if ('type' in item) continue
+    const button: CadContextMenuButton = { ...item }
+    if (item.children !== undefined) {
+      button.children = snapshotContextMenuButtons(item.children)
+    }
+    snapshot.push(button)
+  }
+  return snapshot
 }
 
 function validateEventHandlers(value: unknown): CadCanvasEventHandlers {
@@ -179,6 +231,22 @@ function readNonEmptyString(value: unknown, label: string): string {
     throw new TypeError(`${label} must be a non-empty string`)
   }
   return value.trim()
+}
+
+function readCadPointTuple(value: unknown, label: string): CadPoint {
+  if (!Array.isArray(value) || value.length !== 2) {
+    throw new TypeError(`${label} must be a finite [x, y] tuple`)
+  }
+  const [x, y] = value as unknown[]
+  if (
+    typeof x !== 'number' ||
+    typeof y !== 'number' ||
+    !Number.isFinite(x) ||
+    !Number.isFinite(y)
+  ) {
+    throw new TypeError(`${label} must be a finite [x, y] tuple`)
+  }
+  return [x, y]
 }
 
 interface InitialOrganization {
@@ -534,10 +602,7 @@ export class CadCanvas {
   private readonly entityViews = new Map<string, CadEntityView>()
   private readonly resizeObserver: ResizeObserver
   private readonly abortController = new AbortController()
-  private readonly listeners = new Map<
-    CadCanvasEventName,
-    Set<StoredListener>
-  >()
+  private readonly eventEmitter = new CadEventEmitter()
   private interaction: Required<CadInteractionOptions>
   private readonly eventHandlers: CadCanvasEventHandlers
   private _id: string
@@ -551,6 +616,7 @@ export class CadCanvas {
   private stateStyles: CadStateStyles
   private viewportWidth: number
   private viewportHeight: number
+  private lastViewport: CadViewport = { center: [0, 0], zoom: 1 }
   private destroyed = false
   private nextGroupNumber = 1
   private nextBlockInstanceNumber = 1
@@ -558,6 +624,10 @@ export class CadCanvas {
   private hoveredId: string | null = null
   private hoveredIds = new Set<string>()
   private selection = new Set<string>()
+  private readonly contextMenuRegistry = new CadContextMenuRegistry()
+  private readonly contextMenuController = new CadContextMenuController()
+  private readonly actionRegistry = new CadActionRegistry()
+  private clipboard: CadClipboardSnapshot | null = null
   private gesture: PointerGesture | null = null
   private draggingIds = new Set<string>()
   private resettingIds = false
@@ -596,6 +666,23 @@ export class CadCanvas {
     const requestedViewport = parsePartialViewport(options.viewport)
     const background = options.background ?? '#ffffff'
     const eventHandlers = validateEventHandlers(options.on)
+    for (const action of createCadBuiltInActions()) {
+      this.actionRegistry.register(action)
+    }
+    if (options.contextMenuButtons !== undefined) {
+      if (!Array.isArray(options.contextMenuButtons)) {
+        throw new TypeError('CadCanvas contextMenuButtons must be an array')
+      }
+      for (const button of options.contextMenuButtons) {
+        this.contextMenuRegistry.register(button)
+      }
+    }
+    if (options.actions !== undefined) {
+      if (!Array.isArray(options.actions)) {
+        throw new TypeError('CadCanvas actions must be an array')
+      }
+      for (const action of options.actions) this.registerAction(action)
+    }
     const layers = prepareInitialLayers(options.layers)
     const organization = prepareInitialOrganization(
       baseEntities,
@@ -639,7 +726,9 @@ export class CadCanvas {
           getMove: () => ({ x: 0, y: 0 }),
         },
         pointer: {
-          preventDefaultMenu: true,
+          // Keep the browser menu available when CadCanvas has no visible
+          // items. onContextMenu calls preventDefault() when it opens a menu.
+          preventDefaultMenu: false,
         },
       })
     } catch (error) {
@@ -672,6 +761,9 @@ export class CadCanvas {
     this.viewportLayer.add(this.worldLayer)
     this.viewportLayer.add(this.overlayLayer)
     leafer.add(this.viewportLayer)
+    // Point the viewport plugin at our Y-up layer instead of the Leafer root.
+    leafer.zoomLayer = this.viewportLayer
+    this.lastViewport = this.getViewport()
     this.renderEntities()
 
     if (requestedViewport !== undefined) {
@@ -693,6 +785,7 @@ export class CadCanvas {
       }
     }
     this.bindInteractions()
+    this.bindViewportEvents()
 
     this.resizeObserver = new ResizeObserver(() => {
       this.handleHostResize()
@@ -712,6 +805,9 @@ export class CadCanvas {
    */
   resetIds(): this {
     this.assertAlive()
+    this.contextMenuController.close(false)
+    const hadClipboard = this.clipboard !== null
+    this.clipboard = null
     const previousSelection = new Set(this.selection)
     this.finishGestureForRender()
     this.resettingIds = true
@@ -744,6 +840,20 @@ export class CadCanvas {
     if (previousSelection.size > 0) {
       this.emitSelectionChange(previousSelection, this.selection, null)
     }
+    if (hadClipboard) {
+      this.emit('clipboardChange', {
+        type: 'clipboardChange',
+        action: 'resetIds',
+        hasClipboard: false,
+        entityIds: [],
+        anchor: null,
+      })
+    }
+    this.emit('documentChange', {
+      type: 'documentChange',
+      reason: 'resetIds',
+      document: this.exportDocument(),
+    })
     return this
   }
 
@@ -758,6 +868,11 @@ export class CadCanvas {
     this.assertAlive()
     const next = cloneCadProperties(properties, 'document properties')
     this._documentProperties = next
+    this.emit('documentChange', {
+      type: 'documentChange',
+      reason: 'properties',
+      document: this.exportDocument(),
+    })
   }
 
   /**
@@ -782,7 +897,14 @@ export class CadCanvas {
       stateStyles: this.getStateStyles(),
       interaction: this.getInteractionOptions(),
       viewport: this.getViewport(),
+      contextMenuButtons: this.contextMenuRegistry.list(),
     })
+    for (const id of CAD_BUILT_IN_ACTION_IDS) {
+      if (!this.actionRegistry.has(id)) copy.unregisterAction(id)
+    }
+    for (const action of this.actionRegistry.list()) {
+      if (!isCadBuiltInActionId(action.id)) copy.registerAction(action)
+    }
     copy.blockReferences = new Map(
       document.blockInstances.map((instance) => [
         instance.id,
@@ -851,6 +973,7 @@ export class CadCanvas {
     const resetId = readCadCloneOptions(options, 'Document import')
     const normalized = normalizeCadDocument(document)
     const nextDocument = resetId ? resetCadDocumentIds(normalized) : normalized
+    this.contextMenuController.close(false)
     const layers = new Map<string, CadLayer>()
     for (const data of nextDocument.layers) {
       layers.set(data.name, new CadLayer(data))
@@ -887,12 +1010,25 @@ export class CadCanvas {
     this.draggingIds = new Set()
     this.marqueePreview = null
     this.ignoreClick = false
+    this.clipboard = null
     this.refreshCursor()
     this.renderEntities()
     if (previousSelection.size > 0) {
       this.emitSelectionChange(previousSelection, this.selection, null)
     }
     this.fitToView()
+    this.emit('clipboardChange', {
+      type: 'clipboardChange',
+      action: 'import',
+      hasClipboard: false,
+      entityIds: [],
+      anchor: null,
+    })
+    this.emit('documentChange', {
+      type: 'documentChange',
+      reason: 'import',
+      document: this.exportDocument(),
+    })
   }
 
   /** Strictly parses version-1 JSON and imports it atomically. */
@@ -904,38 +1040,51 @@ export class CadCanvas {
   }
 
   /**
-   * Subscribes to an interaction event. Returns an unsubscribe function.
-   * Handlers are called in registration order against the live entity.
+   * Subscribes to a built-in or application-defined event. Returns an
+   * unsubscribe function. Handlers run in registration order; a listener
+   * registered with `once` is removed before it is called.
    */
-  on<T extends CadCanvasEventName>(
+  on<T extends string>(
     type: T,
     listener: CadCanvasEventHandler<T>,
   ): () => void {
     this.assertAlive()
-    if (!isCadEventName(type)) {
-      throw new TypeError(`Unknown CadCanvas event "${String(type)}"`)
-    }
-    if (typeof listener !== 'function') {
-      throw new TypeError('CadCanvas event listener must be a function')
-    }
-    let listeners = this.listeners.get(type)
-    if (listeners === undefined) {
-      listeners = new Set<StoredListener>()
-      this.listeners.set(type, listeners)
-    }
-    const stored = listener as unknown as StoredListener
-    listeners.add(stored)
-    return () => {
-      this.off(type, listener)
-    }
+    return this.eventEmitter.on<T>(
+      type,
+      listener as unknown as (event: T) => void,
+    )
+  }
+
+  /** Subscribes until the next dispatch of `type`, then removes the listener. */
+  once<T extends string>(
+    type: T,
+    listener: CadCanvasEventHandler<T>,
+  ): () => void {
+    this.assertAlive()
+    return this.eventEmitter.once<T>(
+      type,
+      listener as unknown as (event: T) => void,
+    )
   }
 
   /** Removes a previously registered listener. Safe to call after destroy. */
-  off<T extends CadCanvasEventName>(
-    type: T,
-    listener: CadCanvasEventHandler<T>,
-  ): void {
-    this.listeners.get(type)?.delete(listener as unknown as StoredListener)
+  off<T extends string>(type: T, listener?: CadCanvasEventHandler<T>): void {
+    this.eventEmitter.off(
+      type,
+      listener as ((event: unknown) => void) | undefined,
+    )
+  }
+
+  /** Dispatches an event to its current listeners. Built-in events are emitted internally. */
+  emit<T extends string>(type: T, event?: CadCanvasEventFor<T>): void {
+    this.assertAlive()
+    if (event !== undefined && !isRecord(event)) {
+      throw new TypeError('CadCanvas event payload must be an object')
+    }
+    this.eventEmitter.emit<T>(type, {
+      ...(event ?? {}),
+      type,
+    } as unknown as T)
   }
 
   /** Replaces all entities while preserving the current viewport. */
@@ -943,6 +1092,7 @@ export class CadCanvas {
     this.assertAlive()
     const next = createCadEntities(entities)
     assertKnownLayers(next, this.layers)
+    this.contextMenuController.close(false)
     this.finishGestureForRender()
 
     this.unbindIdentityListeners(this.entities)
@@ -983,12 +1133,521 @@ export class CadCanvas {
     ) {
       this.emitSelectionChange(previousSelection, nextSelection, null)
     }
+    this.emit('documentChange', {
+      type: 'documentChange',
+      reason: 'render',
+      document: this.exportDocument(),
+    })
   }
 
   /** Returns deep copies of the entities owned by this canvas. */
   getEntities(): CadEntity[] {
     this.assertAlive()
     return this.entities.map((entity) => entity.clone())
+  }
+
+  /**
+   * Registers a custom entity context-menu button (or submenu). Returns an
+   * idempotent unregister function. The menu is rebuilt on the next open.
+   */
+  registerContextMenuButton(
+    button: CadContextMenuButton,
+    options: CadRegisterContextMenuButtonOptions = {},
+  ): () => void {
+    this.assertAlive()
+    if (!isRecord(options)) {
+      throw new TypeError(
+        'CadCanvas context menu registration options must be an object',
+      )
+    }
+    const before = new Set(this.contextMenuRegistry.listIds())
+    const dispose = this.contextMenuRegistry.register(button, options)
+    const addedIds = this.contextMenuRegistry
+      .listIds()
+      .filter((id) => !before.has(id))
+    for (const id of addedIds) {
+      if (this.actionRegistry.has(id)) {
+        dispose()
+        throw new RangeError(
+          `Context menu button id "${id}" is already used by an action`,
+        )
+      }
+    }
+    const registeredId = addedIds[0] ?? button.id.trim()
+    this.emit('contextMenuButtonsChange', {
+      type: 'contextMenuButtonsChange',
+      action: 'register',
+      id: registeredId,
+      buttons: snapshotContextMenuButtons(this.contextMenuRegistry.list()),
+    })
+    let active = true
+    return () => {
+      if (!active || !dispose()) return
+      active = false
+      this.emit('contextMenuButtonsChange', {
+        type: 'contextMenuButtonsChange',
+        action: 'unregister',
+        id: registeredId,
+        buttons: snapshotContextMenuButtons(this.contextMenuRegistry.list()),
+      })
+    }
+  }
+
+  /** Removes a custom button or submenu by id. Returns whether it existed. */
+  unregisterContextMenuButton(id: string): boolean {
+    this.assertAlive()
+    const removed = this.contextMenuRegistry.unregister(id)
+    if (removed) {
+      this.contextMenuController.close(false)
+      this.emit('contextMenuButtonsChange', {
+        type: 'contextMenuButtonsChange',
+        action: 'unregister',
+        id: id.trim(),
+        buttons: snapshotContextMenuButtons(this.contextMenuRegistry.list()),
+      })
+    }
+    return removed
+  }
+
+  /**
+   * Registers an action with an optional keyboard shortcut. The action is
+   * also added to the context menu when `contextMenu` is truthy, with optional
+   * per-menu overrides. The returned idempotent function removes only this
+   * registration.
+   */
+  registerAction(config: CadActionConfig): () => boolean {
+    this.assertAlive()
+    const id =
+      isRecord(config) && typeof config.id === 'string' ? config.id.trim() : ''
+    if (id) {
+      if (isReservedCadContextMenuId(id)) {
+        throw new RangeError(
+          `CadCanvas action id "${id}" is reserved for a built-in context menu item`,
+        )
+      }
+      if (this.contextMenuRegistry.listIds().includes(id)) {
+        throw new RangeError(
+          `CadCanvas action id "${id}" is already used by a context menu button`,
+        )
+      }
+    }
+    const dispose = this.actionRegistry.register(config)
+    const registeredId = id || config.id.trim()
+    this.emit('actionsChange', {
+      type: 'actionsChange',
+      action: 'register',
+      id: registeredId,
+      actions: this.getActions(),
+    })
+    let active = true
+    return () => {
+      if (!active || !dispose()) return false
+      active = false
+      this.contextMenuController.close(false)
+      this.emit('actionsChange', {
+        type: 'actionsChange',
+        action: 'unregister',
+        id: registeredId,
+        actions: this.getActions(),
+      })
+      return true
+    }
+  }
+
+  /** Removes an action and its shortcut. Returns whether it existed. */
+  unregisterAction(id: string): boolean {
+    this.assertAlive()
+    const removed = this.actionRegistry.unregister(id)
+    if (removed) {
+      this.contextMenuController.close(false)
+      this.emit('actionsChange', {
+        type: 'actionsChange',
+        action: 'unregister',
+        id: id.trim(),
+        actions: this.getActions(),
+      })
+    }
+    return removed
+  }
+
+  /** Returns detached copies of all registered action configs in order. */
+  getActions(): CadActionConfig[] {
+    this.assertAlive()
+    return this.actionRegistry.list()
+  }
+
+  /** Returns a detached copy of one live entity, or `undefined` when unknown. */
+  getEntity(id: string): CadEntity | undefined {
+    this.assertAlive()
+    const entityId = readNonEmptyString(id, 'Entity id')
+    return this.entities.find((entity) => entity.id === entityId)?.clone()
+  }
+
+  /** Adds one validated entity and returns a detached copy of the stored entity. */
+  addEntity(entity: CadEntityInput): CadEntity {
+    const added = this.addEntities([entity])
+    return added[0] as CadEntity
+  }
+
+  /**
+   * Atomically adds validated entities. Explicit ids must be unique, layers
+   * must exist, and organization metadata must point at a real group or block.
+   * New group ids need at least two entities in the same call.
+   */
+  addEntities(entities: readonly CadEntityInput[]): CadEntity[] {
+    this.assertAlive()
+    if (!Array.isArray(entities)) {
+      throw new TypeError('CadCanvas addEntities expects an array')
+    }
+    const added = createCadEntities(entities)
+    if (added.length === 0) return []
+    assertKnownLayers(added, this.layers)
+    const existingIds = new Set(this.entities.map((entity) => entity.id))
+    for (const entity of added) {
+      if (existingIds.has(entity.id)) {
+        throw new RangeError(`CAD entity id "${entity.id}" already exists`)
+      }
+    }
+    this.validateAddedOrganization(added)
+
+    this.finishGestureForRender()
+    this.contextMenuController.close(false)
+    this.entities.push(...added)
+    this.bindIdentityListeners(added)
+    this.syncBlockReferences()
+    this.syncUnitsAfterOrganizationChange()
+    this.emitEntitiesChange({ addedIds: added.map((entity) => entity.id) })
+    return added.map((entity) => entity.clone())
+  }
+
+  /**
+   * Replaces an entity's data in place while preserving its id, positions in
+   * the list, group, and block membership. To reorganize entities use
+   * `group`, `ungroup`, and `explodeBlock` instead of changing the
+   * organization fields from an update object.
+   */
+  updateEntity(id: string, entity: CadEntityInput): CadEntity {
+    this.assertAlive()
+    const entityId = readNonEmptyString(id, 'Entity id')
+    const index = this.entities.findIndex(
+      (candidate) => candidate.id === entityId,
+    )
+    if (index < 0) throw new RangeError(`Unknown CAD entity id "${entityId}"`)
+    if (!isRecord(entity)) {
+      throw new TypeError(
+        'CadCanvas updateEntity expects an entity input object',
+      )
+    }
+    const current = this.entities[index] as CadEntity
+    const readable = entity as unknown as { toObject?: () => CadEntityData }
+    const data = (
+      typeof readable.toObject === 'function'
+        ? { ...readable.toObject() }
+        : { ...(entity as unknown as Record<string, unknown>) }
+    ) as Record<string, unknown>
+    if (data.id === undefined) data.id = entityId
+    if (data.id !== entityId) {
+      throw new RangeError(
+        `Entity id is immutable in updateEntity: expected "${entityId}", received "${String(data.id)}"`,
+      )
+    }
+    for (const field of ['groupId', 'blockInstanceId', 'blockName'] as const) {
+      const incoming = data[field]
+      const existing = current[field]
+      if (incoming !== undefined && incoming !== existing) {
+        throw new RangeError(
+          `Entity "${entityId}" ${field} cannot be changed by updateEntity; use group, ungroup, or explodeBlock`,
+        )
+      }
+      if (incoming === undefined && existing !== undefined)
+        data[field] = existing
+    }
+    const updated = createCadEntities([
+      data as unknown as CadEntityInput,
+    ])[0] as CadEntity
+    assertKnownLayers([updated], this.layers)
+
+    this.finishGestureForRender()
+    this.contextMenuController.close(false)
+    this.unbindIdentityListeners([current])
+    this.entities[index] = updated
+    this.bindIdentityListeners([updated])
+    this.syncBlockReferences()
+    this.syncUnitsAfterOrganizationChange()
+    this.emitEntitiesChange({ updatedIds: [entityId] })
+    return updated.clone()
+  }
+
+  /** Deletes one entity. Returns `false` when the id is not present. */
+  removeEntity(id: string): boolean {
+    this.assertAlive()
+    const entityId = readNonEmptyString(id, 'Entity id')
+    return this.removeEntities([entityId]).length > 0
+  }
+
+  /**
+   * Deletes several entities atomically. Unknown ids are ignored, removed ids
+   * are returned in entity-list order, and an emptied group or partially
+   * removed block instance is dissolved without touching survivor geometry.
+   */
+  removeEntities(ids: readonly string[]): string[] {
+    this.assertAlive()
+    if (!Array.isArray(ids)) {
+      throw new TypeError(
+        'CadCanvas removeEntities expects an array of entity ids',
+      )
+    }
+    const requested = new Set<string>()
+    for (const id of ids) requested.add(readNonEmptyString(id, 'Entity id'))
+    if (requested.size === 0) return []
+    const removed = this.entities.filter((entity) => requested.has(entity.id))
+    if (removed.length === 0) return []
+    const removedIds = removed.map((entity) => entity.id)
+    const removedSet = new Set(removedIds)
+    const affectedGroupIds = new Set<string>()
+    const affectedInstanceIds = new Set<string>()
+    for (const entity of removed) {
+      if (entity.groupId !== undefined) affectedGroupIds.add(entity.groupId)
+      if (entity.blockInstanceId !== undefined) {
+        affectedInstanceIds.add(entity.blockInstanceId)
+      }
+    }
+
+    this.finishGestureForRender()
+    this.contextMenuController.close(false)
+    const previousSelection = new Set(this.selection)
+    this.unbindIdentityListeners(removed)
+    this.entities = this.entities.filter((entity) => !removedSet.has(entity.id))
+
+    const groupSizes = new Map<string, number>()
+    for (const entity of this.entities) {
+      if (entity.groupId !== undefined) {
+        groupSizes.set(
+          entity.groupId,
+          (groupSizes.get(entity.groupId) ?? 0) + 1,
+        )
+      }
+    }
+    for (const entity of this.entities) {
+      if (
+        entity.groupId !== undefined &&
+        affectedGroupIds.has(entity.groupId) &&
+        (groupSizes.get(entity.groupId) ?? 0) < 2
+      ) {
+        entity.groupId = undefined
+      }
+      const instanceId = entity.blockInstanceId
+      if (instanceId !== undefined && affectedInstanceIds.has(instanceId)) {
+        const reference = this.blockReferences.get(instanceId)
+        if (reference !== undefined && entity.color === CAD_COLOR_BY_BLOCK) {
+          entity.color = this.materializeReferenceColor(
+            reference.color,
+            reference.layer,
+          )
+        }
+        entity.blockInstanceId = undefined
+        entity.blockName = undefined
+      }
+    }
+    this.syncBlockReferences()
+
+    const nextSelection = new Set(
+      expandSelectionUnitIds(
+        this.entities,
+        [...previousSelection].filter((id) => !removedSet.has(id)),
+      ),
+    )
+    this.selection = nextSelection
+    if (this.hoveredId !== null) {
+      const hovered = this.getEntityById(this.hoveredId)
+      if (
+        hovered === undefined ||
+        !this.isEntityRendered(hovered) ||
+        !this.isEntityInteractive(hovered)
+      ) {
+        this.hoveredId = null
+        this.hoveredIds = new Set()
+      } else {
+        this.hoveredIds = new Set(this.getUnitIds(hovered))
+      }
+    }
+    this.refreshCursor()
+    this.renderEntities()
+    this.emitEntitiesChange({ removedIds })
+    if (
+      previousSelection.size !== nextSelection.size ||
+      [...previousSelection].some((id) => !nextSelection.has(id))
+    ) {
+      this.emitSelectionChange(previousSelection, nextSelection, null)
+    }
+    return removedIds
+  }
+
+  /** Returns whether the canvas has an entity clipboard snapshot. */
+  hasClipboard(): boolean {
+    this.assertAlive()
+    return this.clipboard !== null
+  }
+
+  /** Empties the internal entity clipboard without changing the document. */
+  clearClipboard(): void {
+    this.assertAlive()
+    if (this.clipboard === null) return
+    this.clipboard = null
+    this.emit('clipboardChange', {
+      type: 'clipboardChange',
+      action: 'clear',
+      hasClipboard: false,
+      entityIds: [],
+      anchor: null,
+    })
+  }
+
+  /**
+   * Copies entities into the canvas's internal clipboard. Ids are expanded to
+   * complete groups and block instances; `anchor` becomes the paste origin.
+   * Returns the ids that were copied in entity-list order.
+   */
+  copyEntities(ids: readonly string[], anchor: CadPoint = [0, 0]): string[] {
+    this.assertAlive()
+    if (!Array.isArray(ids)) {
+      throw new TypeError(
+        'CadCanvas copyEntities expects an array of entity ids',
+      )
+    }
+    const anchorPoint = readCadPointTuple(anchor, 'Clipboard anchor')
+    const requested = new Set<string>()
+    for (const id of ids) requested.add(readNonEmptyString(id, 'Entity id'))
+    const seed = this.entities
+      .filter((entity) => requested.has(entity.id))
+      .map((entity) => entity.id)
+    if (seed.length === 0) return []
+    const expanded = new Set(expandSelectionUnitIds(this.entities, seed))
+    const copied = this.entities.filter((entity) => expanded.has(entity.id))
+    const instanceIds = new Set<string>()
+    for (const entity of copied) {
+      if (entity.blockInstanceId !== undefined)
+        instanceIds.add(entity.blockInstanceId)
+    }
+    const instances: CadBlockInstance[] = []
+    for (const instanceId of instanceIds) {
+      const reference = this.blockReferences.get(instanceId)
+      if (reference !== undefined) instances.push(cloneBlockInstance(reference))
+    }
+    this.clipboard = {
+      anchor: [anchorPoint[0], anchorPoint[1]],
+      entities: copied.map((entity) => entity.toObject()),
+      instances,
+    }
+    const copiedIds = copied.map((entity) => entity.id)
+    this.emit('clipboardChange', {
+      type: 'clipboardChange',
+      action: 'copy',
+      hasClipboard: true,
+      entityIds: [...copiedIds],
+      anchor: [anchorPoint[0], anchorPoint[1]],
+    })
+    return copiedIds
+  }
+
+  /**
+   * Pastes the clipboard at a CAD point, translating the copied geometry by
+   * `point - anchor`. Copies receive fresh entity, group, and block-instance
+   * ids and become the current selection. Returns the new ids.
+   */
+  pasteEntities(point: CadPoint): string[] {
+    this.assertAlive()
+    const target = readCadPointTuple(point, 'Paste point')
+    if (this.clipboard === null) return []
+    const snapshot: CadClipboardSnapshot = {
+      anchor: [this.clipboard.anchor[0], this.clipboard.anchor[1]],
+      entities: structuredClone(this.clipboard.entities),
+      instances: structuredClone(this.clipboard.instances),
+    }
+    const dx = target[0] - snapshot.anchor[0]
+    const dy = target[1] - snapshot.anchor[1]
+    const translated = createCadEntities(snapshot.entities)
+    for (const entity of translated) entity.translate(dx, dy)
+
+    const usedIds = new Set(this.entities.map((entity) => entity.id))
+    const usedGroupIds = new Set<string>()
+    for (const entity of this.entities) {
+      if (entity.groupId !== undefined) usedGroupIds.add(entity.groupId)
+    }
+    const usedInstanceIds = new Set(this.blockReferences.keys())
+    const groupIdMap = new Map<string, string>()
+    const instanceIdMap = new Map<string, string>()
+    const instanceEntityIds = new Map<string, string[]>()
+
+    const mapGroupId = (oldId: string): string => {
+      const existing = groupIdMap.get(oldId)
+      if (existing !== undefined) return existing
+      let nextId: string
+      do {
+        nextId = `group-${this.nextGroupNumber}`
+        this.nextGroupNumber += 1
+      } while (usedGroupIds.has(nextId))
+      usedGroupIds.add(nextId)
+      groupIdMap.set(oldId, nextId)
+      return nextId
+    }
+    const mapInstanceId = (oldId: string): string => {
+      const existing = instanceIdMap.get(oldId)
+      if (existing !== undefined) return existing
+      let nextId: string
+      do {
+        nextId = `block-${this.nextBlockInstanceNumber}`
+        this.nextBlockInstanceNumber += 1
+      } while (usedInstanceIds.has(nextId))
+      usedInstanceIds.add(nextId)
+      instanceIdMap.set(oldId, nextId)
+      return nextId
+    }
+
+    const nextData: CadEntityData[] = []
+    const newIds: string[] = []
+    for (const entity of translated) {
+      const data = entity.toObject()
+      const newId = createCadUuid(usedIds)
+      usedIds.add(newId)
+      data.id = newId
+      if (data.groupId !== undefined) data.groupId = mapGroupId(data.groupId)
+      if (data.blockInstanceId !== undefined) {
+        const newInstanceId = mapInstanceId(data.blockInstanceId)
+        data.blockInstanceId = newInstanceId
+        const members = instanceEntityIds.get(newInstanceId) ?? []
+        members.push(newId)
+        instanceEntityIds.set(newInstanceId, members)
+      }
+      nextData.push(data)
+      newIds.push(newId)
+    }
+    const pasted = createCadEntities(nextData)
+    assertKnownLayers(pasted, this.layers)
+
+    this.finishGestureForRender()
+    this.contextMenuController.close(false)
+    const previousSelection = new Set(this.selection)
+    for (const instance of snapshot.instances) {
+      const newInstanceId = instanceIdMap.get(instance.id)
+      if (newInstanceId === undefined) continue
+      this.blockReferences.set(newInstanceId, {
+        id: newInstanceId,
+        blockName: instance.blockName,
+        entityIds: instanceEntityIds.get(newInstanceId) ?? [],
+        layer: instance.layer,
+        color: structuredClone(instance.color),
+      })
+    }
+    this.entities.push(...pasted)
+    this.bindIdentityListeners(pasted)
+    this.syncBlockReferences()
+    this.selection = new Set(newIds)
+    this.refreshCursor()
+    this.renderEntities()
+    this.emitEntitiesChange({ addedIds: newIds })
+    this.emitSelectionChange(previousSelection, this.selection, null)
+    return newIds
   }
 
   /** Returns detached copies of every CAD layer, in definition order. */
@@ -1016,6 +1675,13 @@ export class CadCanvas {
       throw new RangeError(`CAD layer id "${created.id}" already exists`)
     }
     this.layers.set(created.name, created)
+    this.emit('layersChange', {
+      type: 'layersChange',
+      action: 'add',
+      layer: created.clone(),
+      previousLayer: null,
+      layers: this.getLayers(),
+    })
     return created.clone()
   }
 
@@ -1033,10 +1699,18 @@ export class CadCanvas {
     if (!isRecord(update)) {
       throw new TypeError('Layer update must be an object')
     }
+    const previousLayer = current.clone()
     const candidate = current.clone(update as CadLayerUpdate)
     this.finishGestureForRender()
     this.layers.set(key, candidate)
     this.reconcileAfterLayerUpdate()
+    this.emit('layersChange', {
+      type: 'layersChange',
+      action: 'update',
+      layer: candidate.clone(),
+      previousLayer,
+      layers: this.getLayers(),
+    })
     return candidate.clone()
   }
 
@@ -1062,15 +1736,31 @@ export class CadCanvas {
         )
       }
     }
+    const previousLayer = this.layers.get(key)?.clone()
     this.layers.delete(key)
+    this.emit('layersChange', {
+      type: 'layersChange',
+      action: 'remove',
+      layer: previousLayer as CadLayer,
+      previousLayer: null,
+      layers: this.getLayers(),
+    })
   }
 
   /** Replaces default styling and re-renders the current entities. */
   setDefaultStyle(style: Partial<CadStyle>): void {
     this.assertAlive()
+    const previousDefaultStyle = { ...this.defaultStyle }
     const next = validateDefaultStyle(style)
     this.defaultStyle = next
     this.renderEntities()
+    this.emit('styleChange', {
+      type: 'styleChange',
+      defaultStyle: { ...this.defaultStyle },
+      stateStyles: cloneStateStyles(this.stateStyles),
+      previousDefaultStyle,
+      previousStateStyles: cloneStateStyles(this.stateStyles),
+    })
   }
 
   getDefaultStyle(): Partial<CadStyle> {
@@ -1081,8 +1771,16 @@ export class CadCanvas {
   /** Replaces the canvas-level hover, selected, and dragging styles. */
   setStateStyles(styles: CadStateStyles): void {
     this.assertAlive()
+    const previousStateStyles = cloneStateStyles(this.stateStyles)
     this.stateStyles = validateStateStyles(styles)
     this.renderEntities()
+    this.emit('styleChange', {
+      type: 'styleChange',
+      defaultStyle: { ...this.defaultStyle },
+      stateStyles: cloneStateStyles(this.stateStyles),
+      previousDefaultStyle: { ...this.defaultStyle },
+      previousStateStyles,
+    })
   }
 
   getStateStyles(): CadStateStyles {
@@ -1105,6 +1803,7 @@ export class CadCanvas {
     if (!isRecord(options)) {
       throw new TypeError('CadCanvas interaction options must be an object')
     }
+    const previousOptions = this.getInteractionOptions()
     this.finishGestureForRender()
     const hadSelectionMode =
       this.interaction.click || this.interaction.boxSelect
@@ -1112,6 +1811,7 @@ export class CadCanvas {
       ...this.interaction,
       ...options,
     })
+    if (!this.interaction.contextMenu) this.contextMenuController.close(false)
     const selectionModeEnded =
       hadSelectionMode && !this.interaction.click && !this.interaction.boxSelect
     let hoverChanged = false
@@ -1127,6 +1827,11 @@ export class CadCanvas {
       this.renderEntities()
     }
     this.refreshCursor()
+    this.emit('interactionChange', {
+      type: 'interactionChange',
+      options: this.getInteractionOptions(),
+      previousOptions,
+    })
   }
 
   /** Returns every group in entity-list order as a detached definition. */
@@ -1196,6 +1901,7 @@ export class CadCanvas {
       if (uniqueIds.has(entity.id)) entity.groupId = id
     }
     this.syncUnitsAfterOrganizationChange()
+    this.emitEntitiesChange({ updatedIds: [...uniqueIds] })
     return id
   }
 
@@ -1207,6 +1913,9 @@ export class CadCanvas {
     if (members.length === 0) throw new RangeError(`Unknown CAD group "${id}"`)
     for (const entity of members) entity.groupId = undefined
     this.syncUnitsAfterOrganizationChange()
+    this.emitEntitiesChange({
+      updatedIds: members.map((entity) => entity.id),
+    })
     return members.map((entity) => entity.id)
   }
 
@@ -1248,6 +1957,14 @@ export class CadCanvas {
       throw new RangeError(`Block "${definition.name}" already exists`)
     }
     this.blockDefinitions.set(definition.name, definition)
+    this.emit('blocksChange', {
+      type: 'blocksChange',
+      action: 'create',
+      name: definition.name,
+      block: cloneBlockDefinition(definition),
+      instance: null,
+      affectedIds: [],
+    })
     return cloneBlockDefinition(definition)
   }
 
@@ -1261,7 +1978,18 @@ export class CadCanvas {
     if (this.entities.some((entity) => entity.blockName === key)) {
       throw new RangeError(`Cannot remove block "${key}" while instances exist`)
     }
+    const removed = cloneBlockDefinition(
+      this.blockDefinitions.get(key) as CadBlockDefinition,
+    )
     this.blockDefinitions.delete(key)
+    this.emit('blocksChange', {
+      type: 'blocksChange',
+      action: 'remove',
+      name: removed.name,
+      block: removed,
+      instance: null,
+      affectedIds: [],
+    })
   }
 
   /** Inserts a block instance at `point`. Rotation and scale use that point as pivot. */
@@ -1350,6 +2078,16 @@ export class CadCanvas {
     this.blockReferences.set(instanceId, instance)
     this.syncBlockReferences()
     this.renderEntities()
+    const affectedIds = inserted.map((entity) => entity.id)
+    this.emitEntitiesChange({ addedIds: affectedIds })
+    this.emit('blocksChange', {
+      type: 'blocksChange',
+      action: 'insert',
+      name: definition.name,
+      block: cloneBlockDefinition(definition),
+      instance: cloneBlockInstance(instance),
+      affectedIds: [...affectedIds],
+    })
     return cloneBlockInstance(instance)
   }
 
@@ -1374,6 +2112,12 @@ export class CadCanvas {
     this.assertAlive()
     const id = readNonEmptyString(instanceId, 'Block instance id')
     const reference = this.blockReferences.get(id)
+    const previousInstance =
+      reference === undefined ? null : cloneBlockInstance(reference)
+    const definition =
+      reference === undefined
+        ? undefined
+        : this.blockDefinitions.get(reference.blockName)
     if (reference !== undefined) {
       const materialized = this.materializeReferenceColor(
         reference.color,
@@ -1391,6 +2135,17 @@ export class CadCanvas {
     const released = explodeBlockEntities(this.entities, id)
     this.syncBlockReferences()
     this.syncUnitsAfterOrganizationChange()
+    this.emitEntitiesChange({ updatedIds: released })
+    if (previousInstance !== null && definition !== undefined) {
+      this.emit('blocksChange', {
+        type: 'blocksChange',
+        action: 'explode',
+        name: definition.name,
+        block: cloneBlockDefinition(definition),
+        instance: previousInstance,
+        affectedIds: [...released],
+      })
+    }
     return released
   }
 
@@ -1445,10 +2200,13 @@ export class CadCanvas {
     if (!isRecord(viewport)) {
       throw new TypeError('CadCanvas viewport must be an object')
     }
-    this.applyViewport({
-      center: readViewportCenter(viewport.center, 'CadCanvas viewport'),
-      zoom: normalizeCadZoom(viewport.zoom),
-    })
+    this.applyViewport(
+      {
+        center: readViewportCenter(viewport.center, 'CadCanvas viewport'),
+        zoom: normalizeCadZoom(viewport.zoom),
+      },
+      'set',
+    )
   }
 
   /** Fits all visible entities into the canvas, preserving aspect ratio. */
@@ -1469,7 +2227,7 @@ export class CadCanvas {
       this.viewportHeight,
       padding,
     )
-    if (next) this.applyViewport(next)
+    if (next) this.applyViewport(next, 'fit')
   }
 
   /** Maps a CAD coordinate to CSS pixels relative to the canvas' top-left. */
@@ -1509,32 +2267,27 @@ export class CadCanvas {
   /** Destroys the Leafer instance, removes observers, and removes the host node. */
   destroy(): void {
     if (this.destroyed) return
-    this.destroyed = true
-    this.unbindIdentityListeners(this.entities)
-    this.abortController.abort()
-    if (this.gesture !== null) {
-      this.releasePointerCapture(this.gesture)
-      this.gesture = null
-    }
-    this.hoveredId = null
-    this.hoveredIds.clear()
-    this.draggingIds.clear()
-    this.marqueePreview = null
-    this.selection.clear()
-    this.listeners.clear()
-    this.resizeObserver.disconnect()
-    this.leafer.destroy(true)
-    this.host.remove()
-  }
-
-  private emit<T extends CadCanvasEventName>(
-    type: T,
-    event: CadCanvasEventMap[T],
-  ): void {
-    const listeners = this.listeners.get(type)
-    if (listeners === undefined) return
-    for (const listener of [...listeners]) {
-      listener(event as never)
+    try {
+      this.emit('destroy', { type: 'destroy' })
+    } finally {
+      this.contextMenuController.destroy()
+      this.destroyed = true
+      this.unbindIdentityListeners(this.entities)
+      this.abortController.abort()
+      if (this.gesture !== null) {
+        this.releasePointerCapture(this.gesture)
+        this.gesture = null
+      }
+      this.hoveredId = null
+      this.hoveredIds.clear()
+      this.draggingIds.clear()
+      this.marqueePreview = null
+      this.selection.clear()
+      this.clipboard = null
+      this.eventEmitter.clear()
+      this.resizeObserver.disconnect()
+      this.leafer.destroy(true)
+      this.host.remove()
     }
   }
 
@@ -1588,6 +2341,76 @@ export class CadCanvas {
       originalEvent,
     }
     this.emit('selectionChange', event)
+  }
+
+  private emitEntitiesChange(
+    change: Partial<
+      Pick<CadEntitiesChangeEvent, 'addedIds' | 'updatedIds' | 'removedIds'>
+    >,
+    originalEvent: Event | null = null,
+  ): void {
+    const event: CadEntitiesChangeEvent = {
+      type: 'entitiesChange',
+      addedIds: [...(change.addedIds ?? [])],
+      updatedIds: [...(change.updatedIds ?? [])],
+      removedIds: [...(change.removedIds ?? [])],
+      originalEvent,
+    }
+    this.emit('entitiesChange', event)
+  }
+
+  /** Validates organization metadata before a batch of new entities is committed. */
+  private validateAddedOrganization(added: readonly CadEntity[]): void {
+    const existingGroupIds = new Set<string>()
+    for (const entity of this.entities) {
+      if (entity.groupId !== undefined) existingGroupIds.add(entity.groupId)
+    }
+    const groupCounts = new Map<string, number>()
+    const newInstances = new Map<string, string>()
+    for (const entity of added) {
+      const { groupId, blockInstanceId, blockName } = entity
+      if (groupId !== undefined && blockInstanceId !== undefined) {
+        throw new RangeError(
+          `Entity "${entity.id}" cannot belong to both a group and a block instance`,
+        )
+      }
+      if ((blockInstanceId === undefined) !== (blockName === undefined)) {
+        throw new RangeError(
+          `Entity "${entity.id}" must define both blockInstanceId and blockName, or neither`,
+        )
+      }
+      if (blockInstanceId !== undefined && blockName !== undefined) {
+        const existingRef = this.blockReferences.get(blockInstanceId)
+        if (existingRef !== undefined) {
+          if (existingRef.blockName !== blockName) {
+            throw new RangeError(
+              `Entity "${entity.id}" blockName "${blockName}" does not match block instance "${blockInstanceId}"`,
+            )
+          }
+        } else {
+          if (!this.blockDefinitions.has(blockName)) {
+            throw new RangeError(`Unknown CAD block "${blockName}"`)
+          }
+          const knownName = newInstances.get(blockInstanceId)
+          if (knownName !== undefined && knownName !== blockName) {
+            throw new RangeError(
+              `New block instance "${blockInstanceId}" mixes block definitions "${knownName}" and "${blockName}"`,
+            )
+          }
+          newInstances.set(blockInstanceId, blockName)
+        }
+      }
+      if (groupId !== undefined) {
+        groupCounts.set(groupId, (groupCounts.get(groupId) ?? 0) + 1)
+      }
+    }
+    for (const [groupId, count] of groupCounts) {
+      if (!existingGroupIds.has(groupId) && count < 2) {
+        throw new RangeError(
+          `New group "${groupId}" requires at least two entities`,
+        )
+      }
+    }
   }
 
   private bindIdentityListeners(entities: readonly CadEntity[]): void {
@@ -1928,20 +2751,20 @@ export class CadCanvas {
     fill: string | undefined,
     dashPattern: readonly number[] | undefined,
   ): void {
-    const data = {
-      id: 'overlay',
-      type: 'polyline' as const,
-      points: [
-        [bounds.minX, bounds.minY] as CadPoint,
-        [bounds.maxX, bounds.minY] as CadPoint,
-        [bounds.maxX, bounds.maxY] as CadPoint,
-        [bounds.minX, bounds.maxY] as CadPoint,
-      ],
-      closed: true,
-    }
+    // The overlay layer lives inside the Y-flipped viewport group, just like
+    // the entity views. Its path therefore uses raw CAD coordinates (positive
+    // Y up) rather than screen-flipped SVG path data. Negating Y twice made
+    // the marquee and selection outlines render off-screen.
+    const path = [
+      `M ${bounds.minX} ${bounds.minY}`,
+      `L ${bounds.maxX} ${bounds.minY}`,
+      `L ${bounds.maxX} ${bounds.maxY}`,
+      `L ${bounds.minX} ${bounds.maxY}`,
+      'Z',
+    ].join(' ')
     this.overlayLayer.add(
       new Path({
-        path: buildPathData(data),
+        path,
         stroke,
         strokeWidth: 1.4,
         strokeScaleFixed: true,
@@ -2515,6 +3338,7 @@ export class CadCanvas {
           delta: finalDelta,
           affectedIds: [...gesture.affectedIds],
         })
+        this.emitEntitiesChange({ updatedIds: gesture.affectedIds }, event)
       }
       return
     }
@@ -2645,11 +3469,39 @@ export class CadCanvas {
     if (!this.interaction.contextMenu) return
     const pointer = this.pointerInfo(event.clientX, event.clientY)
     const hit = this.findHitEntity(pointer.point)
-    if (hit === null) return
-    event.preventDefault()
-    this.dispatchEntityEvent('contextMenu', hit, event, pointer, {
-      affectedIds: this.getUnitIds(hit),
-    })
+    const selectedIds = this.getSelectedIds()
+    const common = {
+      canvas: this,
+      point: [pointer.point[0], pointer.point[1]] as [number, number],
+      screenPoint: { ...pointer.screenPoint },
+      originalEvent: event,
+      selectedIds,
+    }
+    let context: Parameters<CadContextMenuController['open']>[0]
+    if (hit === null) {
+      context = { ...common, targetIds: selectedIds }
+    } else {
+      const unitIds = this.getUnitIds(hit)
+      const contextEvent = this.dispatchEntityEvent(
+        'contextMenu',
+        hit,
+        event,
+        pointer,
+        { affectedIds: unitIds },
+      )
+      if (contextEvent.defaultPrevented) return
+      context = {
+        ...common,
+        entity: hit.clone(),
+        entityId: hit.id,
+        targetIds: this.selection.has(hit.id) ? selectedIds : [...unitIds],
+      }
+    }
+    const opened = this.contextMenuController.open(context, [
+      ...this.contextMenuRegistry.list(),
+      ...this.actionRegistry.menuButtons(),
+    ])
+    if (opened) event.preventDefault()
   }
 
   private readonly onKeyDown = (event: KeyboardEvent): void => {
@@ -2662,6 +3514,38 @@ export class CadCanvas {
       event.preventDefault()
       this.cancelActiveGesture(gesture, event, gesture.lastPointer)
       return
+    }
+    if (
+      !this.destroyed &&
+      !this.contextMenuController.isOpen &&
+      this.gesture === null &&
+      !this.spacePressed &&
+      !event.defaultPrevented &&
+      !event.isComposing &&
+      !event.repeat &&
+      !isEditableTarget(event.target)
+    ) {
+      const action = this.actionRegistry.matchShortcut(event)
+      if (action !== undefined) {
+        event.preventDefault()
+        const selectedIds = this.getSelectedIds()
+        const screenPoint =
+          this.lastPointerScreen === null
+            ? undefined
+            : { ...this.lastPointerScreen }
+        const context: CadShortcutActionContext = {
+          source: 'shortcut',
+          canvas: this,
+          selectedIds,
+          targetIds: selectedIds,
+          originalEvent: event,
+          ...(screenPoint === undefined
+            ? {}
+            : { screenPoint, point: this.screenToCad(screenPoint) }),
+        }
+        this.actionRegistry.invoke(action, context)
+        return
+      }
     }
     if (event.code !== 'Space' || isEditableTarget(event.target)) return
     if (this.lastPointerScreen !== null) event.preventDefault()
@@ -2698,7 +3582,13 @@ export class CadCanvas {
     this.refreshCursor()
   }
 
-  private applyViewport(viewport: CadViewport): void {
+  private applyViewport(
+    viewport: CadViewport,
+    reason: CadViewportChangeReason = 'set',
+    originalEvent: Event | null = null,
+  ): void {
+    const previousViewport = this.lastViewport
+    this.contextMenuController.close(false)
     const { zoom } = viewport
     // CAD uses a Y-up coordinate system; Leafer's native axis is Y-down.
     this.viewportLayer.set({
@@ -2707,6 +3597,64 @@ export class CadCanvas {
       scaleX: zoom,
       scaleY: -zoom,
     })
+    const nextViewport = this.getViewport()
+    this.lastViewport = {
+      center: [nextViewport.center[0], nextViewport.center[1]],
+      zoom: nextViewport.zoom,
+    }
+    this.emit('viewportChange', {
+      type: 'viewportChange',
+      viewport: {
+        center: [nextViewport.center[0], nextViewport.center[1]],
+        zoom: nextViewport.zoom,
+      },
+      previousViewport: {
+        center: [previousViewport.center[0], previousViewport.center[1]],
+        zoom: previousViewport.zoom,
+      },
+      reason,
+      originalEvent,
+    })
+  }
+
+  private bindViewportEvents(): void {
+    const onChange = (reason: 'pan' | 'zoom') => (event: unknown) => {
+      if (this.destroyed) return
+      // Leafer viewport events keep the native input on `origin`.
+      const candidate = isRecord(event) ? event.origin : null
+      const originalEvent = candidate instanceof Event ? candidate : null
+      const nextViewport = this.getViewport()
+      const previousViewport = this.lastViewport
+      if (
+        nextViewport.zoom === previousViewport.zoom &&
+        nextViewport.center[0] === previousViewport.center[0] &&
+        nextViewport.center[1] === previousViewport.center[1]
+      ) {
+        return
+      }
+      this.contextMenuController.close(false)
+      this.lastViewport = {
+        center: [nextViewport.center[0], nextViewport.center[1]],
+        zoom: nextViewport.zoom,
+      }
+      this.emit('viewportChange', {
+        type: 'viewportChange',
+        viewport: {
+          center: [nextViewport.center[0], nextViewport.center[1]],
+          zoom: nextViewport.zoom,
+        },
+        previousViewport: {
+          center: [previousViewport.center[0], previousViewport.center[1]],
+          zoom: previousViewport.zoom,
+        },
+        reason,
+        originalEvent,
+      })
+    }
+    this.leafer.on('move', onChange('pan'))
+    this.leafer.on('move.end', onChange('pan'))
+    this.leafer.on('zoom', onChange('zoom'))
+    this.leafer.on('zoom.end', onChange('zoom'))
   }
 
   private handleHostResize(): void {
@@ -2727,7 +3675,7 @@ export class CadCanvas {
       height: size.height,
       pixelRatio: this.leafer.pixelRatio ?? 1,
     })
-    this.applyViewport(viewport)
+    this.applyViewport(viewport, 'resize')
   }
 
   private assertAlive(): void {

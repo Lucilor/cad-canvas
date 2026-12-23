@@ -1,6 +1,9 @@
 import type { CadEntity } from './entities/CadEntity'
 import type { CadBounds } from './geometry'
 import type { CadColor, CadColorInput, CadSerializedColor } from './color'
+import type { CadContextMenuButton } from './contextMenu'
+import type { CadActionConfig } from './actions'
+import type { CadLayer } from './CadLayer'
 
 export type CadPoint = [x: number, y: number]
 
@@ -369,6 +372,113 @@ export interface CadSelectionChangeEvent {
   originalEvent: Event | null
 }
 
+export interface CadEntitiesChangeEvent {
+  type: 'entitiesChange'
+  /** Ids appended to the live entity list (for example by addEntity or paste). */
+  addedIds: string[]
+  /** Ids whose data or organization metadata changed in place. */
+  updatedIds: string[]
+  /** Ids removed from the live entity list. */
+  removedIds: string[]
+  /** The pointer event that finished a drag, or `null` for programmatic changes. */
+  originalEvent: Event | null
+}
+
+export type CadViewportChangeReason = 'set' | 'fit' | 'pan' | 'zoom' | 'resize'
+
+/** Fired after the CAD viewport changes, whether by API, fit, resize, or input. */
+export interface CadViewportChangeEvent {
+  type: 'viewportChange'
+  viewport: CadViewport
+  previousViewport: CadViewport
+  reason: CadViewportChangeReason
+  /** The wheel, pointer, or keyboard event that drove an interactive change. */
+  originalEvent: Event | null
+}
+
+export type CadDocumentChangeReason =
+  'import' | 'render' | 'resetIds' | 'properties'
+
+/** Fired after an operation replaces or reconfigures the document. */
+export interface CadDocumentChangeEvent {
+  type: 'documentChange'
+  reason: CadDocumentChangeReason
+  document: CadDocument
+}
+
+export type CadLayersChangeAction = 'add' | 'update' | 'remove'
+
+export interface CadLayersChangeEvent {
+  type: 'layersChange'
+  action: CadLayersChangeAction
+  /** Snapshot of the added or updated layer, or of the layer before removal. */
+  layer: CadLayer
+  /** Snapshot before an update; `null` for additions and removals. */
+  previousLayer: CadLayer | null
+  /** All current layers, in definition order. */
+  layers: CadLayer[]
+}
+
+export type CadBlocksChangeAction = 'create' | 'remove' | 'insert' | 'explode'
+
+export interface CadBlocksChangeEvent {
+  type: 'blocksChange'
+  action: CadBlocksChangeAction
+  /** Block definition name. */
+  name: string
+  /** Detached definition snapshot (after an add, or before a removal). */
+  block: CadBlockDefinition
+  /** Inserted or exploded instance snapshot; `null` for definition-only operations. */
+  instance: CadBlockInstance | null
+  /** Live entity ids created by insert or released by explode. */
+  affectedIds: string[]
+}
+
+export type CadClipboardChangeAction = 'copy' | 'clear' | 'import' | 'resetIds'
+
+export interface CadClipboardChangeEvent {
+  type: 'clipboardChange'
+  action: CadClipboardChangeAction
+  hasClipboard: boolean
+  entityIds: string[]
+  anchor: CadPoint | null
+}
+
+export interface CadStyleChangeEvent {
+  type: 'styleChange'
+  defaultStyle: Partial<CadStyle>
+  stateStyles: CadStateStyles
+  previousDefaultStyle: Partial<CadStyle>
+  previousStateStyles: CadStateStyles
+}
+
+export interface CadInteractionChangeEvent {
+  type: 'interactionChange'
+  options: Required<CadInteractionOptions>
+  previousOptions: Required<CadInteractionOptions>
+}
+
+export type CadActionsChangeAction = 'register' | 'unregister'
+
+export interface CadActionsChangeEvent {
+  type: 'actionsChange'
+  action: CadActionsChangeAction
+  id: string
+  actions: CadActionConfig[]
+}
+
+export interface CadContextMenuButtonsChangeEvent {
+  type: 'contextMenuButtonsChange'
+  action: CadActionsChangeAction
+  id: string
+  /** Custom buttons only, without the built-in or action-derived menu items. */
+  buttons: CadContextMenuButton[]
+}
+
+export interface CadDestroyEvent {
+  type: 'destroy'
+}
+
 export interface CadCanvasEventMap {
   hover: CadEntityInteractionEvent
   hoverEnd: CadEntityInteractionEvent
@@ -380,13 +490,35 @@ export interface CadCanvasEventMap {
   contextMenu: CadEntityInteractionEvent
   boxSelect: CadBoxSelectEvent
   selectionChange: CadSelectionChangeEvent
+  /** Fired after CRUD operations and context-menu organization actions change entities. */
+  entitiesChange: CadEntitiesChangeEvent
+  viewportChange: CadViewportChangeEvent
+  documentChange: CadDocumentChangeEvent
+  layersChange: CadLayersChangeEvent
+  blocksChange: CadBlocksChangeEvent
+  clipboardChange: CadClipboardChangeEvent
+  styleChange: CadStyleChangeEvent
+  interactionChange: CadInteractionChangeEvent
+  actionsChange: CadActionsChangeEvent
+  contextMenuButtonsChange: CadContextMenuButtonsChangeEvent
+  destroy: CadDestroyEvent
 }
 
 export type CadCanvasEventName = keyof CadCanvasEventMap
 
-export type CadCanvasEventHandler<
-  T extends CadCanvasEventName = CadCanvasEventName,
-> = (event: CadCanvasEventMap[T]) => void
+/** Payload for application-defined events emitted with `canvas.emit(type, payload)`. */
+export interface CadCanvasCustomEvent<T extends string = string> {
+  type: T
+  [key: string]: unknown
+}
+
+export type CadCanvasEventFor<T extends string> = T extends CadCanvasEventName
+  ? CadCanvasEventMap[T]
+  : CadCanvasCustomEvent<T>
+
+export type CadCanvasEventHandler<T extends string = CadCanvasEventName> = (
+  event: CadCanvasEventFor<T>,
+) => void
 
 export type CadCanvasEventHandlers = {
   [T in CadCanvasEventName]?: CadCanvasEventHandler<T>
@@ -416,6 +548,10 @@ export interface CadCanvasOptions {
   interaction?: boolean | CadInteractionOptions
   /** Initial event handlers; equivalent to calling `canvas.on(...)` for each entry. */
   on?: CadCanvasEventHandlers
+  /** Extra buttons appended after the built-in entity context menu. Nested `children` create submenus. */
+  contextMenuButtons?: readonly CadContextMenuButton[]
+  /** Actions with an optional keyboard shortcut and/or entity context-menu item. */
+  actions?: readonly CadActionConfig[]
 }
 
 /** Version 1 of the portable CAD document format. */

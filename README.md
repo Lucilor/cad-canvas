@@ -11,12 +11,15 @@
 - **原生级变形**：平移、绕任意点旋转、等比缩放和沿任意轴镜像都会直接变换实体几何；圆弧镜像后仍保持正确的逆时针扫掠方向。
 - **实体交互**：支持悬停、单击选择、`Shift`/`Ctrl`/`Cmd` 多选、空白处取消选择、双击、右键菜单和拖动。编组和块实例的成员会一起悬停、选择和拖动。拖动使用指针捕获，`Escape` 可取消并还原几何；命中检测同时考虑轮廓容差和实体的闭合填充。
 - **框选**：在空白处拖动时，从左向右绘制实线窗口并选中被完全包围的实体，从右向左绘制虚线交叉框并选中接触到的实体。按住 `Shift`/`Ctrl`/`Cmd` 累加选择，按住 `Alt` 减去选择；命中一个成员时会自动扩展到整个编组或块实例。画布会为编组和块实例绘制不同颜色的虚线包围框。
+- **实体 CRUD 与内部剪贴板**：`getEntity()` / `addEntity()` / `addEntities()` / `updateEntity()` / `removeEntity()` / `removeEntities()` 提供带校验的增删改查；`copyEntities()` / `pasteEntities()` / `hasClipboard()` / `clearClipboard()` 提供画布自带的内部剪贴板，复制与粘贴会保留并重建编组、块实例关系。
+- **可扩展右键菜单**：在实体或画布空白处右键打开内置多级菜单，包含复制、粘贴、删除、组合所选、取消组合、选择整个组合、分解块实例、选择全部、取消选中全部。默认按钮在菜单右侧显示快捷键：复制 `Ctrl+C`、粘贴 `Ctrl+V`、删除 `Delete`、组合/取消组合 `G`、选择全部 `Ctrl+A`、取消选中全部 `Esc`。`registerContextMenuButton()` / `unregisterContextMenuButton()` 或构造选项 `contextMenuButtons` 可注册自定义按钮、动态显示条件和任意层级的子菜单；`visible` 返回 `true` 时才显示按钮。所有按钮都不可见时不弹出菜单、不拦截浏览器原生菜单。菜单支持鼠标与键盘操作。
+- **动作配置与快捷键**：`actions` / `registerAction()` 用函数定义动作，可选开启键盘快捷键与右键菜单项；同一份动作逻辑可从快捷键和菜单两个入口触发，菜单项会自动显示规范化的快捷键（如 `Shift+H`、`Ctrl+Shift+Z`）。`contextMenu` 可传 `true` 或与注册右键菜单相同的显示配置对象（文案、图标、可用/显示条件等）。画布还自动注册六个可直接从键盘调用的内置动作：复制、粘贴、删除、组合/取消组合、选择全部和取消选中全部；其 id 与快捷键规范由包导出，可通过 `getActions()` 查询。
 - **组合与 CAD 块**：`group()` / `ungroup()` 管理轻量编组；`createBlock()` 把几何快照复制为按基点归零的命名块定义，`insertBlock()` 在插入点按旋转、缩放、颜色和图层参数实例化，支持多个独立实例；`explodeBlock()` 原地释放成员，几何不变、成员恢复单独选择，ByBlock 颜色会固化为最终颜色。
 - **CAD 图层**：实体默认属于 `'0'` 层；可通过 `layers`、`addLayer()`、`updateLayer()`、`removeLayer()` 管理命名图层。隐藏图层不绘制、不参与命中/框选/适应视图；锁定图层仍显示但不可交互；图层状态或颜色变化会重建对应渲染，且隐藏/锁定会使相关实体退出选择与悬停。
 - **ACI 颜色**：实体和图层可使用 ACI 1–255、`#rgb`/`#rrggbb` 或 RGB 对象；实体额外支持 ACI `0`（ByBlock）和 `256`（ByLayer）。`aciToRgb()`、`rgbToAci()`、`resolveCadColor()` 等转换函数随包导出。
 - **CAD 坐标系**：`[x, y]` 为 CAD 单位，Y 轴向上；屏幕 Y 轴向内翻转只发生在渲染边界。
 - **分层样式**：`defaultStyle` → 实体 `style`（若未显式给出 `style.stroke`，可用实体 `color` 解析出的颜色覆盖）→ 画布级 `stateStyles` → 实体级 `hoverStyle`/`selectedStyle`/`draggingStyle` 逐字段合并；线宽以 CSS 像素计，缩放时保持清晰。
-- **类型化事件**：通过构造选项 `on` 或 `canvas.on()` 订阅 `hover`、`hoverEnd`、`click`、`doubleClick`、`dragStart`、`drag`、`dragEnd`、`contextMenu`、`boxSelect` 和 `selectionChange`；拖动事件的 `affectedIds` 会列出一起移动的全部成员。
+- **类型化事件与自定义派发**：通过构造选项 `on` 或 `canvas.on()` / `once()` 订阅指针交互、选择、实体变更、视口、文档、图层、块、剪贴板、样式、交互设置、动作和自定义按钮变化；`off()` 移除监听器，`emit()` 可派发应用自定义事件。所有内置操作完成后都会派发对应事件，拖动事件的 `affectedIds` 会列出一起移动的全部成员。
 - **性能测试页**：访问 `/perf.html`（演示页顶栏有入口），新增与删除的批量数量可分别设置为 1–50,000，并提供 1k、5k、10k、25k、50k 快捷预设；悬停、单击、双击、拖动、框选和右键交互可逐项开启，实时显示实体总数、`CadCanvas.render()` 耗时与生成/采样耗时。
 - **视口操作**：滚轮以光标为中心缩放，`Space` + 拖拽或按住鼠标中键拖拽平移；缩放范围 1%–25600%。
 - **响应式**：通过 `ResizeObserver` 同步容器尺寸与位图尺寸，缩放和平移后保持视口中心。
@@ -305,6 +308,8 @@ interface CadCanvasOptions {
   stateStyles?: CadStateStyles
   interaction?: boolean | CadInteractionOptions
   on?: CadCanvasEventHandlers
+  contextMenuButtons?: readonly CadContextMenuButton[] // 追加在内置菜单之后的自定义按钮
+  actions?: readonly CadActionConfig[] // 动作配置；可选快捷键与右键菜单项
 }
 
 type CadEntityInput = CadEntity | CadEntityData
@@ -324,21 +329,62 @@ interface CadViewport {
 - **显式视口**：传入 `viewport` 时，缺少的字段回退到 `center: [0, 0]`、`zoom: 1`，不会自动适应。`zoom` 必须是大于 0 的有限数，超出范围时会被限制到 `[0.01, 256]`。
 - **`render(entities)`**：接受类实例、纯数据或二者混合的数组，校验并深拷贝后整体替换实体，保留当前视口与图层表。实体引用未知图层等校验失败时抛错，原有内容保持不变。
 - **`id` / `resetIds()`**：每个画布有稳定 UUID；`canvas.resetIds()` 一次更换画布自身、全部图层、全部活动实体、全部块定义内实体的 id，并同步块成员引用、选择、悬停和拖动状态。组 id、块定义名、块实例 id、图层名、属性和监听器保持不变；若原先有选择，会发出一次从旧 id 集合到新 id 集合的 `selectionChange`。`clone(container, { resetId: true })` 对新画布应用同样的整套重标识，默认则保留所有 id、属性和组织关系。
-- **`getDocumentProperties()` / `setDocumentProperties(properties)`**：读取或替换文档级自定义 JSON 对象；读写都深拷贝。`properties` 只接受有限数字、字符串、布尔、`null`、普通对象和数组，拒绝函数、`undefined`、`NaN`/`Infinity`、`BigInt`、循环引用和非普通对象。
+- **`getDocumentProperties()` / `setDocumentProperties(properties)`**：读取或替换文档级自定义 JSON 对象；读写都深拷贝。成功设置后派发 `documentChange`（`reason: 'properties'`）。`properties` 只接受有限数字、字符串、布尔、`null`、普通对象和数组，拒绝函数、`undefined`、`NaN`/`Infinity`、`BigInt`、循环引用和非普通对象。
 - **`exportDocument()` / `exportToJson()`**：返回完整文档的独立快照或缩进 JSON 文本，包含 `canvasId`、`properties`、完整图层表、块定义、块实例引用、全部实体（含隐藏层实体），以及实体 `properties`。快照可自由修改，不会影响画布。所有内置 CAD `color` 字段（图层、块实例、活动实体及块定义内的局部实体）在导出时统一为小写六位 `#rrggbb` 字符串（如 `#000000`）或 ACI 索引数字（`0..256`，`'ByLayer'` 转为 `256`）；内部颜色对象、三元短写、大写十六进制和颜色关键字不会出现在导出结果中。`style`/`*Style` 中的 CSS 描边与填充字符串不在此转换范围内。
 - **`importDocument(document, { resetId? })` / `importJson(text, { resetId? })`**：严格校验格式和版本后原子替换文档，拒绝旧式裸实体数组、未知字段和悬空引用。省略的可选 `canvasId`、图层 `id`、块局部实体 `id` 和实体 `id` 会各生成一次 UUID；显式 UUID 和旧实体的非空字符串 id 会保留。默认沿用文件中的 `canvasId`；`resetId: true` 会在安装前为整份文档换新身份并重映射成员引用。背景、默认样式、状态样式、交互设置、监听器和宿主元素保持不变；旧选择、悬停和手势被清除，按现约取消进行中的拖动，若此前有选择则触发一次 `selectionChange`，成功后调用 `fitToView()` 重新适配（空图或全隐藏时保留原视口）。输入解析或校验失败时，连画布 UUID、视口和选择状态在内的现有文档都不会改变。导入 `JSON` 文本允许 UTF-8 BOM。
 - **`getEntities()`**：返回当前实体类实例的深拷贝（含 `layer`、`color`），可继续调用变形方法；不会返回画布内部的实时引用。
+- **`getEntity(id)` / `addEntity(entity)` / `addEntities(entities)`**：查询单个实体（不存在返回 `undefined`），或追加一个/一批已校验的实体。入参可为实体实例或纯数据，返回值是新增实体的独立副本；查询结果修改后需通过 `updateEntity()` 写回。新增会校验唯一 id、已知图层及编组/块元数据，整批校验失败时不会改动画布。详见“实体增删改查与剪贴板”。
+- **`updateEntity(id, entity)` / `removeEntity(id)` / `removeEntities(ids)`**：按 id 原地替换完整实体数据（保留 id、列表位置与组织归属），或删除一个/一批实体。`removeEntity` 返回是否删除成功，`removeEntities` 返回实际删除的 id；批量删除中不存在的 id 会被忽略。详见“实体增删改查与剪贴板”。
+- **`copyEntities(ids, anchor?)` / `pasteEntities(point)` / `hasClipboard()` / `clearClipboard()`**：读写画布内部的实体剪贴板。复制会扩展到完整编组/块实例并记录平移锚点，粘贴在指定 CAD 点生成带新 id 的副本并选中它们；具体语义见“实体增删改查与剪贴板”。
+- **`registerContextMenuButton(button, options?)` / `unregisterContextMenuButton(id)`**：注册或注销右键菜单中的自定义按钮（含多级子菜单）；`registerContextMenuButton` 返回只移除本次注册的幂等函数。实际注册或注销后派发 `contextMenuButtonsChange`。详见“右键菜单”。
+- **`registerAction(config)` / `unregisterAction(id)` / `getActions()`**：注册、注销或查询动作配置；`registerAction` 返回只移除本次注册的幂等函数。`action` 是动作函数，`shortcut` 和 `contextMenu: true`（或右键菜单配置对象）分别开启快捷键和右键菜单项。实际注册或注销后派发 `actionsChange`。详见“动作配置与快捷键”。
+- **内置动作与快捷键**：每个新画布会自动注册 `copy`、`paste`、`delete`、`group`、`select-all`、`clear-selection` 六个内置动作，分别对应 `Ctrl+C`、`Ctrl+V`、`Delete`、`G`、`Ctrl+A`、`Esc`。`getActions()` 会包含它们（以及自定义动作）；`unregisterAction('copy')` 等可解除内置快捷键，但不会移除右键菜单里的默认按钮，默认菜单项仍可点击执行。包同时导出 `CAD_BUILT_IN_ACTION_IDS`、`CAD_BUILT_IN_ACTION_SHORTCUTS` 与类型 `CadBuiltInActionId`，便于查询内置 id 和规范化的快捷键文本。
 - **`getLayers()` / `getLayer(name)` / `addLayer(layer)` / `updateLayer(name, update)` / `removeLayer(name)`**：读取或维护命名图层；详见“CAD 图层与颜色”。
-- **`setDefaultStyle(style)` / `getDefaultStyle()`**：替换或读取默认样式；设置后会重新渲染当前实体。
-- **`setStateStyles(styles)` / `getStateStyles()`**：替换或读取画布级交互状态样式；入参与返回值都会防御性复制。
-- **`getInteractionOptions()` / `setInteractionOptions(options)`**：读取当前完整的交互开关，或运行时局部更新；更新会先取消正在进行的拖动/框选。
+- **`setDefaultStyle(style)` / `getDefaultStyle()`**：替换或读取默认样式；设置后会重新渲染当前实体并派发 `styleChange`。
+- **`setStateStyles(styles)` / `getStateStyles()`**：替换或读取画布级交互状态样式；入参与返回值都会防御性复制，设置成功后派发 `styleChange`。
+- **`getInteractionOptions()` / `setInteractionOptions(options)`**：读取当前完整的交互开关，或运行时局部更新；更新会先取消正在进行的拖动/框选，完成后派发 `interactionChange`。
 - **`getSelectedIds()` / `setSelectedIds(ids)` / `clearSelection()`**：读取按选择顺序排列的 id，或编程设置/清空选择。选中任一成员时会自动扩展到整个编组或块实例；未知 id 抛 `RangeError`。编程设置和组织操作引起的选择变化也会触发 `selectionChange`，其 `originalEvent` 为 `null`。
-- **`on(type, listener)` / `off(type, listener)`**：订阅或移除交互事件；`on()` 返回取消订阅函数。`off()` 在 `destroy()` 之后仍可安全调用。
+- **`on(type, listener)` / `once(type, listener)` / `off(type, listener?)` / `emit(type, payload?)`**：订阅、一次性订阅、移除监听器或派发自定义事件。`on()` / `once()` 返回幂等的取消订阅函数；`off(type)` 移除该类型的全部监听器，省略 `listener` 时不会报错。`destroy()` 之后不能再订阅或派发，也不能调用状态或绘制方法（`off()` 仍可安全调用）。详见“事件 API 与自定义事件”。
 - **`getViewport()` / `setViewport(viewport)`**：读取实时视口（包含用户平移、缩放的结果），或跳转到指定视口。
 - **`fitToView(padding = 32)`**：按可见实体的 CAD 包围盒等比适配，`padding` 为画布边缘的内边距（CSS 像素）；没有可见实体时保持当前视口不变。
 - **`cadToScreen(point)`**：把 `[x, y]` 映射为相对画布左上角的 `{ x, y }` CSS 像素。
 - **`screenToCad(point)`**：把 `{ x, y }` CSS 像素映射为 `[x, y]` CAD 坐标。
-- **`destroy()`**：幂等销毁 Leafer 实例、尺寸观察者和内部 DOM；销毁后再调用状态或绘制方法会抛错（`off()` 仍可安全调用）。
+- **`destroy()`**：幂等销毁 Leafer 实例、尺寸观察者和内部 DOM；首次销毁会先同步派发一次 `destroy`，随后清空事件监听器。销毁后再调用状态或绘制方法会抛错（`off()` 仍可安全调用）。
+
+### 实体增删改查与剪贴板
+
+查询和新增返回的都是独立副本；在副本上调用 `translate()`、`setColor()` 等方法不会改动画布，需通过 `updateEntity()` 写回。`addEntity`、`addEntities` 与 `pasteEntities` 把新实体追加到实体列表末尾，配合 `entitiesChange` 即可驱动自己的实体列表界面。
+
+```ts
+const line = canvas.addEntity({
+  type: 'line',
+  layer: '0',
+  start: [0, 0],
+  end: [100, 0],
+})
+
+const editable = canvas.getEntity(line.id)!
+editable.translate(20, 0)
+canvas.updateEntity(line.id, editable) // 原地替换，保留 id、列表位置和组织归属
+
+const removedIds = canvas.removeEntities([line.id, 'not-exist']) // ['<line.id>']
+```
+
+**增删改查**
+
+- **`getEntity(id)`**：返回该实体的独立类实例，可继续调用变形或读属性方法；id 不存在时返回 `undefined`。
+- **`addEntity(entity)` / `addEntities(entities)`**：接受实体实例或纯数据，校验并深拷贝后追加到画布，返回新增实体的独立副本（数组入参按相同顺序返回数组）。新增会检查实体字段、唯一 id、图层是否存在，以及 `groupId` / `blockInstanceId` / `blockName` 的组合是否合法；一个编组不能被拆散到不同批次创建，批次中新建的编组至少要有两个可用成员。任何校验失败都是原子失败，不会部分追加。
+- **`updateEntity(id, entity)`**：要求传入**完整**实体数据（实例或纯数据），不是局部补丁；几何、样式、图层、`properties` 等按传入值整体替换。`entity.id` 可省略，此时沿用 `id`；显式提供时必须与 `id` 相同。更新保留原列表位置，并且不能通过此方法迁移或拆分已编组的实体或块实例成员：`groupId`、`blockInstanceId`、`blockName` 必须与当前值一致或省略。校验或实体构造失败时，原实体保持不变。
+- **`removeEntity(id)` / `removeEntities(ids)`**：删除单个或多个实体，返回是否删除成功或实际删除的 id（按实体列表顺序）；不存在的 id 会被忽略。删除后若编组只剩一个成员，该编组自动解除；若块实例有成员被删除，存活成员会脱离该实例，原先的 ByBlock 颜色会固化为解析后的具体颜色，避免外观突变。仍在进行的拖动/框选会先被取消，选择与悬停随删除同步更新。
+- 成功的增删改查会触发 `entitiesChange`（`addedIds` / `updatedIds` / `removedIds`）；一次完成且未被取消的拖动会以 `updatedIds` 派发一次 `entitiesChange`，其 `originalEvent` 为结束拖动的指针事件。删除后选择发生变化时还会触发 `selectionChange`。`render()` 是另一个整体替换入口，不产生 `entitiesChange`，但会清理已不存在的选中状态。
+
+**内部剪贴板**
+
+- **`copyEntities(ids, anchor = [0, 0])`**：把实体快照写入当前画布的内部剪贴板，返回按实体列表顺序排列的被复制 id。传入编组或块实例的任一成员会扩展到整个单元；未知 id 会被忽略，若没有任何有效实体则返回 `[]` 且不覆盖已有剪贴板。`anchor` 是复制锚点（CAD 坐标），粘贴时会用它计算位移。
+- **`pasteEntities(point)`**：在 CAD 点 `point` 粘贴快照，几何平移 `point - anchor`；实体、编组和块实例都会获得新 id（继续使用自动的 `group-N` / `block-N` 计数），原有编组/块归属、图层和块定义引用一并重建。粘贴结果追加到列表末尾并成为当前选择，返回新实体 id；剪贴板为空时返回 `[]`，不会只粘贴一部分。
+- **`hasClipboard()` / `clearClipboard()`**：查询或清空内部剪贴板。这是画布自己的内存剪贴板，不读写系统剪贴板，不包含在 `exportDocument()` / `exportToJson()` 的 JSON 中；`resetIds()`、`importDocument()` / `importJson()` 和 `destroy()` 也会清空它。
+
+右键菜单的“复制”使用右键命中点的 CAD 坐标作为锚点，“粘贴”使用当前右键位置作为落点，因此默认会以鼠标位置为准偏移；需要精确落位时直接调用 `copyEntities()` / `pasteEntities()`。
 
 ### JSON 文档与自定义属性
 
@@ -411,7 +457,7 @@ interface CadInteractionOptions {
 - **单击**：先触发 `click`，未调用 `preventDefault()` 时执行默认选择：普通单击只选中命中的实体单元（编组或块实例会整体选中），`Shift`/`Ctrl`/`Cmd` + 单击切换整个单元的选中状态，点击空白处清空选择；`selectionChange` 在状态实际变化后触发。
 - **双击**：在实体上触发 `doubleClick`，不附带内置的复位行为；演示页用它把所选对象还原为初始几何，同时保留编组/块归属。
 - **拖动**：在可拖动实体上按住主键并移动超过 `dragThreshold` 后开始。`dragStart` 的 `preventDefault()` 可以取消本次拖动；否则命中实体及同组/同块实例成员一起随指针平移并触发 `drag`，`delta` 是相对拖动起点的累计 CAD 位移，`affectedIds` 是全部被移动的实体 id。普通拖动只选中当前实体的单元，带修饰键拖动会把它加入现有选择。松开后触发 `dragEnd`（`delta` 为最终位移）；按 `Escape`、触发 `pointercancel`、丢失指针捕获或窗口失焦会取消并还原本次所有几何，`canceled: true` 且 `delta: [0, 0]`。编组或块实例的所有成员都必须 `interactive` 且 `draggable` 才能整体拖动；否则命中时不会开始拖动。`draggable: false` 的独立实体仍可点击/选择，但不会开始拖动。
-- **右键**：在实体上触发 `contextMenu` 并阻止原生菜单；在空白处不拦截原生菜单。`button`/`buttons` 与修饰键状态会随事件提供。
+- **右键**：在实体上先触发 `contextMenu`，监听器 `preventDefault()` 可阻止菜单打开；否则在[右键菜单](#右键菜单)中有可见条目时打开菜单并阻止原生菜单。在空白处右键不触发 `contextMenu`，而是直接按当前选择和剪贴板状态打开菜单；没有可见条目时不弹出自定义菜单，浏览器原生菜单保持可用。`button`/`buttons` 与修饰键状态会随事件提供，右键本身不改变当前选择。
 - **框选**：在空白处按住主键并移动超过 `dragThreshold` 后激活。指针从左向右移动是 `window`（窗口）模式，用实线矩形选中被完全包围的实体；从右向左是 `crossing`（交叉）模式，用虚线矩形选中与矩形接触（相交或位于其内）的实体。`Shift`/`Ctrl`/`Cmd` 会把匹配结果加入当前选择，`Alt` 会从中移除匹配项（`Alt` 优先）；匹配结果会自动扩展到完整编组/块实例。松开后触发 `boxSelect`；`Escape`、`pointercancel`、丢失指针捕获或窗口失焦会取消框选并保持原选择，不触发 `boxSelect`。`interaction.boxSelect: false` 可关闭此功能。
 - **`hover` 与 `click` 的关系**：关闭 `hover` 只影响悬停样式和悬停事件，不关闭命中检测，实体仍可点击。关闭 `click` 会同时关闭默认选择（包括空白处清空选择），但拖动仍可单独启用。
 
@@ -443,7 +489,7 @@ const unsubscribe = canvas.on('dragStart', (event) => {
 unsubscribe()
 ```
 
-`canvas.on()` 支持以下事件：
+以下是指针交互、选择和实体变更事件：
 
 | 事件                    | 负载                        | 说明                                                                                                                          |
 | ----------------------- | --------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
@@ -452,11 +498,246 @@ unsubscribe()
 | `dragStart`             | `CadEntityInteractionEvent` | 越过阈值、开始平移前触发；可用 `preventDefault()` 阻止拖动                                                                    |
 | `drag`                  | `CadEntityInteractionEvent` | 每次拖动更新触发，`entity` 为实时内部实例                                                                                     |
 | `dragEnd`               | `CadEntityInteractionEvent` | 正常结束或取消；用 `canceled` 区分                                                                                            |
-| `contextMenu`           | `CadEntityInteractionEvent` | 右键命中实体                                                                                                                  |
+| `contextMenu`           | `CadEntityInteractionEvent` | 右键命中实体时触发（空白处右键不触发）；可用 `preventDefault()` 阻止内置菜单                                                  |
 | `boxSelect`             | `CadBoxSelectEvent`         | 框选完成；包含 `mode`、CAD 坐标 `bounds`、扩展后的 `entityIds`、`selectedIds`、`addedIds`、`removedIds`、修饰键与起止屏幕坐标 |
 | `selectionChange`       | `CadSelectionChangeEvent`   | `{ selectedIds, addedIds, removedIds, originalEvent }`                                                                        |
+| `entitiesChange`        | `CadEntitiesChangeEvent`    | `{ addedIds, updatedIds, removedIds, originalEvent: PointerEvent | null }`；由增删改查、粘贴、编组/取消编组、分解和拖动结束触发 |
 
 `CadEntityInteractionEvent` 除了 `type` 和 `entity`/`entityId`，还提供随单元扩展的 `affectedIds`、CAD 坐标 `point`、`startPoint`、累计位移 `delta`，相对画布左上角的 CSS 像素 `screenPoint`，鼠标 `button`/`buttons`、修饰键状态 `altKey`/`ctrlKey`/`metaKey`/`shiftKey`、`originalEvent` 与 `canceled`。`entity` 是画布内部的实时类实例，调用其 `translate()` 等方法会修改画布内几何；如需给外部状态做快照，请使用 `getEntities()` 或复制 `event.delta`。调用正在进行中的 `render()` 会先取消活动拖动（触发 `canceled: true` 的 `dragEnd`），再整体替换实体，并保留仍存在的选中 id，移除已消失实体的选中与悬停状态。
+
+#### 事件 API 与自定义事件
+
+`on(type, listener)` 与 `once(type, listener)` 返回幂等的取消订阅函数。`off(type, listener)` 移除该监听器注册的该类型全部监听（含 `once`），`off(type)` 移除该类型的全部监听器，重复调用不会报错。`emit(type, payload?)` 派发应用自定义事件：`payload` 必须是一个对象，派发的事件对象包含 `type`，`payload` 中的同名字段不会覆盖它。
+
+监听器按注册顺序同步调用。派发期间新增的监听器从下一次派发开始生效；已被移除的监听器不会在本次派发中调用。`once` 监听器在调用前移除，即使回调抛错也只执行一次。某个监听器抛错不会阻止同次派发的其余监听器执行，但派发最终会重新抛出第一个错误，之后的错误通过 `console.error` 报告。`destroy()` 会先同步派发一次 `destroy`，再清空所有监听器；销毁后 `on`、`once` 和 `emit` 抛错，`off` 仍可安全调用。
+
+```ts
+const stopZoom = canvas.on('viewportChange', ({ viewport, reason }) => {
+  console.log(reason, viewport.zoom)
+})
+canvas.off('viewportChange', stopZoom)
+
+canvas.on('part:saved', (event) => {
+  console.log(event.type, event.partId) // 'part:saved', 'P-01'
+})
+canvas.emit('part:saved', { partId: 'P-01' })
+```
+
+内置操作会在执行成功后派发以下事件；只读查询和失败的校验不会派发变化事件。需要在构造时就订阅时，可使用 `new CadCanvas(host, { on: { entitiesChange: ..., selectionChange: ... } })`；构造期间的初始渲染和适配不会调用构造选项里尚未生效的监听器。
+
+| 事件 | 负载 | 派发时机与主要字段 |
+| --- | --- | --- |
+| `viewportChange` | `CadViewportChangeEvent` | `setViewport` / 缩放 / 复位（`set`）、`fitToContent`（`fit`）、用户平移（`pan`）或缩放（`zoom`）、宿主尺寸变化（`resize`）后；`viewport` 与 `previousViewport` 为独立的 `{ center, zoom }` 快照，`originalEvent` 为驱动用户操作的 `WheelEvent` 或 `PointerEvent`，其余为 `null`。 |
+| `documentChange` | `CadDocumentChangeEvent` | `importDocument` / `importJson`（`import`）、`render`（`render`）、`resetIds`（`resetIds`）或 `setDocumentProperties`（`properties`）成功之后；`document` 是 `exportDocument()` 形状的完整快照。 |
+| `layersChange` | `CadLayersChangeEvent` | `addLayer`（`add`）、`updateLayer`（`update`）、`removeLayer`（`remove`）成功后；`layer` 为变化后的图层快照，删除时为被删图层的副本，`previousLayer` 为更新前快照或 `null`，`layers` 为当前全部图层快照。 |
+| `blocksChange` | `CadBlocksChangeEvent` | `createBlock`（`create`）、`removeBlock`（`remove`）、`insertBlock`（`insert`）或 `explodeBlock`（`explode`）成功后；`name`、`block` 快照、`instance`（插入/分解相关时）和受影响的实体 `affectedIds`。 |
+| `clipboardChange` | `CadClipboardChangeEvent` | `copyEntities`（`copy`）、`clearClipboard` 且确有内容（`clear`）、导入文档（`import`）或 `resetIds` 清空剪贴板（`resetIds`）后；包含 `hasClipboard`、剪贴板内的 `entityIds` 与 CAD 坐标 `anchor`。 |
+| `styleChange` | `CadStyleChangeEvent` | `setDefaultStyle` 或 `setStateStyles` 成功后；包含当前的 `defaultStyle` / `stateStyles` 和变化前的 `previousDefaultStyle` / `previousStateStyles`。 |
+| `interactionChange` | `CadInteractionChangeEvent` | `setInteractionOptions` 成功后；包含合并后的完整 `options` 与 `previousOptions`。 |
+| `actionsChange` | `CadActionsChangeEvent` | 动作实际注册（`register`）或注销（`unregister`）后；包含动作 `id` 和全部动作配置副本 `actions`。 |
+| `contextMenuButtonsChange` | `CadContextMenuButtonsChangeEvent` | 自定义右键按钮实际注册（`register`）或注销（`unregister`）后；包含 `id` 和自定义按钮副本 `buttons`。 |
+| `destroy` | `CadDestroyEvent` | 首次 `destroy()` 清理前同步派发一次；重复调用不会再次派发。 |
+
+### 右键菜单
+
+`interaction.contextMenu` 默认开启。在实体上右键会先触发 `contextMenu` 事件，监听器调用 `event.preventDefault()` 可阻止菜单打开。在空白处右键不触发该事件，而是直接按当前选择和剪贴板状态构建菜单。两种位置都会在每次打开时重新求值按钮的 `visible` / `hidden` 条件（`hidden: true` 优先隐藏，`visible` 只有求值为 `true` 才显示）并整理分隔线；**如果没有任何可见按钮，则不弹出菜单，也不阻止浏览器原生菜单**。只有实际打开菜单时才会阻止原生菜单；`interaction.contextMenu: false` 仍会完全关闭右键菜单。内置菜单和多级子菜单支持悬停展开、鼠标点击以及键盘操作（上/下/Home/End 切换条目，右/Enter/空格进入子菜单，左返回父菜单，`Escape`/`Tab` 关闭并恢复焦点）。点击外部、滚动、窗口缩放或失焦也会关闭菜单。
+
+菜单不会改变当前选择。动作对象由 `targetIds` 给出：实体右键命中当前已选中的实体时是全部 `selectedIds`，否则是命中实体所属的完整编组或块实例；空白右键时 `targetIds` 等于当前 `selectedIds`（可为空），`entity` / `entityId` 为 `undefined`。`selectedIds` 始终是当前选择快照。内置条目按顺序为：
+
+| id                | 文本         | 默认快捷键 | 动作                                                                                                         |
+| ----------------- | ------------ | ---------- | ------------------------------------------------------------------------------------------------------------ |
+| `copy`            | 复制         | `Ctrl+C`   | `copyEntities(targetIds, point)`，右键位置作为复制锚点                                                       |
+| `paste`           | 粘贴         | `Ctrl+V`   | `pasteEntities(point)`，以右键位置落位并选中副本；内部剪贴板为空、没有可粘贴内容时禁用                       |
+| `delete`          | 删除         | `Delete`   | `removeEntities(targetIds)`                                                                                  |
+| `group`           | 组合         | —          | 子菜单，包含下面的组合操作                                                                                   |
+| `group-create`    | 组合所选     | `G`        | `group(targetIds)`；仅在至少两个未编组且不属于块实例的实体上是可用的                                         |
+| `group-remove`    | 取消组合     | `G`        | 对 `targetIds` 涉及的编组调用 `ungroup()`；没有编组时禁用                                                    |
+| `group-select`    | 选择整个组合 | —          | `setSelectedIds(targetIds)`；仅对编组可用                                                                    |
+| `block-explode`   | 分解块实例   | —          | 对 `targetIds` 涉及的块实例调用 `explodeBlock()`；没有块实例时禁用                                           |
+| `select-all`      | 选择全部     | `Ctrl+A`   | `setSelectedIds(getCadSelectableEntityIds(canvas))`，只选择可见、可交互且所在图层可见未锁定的实体；全部可选实体都已选中时禁用 |
+| `clear-selection` | 取消选中全部 | `Esc`      | `clearSelection()`；没有选择时不显示                                                                         |
+
+在空白处右键时，`copy`、`delete`、`group` 仅在 `targetIds` 非空时出现；`paste` 仅在内部剪贴板非空时出现；`select-all` 仅在至少有一个可选实体时出现；`clear-selection` 仅在当前有选择时出现。在实体上右键时 `paste` 始终出现，但剪贴板为空时处于禁用状态；`select-all` 在存在可选实体时显示，全部可选实体都已选中时禁用；`clear-selection` 在当前有选择时显示。`disabled` 只影响条目可用性，不影响菜单是否弹出；只有被 `visible` / `hidden` 隐藏的条目才不渲染。因此空白处既没有选择、剪贴板为空、也没有可选实体时，默认菜单没有任何按钮，不会弹出，也不会阻止浏览器原生菜单。
+
+**默认快捷键**：上表这些内置动作随每个画布自动注册，菜单中配置了快捷键的按钮会把快捷键显示在右侧，触发快捷键与点击菜单执行的是同一份动作逻辑。复制以最近一次指针所在的 CAD 坐标（指针从未进入画布时为视口中心）为锚点；粘贴在最近的指针位置落位；`G` 在目标含编组时取消这些编组，否则当目标可组合时把它们分组；`Ctrl+A` 只选择当前可见、可交互且所在图层可见未锁定的实体；`Esc` 在有选择时清空选择。快捷键只在画布处于可交互状态时响应：焦点在可编辑控件、输入法组合中、拖动/框选进行中、按住 `Space` 平移或右键菜单已打开时不会触发（此时 `Esc` 先用于取消手势、关闭菜单或还原拖动）。内置动作的 id 和默认快捷键仍属于保留配置，`unregisterAction(id)` 可以解除对应的默认快捷键，但不会移除菜单里的默认按钮。
+
+以上 id 为内置保留 id。自定义按钮追加在内置菜单之后；`registerContextMenuButton()` / `unregisterContextMenuButton()` 可在运行时注册或移除（前者返回的注销函数只影响该次注册，可安全重复调用），也可通过构造选项 `contextMenuButtons` 一次传入根按钮。`clone()` 会复制自定义菜单注册，菜单样式按需自动注入页面，无需额外引入 CSS。启用了右键菜单的动作会排在自定义按钮之后，见下一节。
+
+```ts
+interface CadContextMenuContext {
+  canvas: CadCanvas
+  entity?: CadEntity // 仅右键命中实体时提供
+  entityId?: string // 仅右键命中实体时提供
+  point: [number, number] // 右键位置，CAD 坐标
+  screenPoint: { x: number; y: number } // 相对画布宿主左上角
+  originalEvent: MouseEvent
+  targetIds: string[] // 动作作用对象：实体右键时为当前选择或命中实体所属单元；空白右键时等于 selectedIds
+  selectedIds: string[]
+}
+
+interface CadContextMenuActionContext extends CadContextMenuContext {
+  close(): void // 菜单在 action 执行前已关闭；此时调用为空操作
+}
+
+interface CadContextMenuButton {
+  id: string // 在全部自定义按钮中唯一，不能使用保留 id
+  label: string | ((context: CadContextMenuContext) => string)
+  icon?: string
+  shortcut?: string // 仅作展示的快捷键文字；要真正响应按键请使用动作配置
+  danger?: boolean
+  disabled?: boolean | ((context: CadContextMenuContext) => boolean)
+  hidden?: boolean | ((context: CadContextMenuContext) => boolean)
+  visible?: boolean | ((context: CadContextMenuContext) => boolean) // 仅 true 时显示；hidden: true 优先
+  action?: (context: CadContextMenuActionContext) => void | Promise<void>
+  children?: readonly (CadContextMenuButton | { type: 'separator' })[]
+}
+
+interface CadRegisterContextMenuButtonOptions {
+  parentId?: string // 挂到该自定义子菜单下
+  before?: string // 插在该同级自定义按钮之前
+  after?: string // 插在该同级自定义按钮之后（与 before 二选一）
+}
+```
+
+```ts
+canvas.registerContextMenuButton({
+  id: 'review-tools',
+  label: '审阅',
+  children: [
+    {
+      id: 'review-approve',
+      label: '通过',
+      action: ({ targetIds }) => approve(targetIds),
+    },
+    { type: 'separator' },
+    {
+      id: 'review-reject',
+      label: '驳回',
+      danger: true,
+      action: ({ targetIds }) => reject(targetIds),
+    },
+  ],
+})
+
+// 也可以向已有自定义子菜单追加条目，或按同级 id 控制插入位置
+canvas.registerContextMenuButton(
+  {
+    id: 'review-note',
+    label: '添加备注',
+    action: ({ entityId }) => openNote(entityId),
+  },
+  { parentId: 'review-tools', after: 'review-approve' },
+)
+
+const dispose = canvas.registerContextMenuButton({
+  id: 'export-selected',
+  icon: '⇩',
+  label: ({ selectedIds }) => `导出所选（${selectedIds.length}）`,
+  disabled: ({ selectedIds }) => selectedIds.length === 0,
+  action: async ({ selectedIds }) => {
+    await exportEntities(selectedIds)
+  },
+})
+
+dispose() // 只注销 export-selected
+canvas.unregisterContextMenuButton('review-tools') // 连同其子菜单一起注销
+```
+
+- **注册与嵌套**：`registerContextMenuButton(button, options?)` 会校验并深拷贝按钮树后注册；`id` 必须非空且在整棵自定义菜单树中唯一（根级子菜单和任意深度的嵌套均可）。条目必须且只能有 `action` 或 `children` 之一，否则抛错；失败的注册不会改变现有菜单。`children` 中可放 `{ type: 'separator' }`，渲染时会清理开头、结尾及重复的分隔线；动态过滤后没有可见条目的子菜单不会显示。`options.parentId` 必须是已注册的自定义子菜单；`before` / `after` 用于在同级自定义按钮间定位（省略时追加到末尾），不能同时传入，引用不存在的锚点会抛错。`unregisterContextMenuButton(id)` 会移除该按钮及其整个子树并返回是否存在；内置条目不可注销。
+- **动态状态**：`label`、`disabled`、`hidden`、`visible` 在每次打开菜单时基于当时的右键上下文求值；只有 `visible` 返回 `true` 的条目会显示（其他值都隐藏），`hidden: true` 优先于 `visible`。被隐藏的条目不渲染，被禁用的条目仍显示但不会响应悬停或键盘展开；子项全部隐藏时对应子菜单也隐藏，全部按钮都隐藏时整张菜单不弹出。自定义按钮上的 `icon`、`shortcut` 仅用于文本展示；需要真正的键盘快捷键请使用下文的 `registerAction()`。`action` 可以是异步函数；菜单在执行 `action` 前已关闭并恢复焦点，同步异常和 Promise 拒绝会通过 `console.error` 报告，不会留下悬空菜单。
+- **自定义上下文示例**：`action` 中可以通过 `context.canvas` 调用 CRUD；`context.entity` / `context.entityId` 在实体右键时提供，但空白右键时不存在，可按如下方式适配：
+
+  ```ts
+  canvas.registerContextMenuButton({
+    id: 'rename-entity',
+    label: '重命名',
+    visible: ({ entityId }) => entityId !== undefined,
+    action: ({ canvas, entityId }) => {
+      const entity = entityId ? canvas.getEntity(entityId) : undefined
+      if (!entity) return
+      // 修改后用 canvas.updateEntity(entity.id, ...) 写回
+    },
+  })
+  ```
+
+  通过 `context.entity` 读到的是打开菜单时的快照，修改前建议重新 `getEntity()`。需要自定义右键前的选择或拦截行为时，监听实体上的 `contextMenu` 并 `preventDefault()`；空白右键不触发该事件。
+
+### 动作配置与快捷键
+
+动作配置把一段函数声明为可复用的命令：`shortcut` 决定是否绑定键盘快捷键，`contextMenu` 决定是否作为右键菜单项出现。`contextMenu: true` 使用动作顶层的文案、图标和状态条件；`contextMenu` 传配置对象时，可以用与注册右键菜单按钮相同的显示参数单独定制菜单项。两者可以单独或同时开启。可在构造选项 `actions` 中传入，也可以在运行时注册：
+
+每个新画布会自动注册上一节表格中的六个内置动作：`copy`（`Ctrl+C`）、`paste`（`Ctrl+V`）、`delete`（`Delete`）、`group`（`G`，组合/取消组合切换）、`select-all`（`Ctrl+A`）和 `clear-selection`（`Esc`）。它们和自定义动作使用同一套注册表、快捷键匹配和 `disabled` 判断，因此会出现在 `getActions()` 中，并参与 id 与快捷键冲突校验；默认右键菜单里对应的按钮仍然是内置菜单项，不受 `unregisterAction()` 影响。下面的例子展示一个带菜单显示条件和快捷键的自定义动作：
+
+```ts
+const dispose = canvas.registerAction({
+  id: 'demo-mirror-horizontal',
+  label: '水平镜像',
+  icon: '⇋',
+  shortcut: 'Shift+H',
+  contextMenu: {
+    label: ({ targetIds }) => `水平镜像（${targetIds.length}）`,
+    visible: ({ targetIds }) => targetIds.length > 0,
+  },
+  action: ({ targetIds }) => mirrorSelectionHorizontally(targetIds),
+})
+
+dispose() // 只移除这一次注册；同时释放它的菜单项和快捷键
+```
+
+```ts
+interface CadActionConfig {
+  id: string
+  action: (context: CadActionContext) => void | Promise<void>
+  label?: string | ((context: CadActionContext) => string) // 默认使用 id
+  icon?: string
+  danger?: boolean
+  shortcut?: string | CadShortcutOptions | false | null // 默认不绑定快捷键
+  contextMenu?: boolean | CadActionContextMenuConfig // 默认 false；对象开启菜单并可覆盖菜单属性
+  disabled?: boolean | ((context: CadActionContext) => boolean)
+  hidden?: boolean | ((context: CadActionContext) => boolean)
+  visible?: boolean | ((context: CadActionContext) => boolean) // 只影响菜单，仅 true 时显示
+}
+
+// 与 CadContextMenuButton 相同的显示配置（id、action 由动作本身提供）
+interface CadActionContextMenuConfig {
+  label?: string | ((context: CadContextMenuContext) => string)
+  icon?: string
+  danger?: boolean
+  disabled?: boolean | ((context: CadContextMenuContext) => boolean)
+  hidden?: boolean | ((context: CadContextMenuContext) => boolean)
+  visible?: boolean | ((context: CadContextMenuContext) => boolean)
+}
+
+interface CadShortcutOptions {
+  key: string
+  ctrl?: boolean
+  meta?: boolean
+  alt?: boolean
+  shift?: boolean
+}
+
+type CadActionContext = CadActionMenuContext | CadShortcutActionContext
+
+interface CadActionMenuContext extends CadContextMenuActionContext {
+  source: 'contextMenu'
+}
+
+interface CadShortcutActionContext {
+  source: 'shortcut'
+  canvas: CadCanvas
+  selectedIds: string[]
+  targetIds: string[] // 与 selectedIds 相同，便于与菜单动作共用函数
+  originalEvent: KeyboardEvent
+  point?: [number, number] // 最近一次指针位置，CAD 坐标
+  screenPoint?: { x: number; y: number } // 相对画布宿主左上角的 CSS 像素
+}
+```
+
+- **注册与注销**：`registerAction(config)` 校验并保存配置快照，返回的 `() => boolean` 注销函数只影响该次注册且可重复调用；`unregisterAction(id)` 返回是否存在并会关闭已打开的菜单，`getActions()` 返回防御性副本（按注册顺序包含六个自动注册的内置动作和自定义动作）。动作 `id` 必须非空且唯一，不能与保留的内置菜单/动作 id 或任何自定义菜单按钮 id（包括其子项）重复，否则抛 `RangeError`；这些保留 id 即使在内置动作被注销后也不能重新注册；非法配置抛 `TypeError`，失败的注册不会改动现有动作或快捷键。`clone()` 会复制已注册的自定义动作以及内置动作的增删状态；构造选项 `actions` 中的动作等价于随画布一起注册，但不能占用内置 id，也不能占用 `Ctrl+C`、`Ctrl+V`、`Delete`、`G`、`Ctrl+A`、`Esc` 这些已被内置动作占用的快捷键——如需复用某个组合，可先用 `unregisterAction(id)` 解除对应的内置快捷键绑定。
+- **快捷键写法**：`shortcut` 接受 `'Ctrl+Shift+Z'`、`'Shift+H'`、`'Escape'` 等字符串，或 `{ key: '+', ctrl: true }` 形式的选项对象（用于 `+` 这类不方便放进字符串的键）。修饰键不区分大小写，`Control` 等同 `Ctrl`，`Cmd`/`Command` 等同 `Meta`，`Option` 等同 `Alt`；常见键名（`Esc`、`Enter`、`Space`、方向键、`F1`–`F24`、编辑键和常用标点）会被规范化。匹配依据 `KeyboardEvent.key`（不区分大小写）并**精确比较** Ctrl/Meta/Alt/Shift 四个修饰键，因此 `Shift+H` 不会响应 `Ctrl+Shift+H`。同一个规范化组合只能绑定一个动作，重复会抛 `RangeError`。修饰键顺序不影响注册；菜单中显示的快捷键文本统一为 `Ctrl+Shift+Alt+Meta+键` 的顺序（例如 `Shift+H`、`Ctrl+Shift+Enter`、`Ctrl+C`、`Delete`）。
+- **快捷键触发**：监听挂在画布窗口的 `keydown` 上。事件目标为可编辑控件、正在输入法组合、按住产生的重复按键、已被其他监听器 `preventDefault()` 的事件，以及正在拖动/框选、按住 `Space` 平移或菜单打开期间都不会触发动作。匹配到快捷键时画布会先 `preventDefault()`，再按 `disabled` 判断是否执行——即使已禁用也会拦截该组合，避免浏览器默认行为生效。未配置 `shortcut` 的动作不会监听键盘。内置动作也走同一条处理链路：例如没有选择时 `Ctrl+C`、`Delete` 被禁用但仍会拦截浏览器默认行为，`Ctrl+V` 在剪贴板为空时被禁用，`Esc` 在没有选择时被禁用；`Ctrl+A` 仅在存在可选实体时执行并始终拦截浏览器全选。
+- **右键菜单项**：`contextMenu` 为 `true` 或配置对象的动作会追加到右键菜单（在内置条目和自定义按钮之后）。菜单项的 `label`、`icon`、`danger`、`disabled`、`hidden`、`visible` 默认继承动作顶层的同名参数；`contextMenu` 对象中提供同名字段时以菜单值为准，并且该字段不再叠加顶层判断。例如顶层 `disabled: true` 会禁用快捷键，若菜单配置单独给出 `disabled: false`，菜单项仍然可以执行。`label` 省略时用 `id`（动态文案求值后为空白也会回退到 `id`）。`hidden` / `visible` 语义与自定义按钮相同：每次打开菜单时求值，只有 `visible` 严格返回 `true` 才显示；所有按钮都隐藏时不弹菜单。`contextMenu` 对象不接受 `children`；快捷键文字始终取自动作自身的 `shortcut`，若配置了快捷键则同一行自动显示规范化文本，例如 `水平镜像    Shift+H`。菜单动作在菜单关闭后执行，`source` 为 `'contextMenu'`，上下文与自定义按钮一致（含 `entity`、`entityId`、`point`、`screenPoint`、`originalEvent`、`selectedIds`、`targetIds` 和 `close()`）；空白处右键时 `entity` / `entityId` 为 `undefined`、`targetIds` 为当前选择，菜单项同样可以执行。未设置 `contextMenu`（或设为 `false`）的动作即使有快捷键也不会出现在菜单中。
+- **快捷键上下文与执行**：快捷键动作的 `source` 为 `'shortcut'`，`selectedIds` 是当前选择，`targetIds` 与它相同（没有选择时为空数组），`originalEvent` 是本次 `KeyboardEvent`；`point` / `screenPoint` 仅在指针曾进入画布后提供。顶层 `disabled` 对两个入口都生效（菜单配置中单独设置的 `disabled` 只用于菜单入口），`hidden` 和 `visible` 只影响菜单是否显示该条目。`action` 可返回 Promise；菜单入口同样在调用前关闭菜单，同步异常和 Promise 拒绝都会通过 `console.error` 报告，不会留下悬空菜单或未处理的拒绝。
 
 ### 组合与 CAD 块
 
@@ -517,12 +798,12 @@ bun run preview    # Bun.serve 预览 dist-demo/（默认 :4173）
 - 初始场景来自 `src/demo-data.ts` 的 7 个演示图层（含初始为空的“块实例”层；画布还会自动提供默认 `'0'` 层）、22 个初始实体；此后画布是场景、图层、实体 id 和块引用的唯一事实来源；
 - 图层独立显示/隐藏与“全部隐藏/显示”；点击图层左侧色块循环切换 ACI 颜色，点击锁头在显示与锁定之间切换；演示默认锁定“图纸边框”图层；对象选择器可以选择任意实体，自动解除其图层的隐藏/锁定并选中它；
 - ByLayer 实体跟随图层颜色变化；插入到“块实例”层的块副本默认使用 ByBlock 颜色，可用色块统一改色，分解后仍保留最终颜色；
-- 直接操作画布中的实体：悬停高亮、单击选择、`Shift` + 单击多选、双击还原所选单元（保留编组/块归属）、按住拖动平移实体、拖动中按 `Escape` 取消、右键查看坐标；
+- 直接操作画布中的实体：悬停高亮、单击选择、`Shift` + 单击多选、双击还原所选单元（保留编组/块归属）、按住拖动平移实体、拖动中按 `Escape` 取消；在实体或空白处右键打开内置菜单（复制 `Ctrl+C`、粘贴 `Ctrl+V`、删除 `Delete`、组合 `G`/取消组合 `G`、选择整个组合、分解块实例、选择全部 `Ctrl+A`、取消选中全部 `Esc`），以及演示页通过 `registerAction()` 注册的“水平镜像”动作——该动作的菜单项用配置对象声明了可见条件，有作用目标时在菜单中显示并自动展示快捷键 `Shift+H`，也可以选中实体后直接按 `Shift+H` 触发水平镜像。直接在画布上按 `Ctrl+C`、`Ctrl+V`、`Delete`、`G`、`Ctrl+A`、`Esc` 同样触发这些内置动作。空白处没有选择时复制、删除、组合等按钮不显示，剪贴板也为空时“粘贴”同样隐藏；若连可选实体也没有，“选择全部”也不显示，因此整张菜单不弹出并保留浏览器原生菜单。右键不改变当前选择，粘贴按右键位置落位并选中副本；
 - 空白处按住拖动框选：从左向右为窗口选择、从右向左为交叉选择，`Shift` 追加、`Alt` 减去，`Escape` 取消预览；
 - 编组与 CAD 块面板：把选中实体组合/取消组合；用所选实体创建命名块定义、选择定义并插入副本（演示页默认附带 15° 旋转与 0.9 缩放）、分解块实例；块成员可整体拖动或重置；
 - 实体样式切换：`霓虹`、`蓝图`、`高对比` 三套基础样式，选中、悬停、拖动状态使用独立的强调样式；
 - 交互与变形面板：选择任意一种实体类，执行平移、旋转、放大或镜像，并可将所选对象重置为初始几何；
-- 工具栏的放大、缩小、适应视图（快捷键 `+`/`-`/`F`）；
+- 工具栏的放大、缩小、适应视图（快捷键 `+`/`-`/`F`），以及演示动作“水平镜像”的 `Shift+H`；
 - 标题栏的“导出 JSON”“导入 JSON”：导出下载当前完整画布（含 id、业务属性、图层、块和组织结构）；导入只读取本地 `.json` 文件，先解析校验，成功后才询问是否替换。取消或失败不会调用导入，错误显示在可访问的状态区域，可重新选择同一文件；文件不会上传或写入浏览器本地存储；
 - 光标下的实时 CAD 坐标，以及当前缩放百分比；桌面、平板（820px）、手机（390px、320px）下的响应式布局。
 
@@ -549,7 +830,7 @@ bun run preview    # Bun.serve 预览 dist-demo/（默认 :4173）
 ```bash
 bun run dev          # Bun.serve 开发服务器 + HTML 入口打包/HMR
 bun run typecheck    # bun check（TypeScript 项目引用检查）
-bun run test         # bun test（几何、视口、校验、实体类、变形、样式、颜色/图层与相交/交互辅助）
+bun run test         # bun test（几何、视口、校验、实体类、变形、样式、颜色/图层、相交/交互、菜单与动作辅助）
 bun run lint         # Bun 内置 linter（bun lint --no-script）
 bun run format       # bun fmt src tests scripts
 bun run format:check # bun fmt --check src tests scripts
@@ -630,6 +911,9 @@ src/
   index.ts            # 类库公开入口
   cad/
     CadCanvas.ts      # 画布生命周期、渲染、视口、交互状态机与事件
+    contextMenu.ts    # 实体右键菜单注册表、多级菜单控制器、内置按钮与样式
+    actions.ts        # 动作配置、快捷键解析与匹配、动作注册表
+    defaultActions.ts # 自动注册的内置动作（复制/粘贴/删除/组合切换/选择全部/取消选中）
     document.ts       # 版本化文档的严格解析、校验、规范化与序列化
     ids.ts            # UUID 校验、生成与克隆选项读取
     json.ts           # 自定义属性 JSON 校验与防御性深拷贝
@@ -669,9 +953,12 @@ src/
   perf.ts             # 性能测试页交互与指标面板
   perf.css            # 性能测试页样式
 tests/
+  actions.test.ts      # 动作注册、快捷键解析/匹配与菜单项生成
+  context-menu.test.ts # 自定义菜单注册、顺序、注销与校验
+  default-actions.test.ts # 内置动作、默认快捷键及对应菜单项的可用性与显示条件
   setup.ts            # bun test 预加载：Leafer 无 DOM 测试适配
 ```
 
 ## 当前范围
 
-CadCanvas 聚焦于二维 CAD 实体的矢量渲染、几何变形、指针交互与视口内核，不解析 DXF/DWG，也不包含标注、文本、样条曲线或实体捕捉。交互能力覆盖轮廓/填充拾取、窗口/交叉框选、编组、CAD 块的保存/插入/分解、图层显示/锁定、ACI 颜色与 ByLayer/ByBlock 继承、悬停/选中/拖动样式、平面拖动及取消、版本化 JSON 文档导入导出与自定义业务属性；暂不包含嵌套块、块属性、块内编辑、控制点或旋转手柄、吸附、键盘微移和撤销栈。`getEntities()` 只返回实体列表；需要持久化图层表、块定义、块实例和文档属性时应使用 `exportToJson()` / `exportDocument()`，演示页顶部提供“导出 JSON”和“导入 JSON”按钮。`render()` 不会隐式创建图层，图层表通过 `layers` / `addLayer()` 或完整文档导入维护。图层状态目前提供 `visible` 与 `locked`，不包含冻结、线型、打印样式等扩展 CAD 属性。性能测试页的随机增删计时用于观察当前浏览器与设备上的渲染表现，不代表跨设备的吞吐承诺。
+CadCanvas 聚焦于二维 CAD 实体的矢量渲染、几何变形、指针交互与视口内核，不解析 DXF/DWG，也不包含标注、文本、样条曲线或实体捕捉。交互能力覆盖轮廓/填充拾取、窗口/交叉框选、编组、CAD 块的保存/插入/分解、图层显示/锁定、ACI 颜色与 ByLayer/ByBlock 继承、悬停/选中/拖动样式、平面拖动及取消、实体增删改查与内部剪贴板、可扩展的多级右键菜单与带快捷键的动作配置、版本化 JSON 文档导入导出与自定义业务属性；暂不包含嵌套块、块属性、块内编辑、控制点或旋转手柄、吸附、键盘微移和撤销栈。`getEntities()` 只返回实体列表；需要持久化图层表、块定义、块实例和文档属性时应使用 `exportToJson()` / `exportDocument()`，演示页顶部提供“导出 JSON”和“导入 JSON”按钮。`render()` 不会隐式创建图层，图层表通过 `layers` / `addLayer()` 或完整文档导入维护。图层状态目前提供 `visible` 与 `locked`，不包含冻结、线型、打印样式等扩展 CAD 属性。内部剪贴板不跨画布持久化，右键菜单的默认文案为中文。性能测试页的随机增删计时用于观察当前浏览器与设备上的渲染表现，不代表跨设备的吞吐承诺。

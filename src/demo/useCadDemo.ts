@@ -724,6 +724,23 @@ export function useCadDemo(): CadDemoModel {
       showPill(`实体样式 · ${preset.label}`)
     }
 
+    function mirrorSelectionHorizontally(targetIds: readonly string[]): void {
+      if (targetIds.length === 0) return
+      const center = getSelectionCenter(targetIds)
+      let changed = 0
+      for (const id of targetIds) {
+        const entity = canvas.getEntity(id)
+        if (!entity) continue
+        entity.mirror({ point: center, angle: 0 })
+        canvas.updateEntity(id, entity)
+        changed += 1
+      }
+      if (changed === 0) return
+      const primary = registry.targetById.get(targetIds[0] ?? '')?.entity
+      if (primary) setStatus(primary, `水平镜像 · ${changed} 个图元`)
+      showPill(`水平镜像 · ${changed} 个图元`)
+    }
+
     function bindCanvasEvents(): void {
       const handlers: CadCanvasEventHandlers = {
         hover: ({ entity }) => {
@@ -841,12 +858,15 @@ export function useCadDemo(): CadDemoModel {
         contextMenu: ({ entity, point }) => {
           const target = registry.targetById.get(entity.id)
           if (!target) return
-          selectTransformTarget(target)
           setStatus(
             target.entity,
             `右键 · (${formatCoordinate(point[0])}, ${formatCoordinate(point[1])}) mm`,
           )
           showPill(`右键菜单 · ${target.label}`)
+        },
+        entitiesChange: () => {
+          refreshTransformOptions()
+          syncLayers()
         },
         boxSelect: (event: CadBoxSelectEvent) => {
           const label = event.mode === 'window' ? '窗口' : '交叉'
@@ -877,6 +897,7 @@ export function useCadDemo(): CadDemoModel {
       subscribe('contextMenu', handlers.contextMenu)
       subscribe('boxSelect', handlers.boxSelect)
       subscribe('selectionChange', handlers.selectionChange)
+      subscribe('entitiesChange', handlers.entitiesChange)
     }
 
     function setDataFeedback(message: string, state: DataFeedbackState): void {
@@ -1080,6 +1101,17 @@ export function useCadDemo(): CadDemoModel {
       chooseTarget(defaultTargetId)
       canvas.setSelectedIds([defaultTargetId])
     }
+    canvas.registerAction({
+      id: 'demo-mirror-horizontal',
+      label: '水平镜像',
+      icon: '⇋',
+      shortcut: 'Shift+H',
+      contextMenu: {
+        label: '水平镜像',
+        visible: ({ targetIds }) => targetIds.length > 0,
+      },
+      action: ({ targetIds }) => mirrorSelectionHorizontally(targetIds),
+    })
     bindCanvasEvents()
     syncLayers()
     refreshViewport()
