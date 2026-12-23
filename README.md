@@ -17,6 +17,7 @@
 - **组合与 CAD 块**：`group()` / `ungroup()` 管理轻量编组；`createBlock()` 把几何快照复制为按基点归零的命名块定义，`insertBlock()` 在插入点按旋转、缩放、颜色和图层参数实例化，支持多个独立实例；`explodeBlock()` 原地释放成员，几何不变、成员恢复单独选择，ByBlock 颜色会固化为最终颜色。
 - **CAD 图层**：实体默认属于 `'0'` 层；可通过 `layers`、`addLayer()`、`updateLayer()`、`removeLayer()` 管理命名图层。隐藏图层不绘制、不参与命中/框选/适应视图；锁定图层仍显示但不可交互；图层状态或颜色变化会重建对应渲染，且隐藏/锁定会使相关实体退出选择与悬停。
 - **ACI 颜色**：实体和图层可使用 ACI 1–255、`#rgb`/`#rrggbb` 或 RGB 对象；实体额外支持 ACI `0`（ByBlock）和 `256`（ByLayer）。`aciToRgb()`、`rgbToAci()`、`resolveCadColor()` 等转换函数随包导出。
+- **背景自适应颜色**：`autoInvertColor` 默认为 `false`（关闭），设为 `true` 或传入 `{ referenceColor?, threshold? }` 可启用并配置。最终解析出的描边/填充颜色（包括 CAD 颜色、默认样式、实体样式、状态样式以及标注文本与箭头等组件）与参考颜色的 WCAG 对比度低于阈值（默认 1.2）时，会自动翻转为 RGB 补色；若补色仍然过近（例如中灰色背景）则改用黑或白。参考颜色默认为画布背景 `background`，可用 `referenceColor` 指定其他不透明 CSS 颜色。`getAutoInvertColor()` / `setAutoInvertColor(value)` 可在运行时读取或更新。
 - **CAD 坐标系**：`[x, y]` 为 CAD 单位，Y 轴向上；屏幕 Y 轴向内翻转只发生在渲染边界。
 - **分层样式**：`defaultStyle` → 实体 `style`（若未显式给出 `style.stroke`，可用实体 `color` 解析出的颜色覆盖）→ 画布级 `stateStyles` → 实体级 `hoverStyle`/`selectedStyle`/`draggingStyle` 逐字段合并；线宽以 CSS 像素计，缩放时保持清晰。
 - **类型化事件与自定义派发**：通过构造选项 `on` 或 `canvas.on()` / `once()` 订阅指针交互、选择、实体变更、视口、文档、图层、块、剪贴板、样式、交互设置、动作和自定义按钮变化；`off()` 移除监听器，`emit()` 可派发应用自定义事件。所有内置操作完成后都会派发对应事件，拖动事件的 `affectedIds` 会列出一起移动的全部成员。
@@ -344,7 +345,8 @@ canvas.removeLayer('DIM') // 仅在没有任何实体或块定义引用时允许
 - **图层颜色**必须是具体颜色：ACI `1..255`、`#rgb`/`#rrggbb` 字符串或 `{ r, g, b }` 对象；不能是 ByLayer/ByBlock。省略时默认 ACI 7。图层颜色变化会重建渲染；若实体自身的 `style.stroke` 或状态样式显式指定了描边色，仍然优先使用显式描边。
 - **实体 CAD 颜色** `color` 可接受 ACI `0..256` 或任意上述颜色输入（数字 `0` 为 ByBlock，`256` 为 ByLayer）。省略 `color` 表示只沿用样式链，不启用 CAD 颜色；设置后，若实体没有显式 `style.stroke`，解析出的 CAD 颜色会覆盖画布 `defaultStyle.stroke`，之后仍按状态样式顺序叠加。
 - **解析规则**：普通 ACI 或 RGB 直接生效；ByLayer（`256`/`'ByLayer'`）解析为实体自己所在图层的颜色；ByBlock（`0`/`'ByBlock'`）解析为所属块实例的引用色。非块实体或在块外使用 ByBlock 时回退到 ACI 7（白色）。
-- **颜色工具与类型**：`CadColor` 是规范化后的 ACI 数字或冻结的 `{ r, g, b }`；`CadColorInput` 额外接受 `#rgb`/`#rrggbb`、`'ByLayer'`/`'ByBlock'` 字符串（大小写不敏感）。`parseCadColor`、`parseLayerColor` 会校验并规范化；`resolveCadColor(color, { layerColor, blockColor })` 解析继承色；`serializeCadColor` 将任意颜色输入转换为导出格式（ACI 索引数字或小写 `#rrggbb`，返回类型为 `CadSerializedColor`）；`CAD_ACI_RGB`、`aciToRgb`、`rgbToAci`、`rgbToHex` 和常量 `CAD_COLOR_BY_BLOCK`、`CAD_COLOR_BY_LAYER`、`CAD_DEFAULT_ACI_COLOR` 可用于外部转换。`rgbToAci` 使用欧氏 RGB 距离匹配最近的调色板项，重复 RGB 返回最小 ACI 索引。
+- **背景自适应翻转**：构造选项 `autoInvertColor` 默认为 `false`（关闭）；设为 `true` 可启用，也可传入 `CadAutoInvertColorOptions` 详细配置。每个实体最终生效的 `stroke` 和 `fill`（包括状态样式以及标注的各子组件）会与参考颜色比较 WCAG 对比度；低于阈值时自动翻转：先取 RGB 补色（`#ffffff` ↔ `#000000`），若补色对比度仍不足则选择与参考颜色对比度更高的黑或白。`referenceColor` 可指定其他不透明 CSS 颜色作为参考（省略时使用画布 `background`）；`threshold` 是大于等于 1 的有限数（默认 `CAD_COLOR_CONTRAST_THRESHOLD`，即 1.2）。对象的空字段分别回退到上述默认值，传入非法参考颜色或阈值会抛出 `TypeError`。无法解析的 CSS 颜色、`none`、`transparent` 和带透明度的实体颜色保持原样。该配置在 `clone()` 中保留，并可通过 `getAutoInvertColor()` / `setAutoInvertColor(value)` 读写和重新渲染。
+- **颜色工具与类型**：`CadColor` 是规范化后的 ACI 数字或冻结的 `{ r, g, b }`；`CadColorInput` 额外接受 `#rgb`/`#rrggbb`、`'ByLayer'`/`'ByBlock'` 字符串（大小写不敏感）。`parseCadColor`、`parseLayerColor` 会校验并规范化；`resolveCadColor(color, { layerColor, blockColor })` 解析继承色；`serializeCadColor` 将任意颜色输入转换为导出格式（ACI 索引数字或小写 `#rrggbb`，返回类型为 `CadSerializedColor`）；`CAD_ACI_RGB`、`aciToRgb`、`rgbToAci`、`rgbToHex` 和常量 `CAD_COLOR_BY_BLOCK`、`CAD_COLOR_BY_LAYER`、`CAD_DEFAULT_ACI_COLOR` 可用于外部转换。`rgbToAci` 使用欧氏 RGB 距离匹配最近的调色板项，重复 RGB 返回最小 ACI 索引。CSS 颜色解析（`parseCssColor`）、WCAG 对比度（`getColorContrast`）、RGB 补色（`invertRgbColor`）以及背景自适应调整均基于 [`color`](https://www.npmjs.com/package/color) 库；ACI 调色板与 ByLayer/ByBlock 继承属于 CAD 专用逻辑，仍在本地处理。
 
 ## API
 
@@ -360,6 +362,7 @@ interface CadCanvasOptions {
   groups?: readonly CadGroupInput[] // 初始编组
   blockInstances?: readonly CadBlockInstanceInput[] // 初始插入的块实例
   background?: string // CSS 颜色，默认 '#ffffff'
+  autoInvertColor?: boolean | CadAutoInvertColorOptions // 颜色过近时自动翻转，默认 false
   defaultStyle?: Partial<CadStyle>
   viewport?: Partial<CadViewport>
   stateStyles?: CadStateStyles
@@ -367,6 +370,11 @@ interface CadCanvasOptions {
   on?: CadCanvasEventHandlers
   contextMenuButtons?: readonly CadContextMenuButton[] // 追加在内置菜单之后的自定义按钮
   actions?: readonly CadActionConfig[] // 动作配置；可选快捷键与右键菜单项
+}
+
+interface CadAutoInvertColorOptions {
+  referenceColor?: string // 对比参考色，默认使用画布 background
+  threshold?: number // WCAG 对比度阈值（>= 1），默认 1.2
 }
 
 type CadEntityInput = CadEntity | CadEntityData
@@ -904,11 +912,12 @@ bun run prepack      # lint + 完整类库构建（打包前自动执行）
 
 类库会输出到 `dist/`，入口为 `dist/index.js`，类型入口为 `dist/index.d.ts`；`package.json` 的 `files` 仅包含 `dist/`。类库由 `scripts/build-lib.ts` 调用 `Bun.build` 生成（关闭 tree-shaking 以保留 Leafer 插件的副作用导入），声明文件由 `tsc -p tsconfig.lib.json` 生成。演示页与性能测试页以 HTML 为入口由 `scripts/build-demo.ts` 一次性构建，资源带 hash 并拆分共享 chunk。
 
-类库构建将 Leafer 相关导入标记为 external，不会打进产物。运行时依赖为以下固定版本（均为 `2.3.5`）：
+类库构建将 Leafer 与 `color` 导入标记为 external，不会打进产物。运行时依赖如下（Leafer 相关包固定为 `2.3.5`）：
 
 - `leafer-ui`
 - `@leafer-in/viewport`（视口平移/缩放）
 - `@leafer-in/scale-fixed`（缩放时保持线宽）
+- `color`（CSS 颜色解析、对比度计算与颜色调整）
 
 ### Git hooks
 

@@ -16,7 +16,7 @@ const result = await Bun.build({
   // `@leafer-in/viewport`). They are side-effect imports and are dropped when
   // Bun's tree-shaking is enabled.
   treeShaking: false,
-  external: ['leafer-ui', '@leafer-ui/*', '@leafer-in/*', '@leafer/*'],
+  external: ['leafer-ui', '@leafer-ui/*', '@leafer-in/*', '@leafer/*', 'color'],
   naming: {
     entry: '[name].[ext]',
     chunk: '[name]-[hash].[ext]',

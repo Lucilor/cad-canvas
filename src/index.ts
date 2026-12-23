@@ -15,9 +15,15 @@ export {
 export {
   CAD_ACI_RGB,
   CAD_COLOR_BY_BLOCK,
+  CAD_COLOR_CONTRAST_THRESHOLD,
   CAD_COLOR_BY_LAYER,
   CAD_DEFAULT_ACI_COLOR,
+  adjustColorForBackground,
+  adjustCssColorForBackground,
   aciToRgb,
+  getColorContrast,
+  invertRgbColor,
+  parseCssColor,
   parseCadColor,
   parseLayerColor,
   resolveCadColor,
@@ -96,6 +102,8 @@ export {
   type CadPolylineProps,
 } from './cad/entities'
 export type {
+  CadAutoInvertColor,
+  CadAutoInvertColorOptions,
   CadArcData,
   CadArcEntity,
   CadBlockDefinition,

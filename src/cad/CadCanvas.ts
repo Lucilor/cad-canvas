@@ -40,6 +40,8 @@ import {
   CAD_COLOR_BY_BLOCK,
   CAD_COLOR_BY_LAYER,
   CAD_DEFAULT_ACI_COLOR,
+  adjustCssColorForBackground,
+  parseCssColor,
   parseCadColor,
   resolveCadColor,
   rgbToHex,
@@ -66,6 +68,7 @@ import {
   selectionAfterDragStartUnits,
 } from './selection'
 import type {
+  CadAutoInvertColor,
   CadBlockDefinition,
   CadBlockInsertOptions,
   CadBlockInstance,
@@ -99,6 +102,7 @@ import type {
   CadViewportChangeReason,
 } from './types'
 import {
+  validateAutoInvertColor,
   validateDefaultStyle,
   validateInteractionOptions,
   validateStateStyles,
@@ -158,6 +162,33 @@ interface EntityEventDetail {
   delta?: CadPoint
   affectedIds?: string[]
   canceled?: boolean
+}
+
+function sameRgbColor(
+  first: CadRgbColor | undefined,
+  second: CadRgbColor | undefined,
+): boolean {
+  return (
+    first === second ||
+    (first !== undefined &&
+      second !== undefined &&
+      first.r === second.r &&
+      first.g === second.g &&
+      first.b === second.b)
+  )
+}
+
+function sameAutoInvertColor(
+  first: CadAutoInvertColor,
+  second: CadAutoInvertColor,
+): boolean {
+  if (typeof first === 'boolean' || typeof second === 'boolean') {
+    return first === second
+  }
+  return (
+    first.referenceColor === second.referenceColor &&
+    first.threshold === second.threshold
+  )
 }
 
 const EVENT_NAMES: readonly CadCanvasEventName[] = [
@@ -616,6 +647,10 @@ export class CadCanvas {
   private entities: CadEntity[] = []
   private defaultStyle: Partial<CadStyle>
   private stateStyles: CadStateStyles
+  private autoInvertColor: CadAutoInvertColor
+  private autoInvertReferenceRgb: CadRgbColor | undefined
+  private autoInvertThreshold: number
+  private readonly backgroundRgb: CadRgbColor | undefined
   private viewportWidth: number
   private viewportHeight: number
   private lastViewport: CadViewport = { center: [0, 0], zoom: 1 }
@@ -667,6 +702,11 @@ export class CadCanvas {
     const interaction = validateInteractionOptions(options.interaction)
     const requestedViewport = parsePartialViewport(options.viewport)
     const background = options.background ?? '#ffffff'
+    const backgroundRgb = parseCssColor(background)
+    const autoInvertColor = validateAutoInvertColor(
+      options.autoInvertColor,
+      backgroundRgb,
+    )
     const eventHandlers = validateEventHandlers(options.on)
     for (const action of createCadBuiltInActions()) {
       this.actionRegistry.register(action)
@@ -748,6 +788,10 @@ export class CadCanvas {
     this.blockReferences = new Map(organization.blockInstances)
     this.defaultStyle = defaultStyle
     this.stateStyles = stateStyles
+    this.autoInvertColor = autoInvertColor.option
+    this.autoInvertReferenceRgb = autoInvertColor.referenceRgb
+    this.autoInvertThreshold = autoInvertColor.threshold
+    this.backgroundRgb = backgroundRgb
     this.interaction = interaction
     this.eventHandlers = eventHandlers
     this.blockDefinitions = organization.blocks
@@ -895,6 +939,7 @@ export class CadCanvas {
       layers: document.layers,
       blocks: document.blocks,
       background: this.host.style.backgroundColor || '#ffffff',
+      autoInvertColor: this.getAutoInvertColor(),
       defaultStyle: this.getDefaultStyle(),
       stateStyles: this.getStateStyles(),
       interaction: this.getInteractionOptions(),
@@ -1790,6 +1835,34 @@ export class CadCanvas {
     return cloneStateStyles(this.stateStyles)
   }
 
+  /** Returns the active boolean or detailed automatic color-inversion setting. */
+  getAutoInvertColor(): CadAutoInvertColor {
+    this.assertAlive()
+    return typeof this.autoInvertColor === 'boolean'
+      ? this.autoInvertColor
+      : { ...this.autoInvertColor }
+  }
+
+  /**
+   * Enables/disables automatic contrast color flipping, or changes its
+   * reference color and threshold.
+   */
+  setAutoInvertColor(value: CadAutoInvertColor): void {
+    this.assertAlive()
+    const next = validateAutoInvertColor(value, this.backgroundRgb)
+    if (
+      sameAutoInvertColor(this.autoInvertColor, next.option) &&
+      sameRgbColor(this.autoInvertReferenceRgb, next.referenceRgb) &&
+      this.autoInvertThreshold === next.threshold
+    ) {
+      return
+    }
+    this.autoInvertColor = next.option
+    this.autoInvertReferenceRgb = next.referenceRgb
+    this.autoInvertThreshold = next.threshold
+    this.renderEntities()
+  }
+
   /** Returns the active pointer interaction switches. */
   getInteractionOptions(): Required<CadInteractionOptions> {
     this.assertAlive()
@@ -2606,11 +2679,31 @@ export class CadCanvas {
     componentStyle?: CadStyle,
   ): CadResolvedStyle {
     const base = this.resolveEntityBaseStyle(entity)
-    return resolveCadStyle([
+    const style = resolveCadStyle([
       base,
       componentStyle,
       ...this.getEntityStateStyleLayers(entity),
     ])
+    if (
+      this.autoInvertColor === false ||
+      this.autoInvertReferenceRgb === undefined
+    ) {
+      return style
+    }
+    const referenceRgb = this.autoInvertReferenceRgb
+    const threshold = this.autoInvertThreshold
+    return {
+      ...style,
+      stroke: adjustCssColorForBackground(
+        style.stroke,
+        referenceRgb,
+        threshold,
+      ),
+      fill:
+        style.fill === undefined
+          ? undefined
+          : adjustCssColorForBackground(style.fill, referenceRgb, threshold),
+    }
   }
 
   private resolveEntityBaseStyle(entity: CadEntity): CadResolvedStyle {

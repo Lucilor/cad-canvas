@@ -1,5 +1,10 @@
 import { CadEntityError } from './errors'
-import { parseCadColor } from './color'
+import {
+  CAD_COLOR_CONTRAST_THRESHOLD,
+  parseCadColor,
+  parseCssColor,
+  type CadRgbColor,
+} from './color'
 import { createCadUuid } from './ids'
 import { cloneCadProperties, cloneOptionalCadProperties } from './json'
 import type {
@@ -9,6 +14,8 @@ import type {
   CadDimensionDataBase,
   CadDimensionTextStyle,
   CadDimensionType,
+  CadAutoInvertColor,
+  CadAutoInvertColorOptions,
   CadEntityData,
   CadEntityDataBase,
   CadEntityType,
@@ -514,6 +521,80 @@ export function validateInteractionOptions(
     interaction[key] = value[key]
   }
   return interaction
+}
+
+export interface ValidatedAutoInvertColor {
+  option: CadAutoInvertColor
+  referenceRgb: CadRgbColor | undefined
+  threshold: number
+}
+
+/**
+ * Validates the boolean/detailed autoInvertColor option. It is disabled by
+ * default; an omitted reference color falls back to `fallbackReferenceRgb`
+ * (the canvas background) when enabled.
+ */
+export function validateAutoInvertColor(
+  value: unknown,
+  fallbackReferenceRgb: CadRgbColor | undefined,
+): ValidatedAutoInvertColor {
+  if (value === undefined || value === false) {
+    return {
+      option: false,
+      referenceRgb: undefined,
+      threshold: CAD_COLOR_CONTRAST_THRESHOLD,
+    }
+  }
+  if (value === true) {
+    return {
+      option: true,
+      referenceRgb: fallbackReferenceRgb,
+      threshold: CAD_COLOR_CONTRAST_THRESHOLD,
+    }
+  }
+  if (!isRecord(value)) {
+    throw new TypeError(
+      'Invalid CadCanvas autoInvertColor: expected a boolean or an object',
+    )
+  }
+
+  const option: CadAutoInvertColorOptions = {}
+  let referenceRgb = fallbackReferenceRgb
+  if (value.referenceColor !== undefined) {
+    if (
+      typeof value.referenceColor !== 'string' ||
+      value.referenceColor.trim() === ''
+    ) {
+      throw new TypeError(
+        'Invalid CadCanvas autoInvertColor.referenceColor: expected a non-empty CSS color string',
+      )
+    }
+    const parsed = parseCssColor(value.referenceColor)
+    if (parsed === undefined) {
+      throw new TypeError(
+        'Invalid CadCanvas autoInvertColor.referenceColor: expected an opaque CSS color',
+      )
+    }
+    referenceRgb = parsed
+    option.referenceColor = value.referenceColor.trim()
+  }
+
+  let threshold = CAD_COLOR_CONTRAST_THRESHOLD
+  if (value.threshold !== undefined) {
+    if (
+      typeof value.threshold !== 'number' ||
+      !Number.isFinite(value.threshold) ||
+      value.threshold < 1
+    ) {
+      throw new TypeError(
+        'Invalid CadCanvas autoInvertColor.threshold: expected a finite number >= 1',
+      )
+    }
+    threshold = value.threshold
+    option.threshold = threshold
+  }
+
+  return { option, referenceRgb, threshold }
 }
 
 export function validateEntity(

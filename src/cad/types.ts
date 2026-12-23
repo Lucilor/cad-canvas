@@ -684,6 +684,26 @@ export type CadCanvasEventHandlers = {
   [T in CadCanvasEventName]?: CadCanvasEventHandler<T>
 }
 
+/**
+ * Detailed automatic color-inversion settings. Passing an object enables the
+ * feature, just like `true`.
+ */
+export interface CadAutoInvertColorOptions {
+  /**
+   * Opaque CSS color to compare entity colors against instead of the canvas
+   * background. Defaults to the canvas background.
+   */
+  referenceColor?: string
+  /**
+   * Lower bound for flipping colors, expressed as a WCAG contrast ratio.
+   * Must be a finite number greater than or equal to 1. Defaults to 1.2.
+   */
+  threshold?: number
+}
+
+/** Enables/disables automatic color inversion, or tunes its reference and threshold. */
+export type CadAutoInvertColor = boolean | CadAutoInvertColorOptions
+
 export interface CadCanvasOptions {
   /** Canvas UUID. Generated when omitted. */
   id?: string
@@ -700,6 +720,12 @@ export interface CadCanvasOptions {
   blockInstances?: readonly CadBlockInstanceInput[]
   /** CSS background color. Defaults to `#ffffff`. */
   background?: string
+  /**
+   * Automatically flips entity stroke/fill colors that are too close to the
+   * background. Defaults to `false`; pass `true` to enable it, or an object to
+   * enable it with another reference color and/or contrast threshold.
+   */
+  autoInvertColor?: CadAutoInvertColor
   defaultStyle?: Partial<CadStyle>
   viewport?: Partial<CadViewport>
   /** Canvas-level styles for hovered, selected, and dragged entities. */

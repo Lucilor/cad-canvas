@@ -1,3 +1,5 @@
+import Color, { type ColorInstance } from 'color'
+
 import { ACI_HEX } from './aci-colors'
 
 /** ACI sentinel meaning "inherit the enclosing block reference color". */
@@ -45,14 +47,15 @@ function parseHexColor(value: string, label: string): CadRgbColor {
       `${label} must be #rgb, #rrggbb, "ByLayer", or "ByBlock"`,
     )
   }
-  const digits =
-    match[1].length === 3
-      ? [...match[1]].map((digit) => digit + digit).join('')
-      : match[1]
+  return toCadRgb(new Color(value.trim()))
+}
+
+function toCadRgb(color: ColorInstance): CadRgbColor {
+  const rounded = color.rgb().round()
   return Object.freeze({
-    r: Number.parseInt(digits.slice(0, 2), 16),
-    g: Number.parseInt(digits.slice(2, 4), 16),
-    b: Number.parseInt(digits.slice(4, 6), 16),
+    r: rounded.red(),
+    g: rounded.green(),
+    b: rounded.blue(),
   })
 }
 
@@ -218,12 +221,7 @@ export function rgbToHex(
   blue?: number,
 ): string {
   const rgb = toRgbInput(colorOrRed, green, blue)
-  return (
-    '#' +
-    [rgb.r, rgb.g, rgb.b]
-      .map((channel) => channel.toString(16).padStart(2, '0'))
-      .join('')
-  )
+  return new Color(rgb).hex().toLowerCase()
 }
 
 /**
@@ -272,4 +270,73 @@ export function resolveCadColor(
   if (parsed === CAD_COLOR_BY_LAYER) return layerRgb
   if (parsed === CAD_COLOR_BY_BLOCK) return blockRgb
   return concreteToRgb(parsed)
+}
+
+/** Below this WCAG contrast ratio a color is considered too close to the background. */
+export const CAD_COLOR_CONTRAST_THRESHOLD = 1.2
+
+/**
+ * Parses an opaque CSS color with the `color` library.
+ * Returns `undefined` for unsupported values, keywords, and translucent colors.
+ */
+export function parseCssColor(value: string): CadRgbColor | undefined {
+  const input = value.trim()
+  if (input === '') return undefined
+  try {
+    const color = new Color(input)
+    if (color.alpha() < 1) return undefined
+    return toCadRgb(color)
+  } catch {
+    return undefined
+  }
+}
+
+/** Returns the WCAG 2 contrast ratio (`1..21`) between two opaque RGB colors. */
+export function getColorContrast(
+  first: CadRgbColor,
+  second: CadRgbColor,
+): number {
+  return new Color(first).contrast(new Color(second))
+}
+
+/** Returns the RGB complement of a color. */
+export function invertRgbColor(color: CadRgbColor): CadRgbColor {
+  return toCadRgb(new Color(color).negate())
+}
+
+/**
+ * Flips a color that is too close to the reference color. If the RGB
+ * complement is still too close (for example a middle gray), falls back to
+ * black or white, whichever has more contrast with the reference.
+ */
+export function adjustColorForBackground(
+  color: CadRgbColor,
+  reference: CadRgbColor,
+  threshold = CAD_COLOR_CONTRAST_THRESHOLD,
+): CadRgbColor {
+  if (getColorContrast(color, reference) >= threshold) return color
+  const inverted = invertRgbColor(color)
+  if (getColorContrast(inverted, reference) >= threshold) return inverted
+  const black = toCadRgb(new Color('black'))
+  const white = toCadRgb(new Color('white'))
+  return getColorContrast(black, reference) >=
+    getColorContrast(white, reference)
+    ? black
+    : white
+}
+
+/**
+ * Applies background contrast adjustment to a CSS color string. Unsupported
+ * and translucent colors are returned unchanged, as are colors that already
+ * have enough contrast.
+ */
+export function adjustCssColorForBackground(
+  value: string,
+  reference: CadRgbColor,
+  threshold = CAD_COLOR_CONTRAST_THRESHOLD,
+): string {
+  const rgb = parseCssColor(value)
+  if (rgb === undefined) return value
+  const adjusted = adjustColorForBackground(rgb, reference, threshold)
+  return adjusted === rgb ? value : rgbToHex(adjusted)
 }
