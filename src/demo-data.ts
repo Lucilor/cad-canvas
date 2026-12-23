@@ -6,6 +6,7 @@ import {
   CadLine,
   CadMText,
   CadPolyline,
+  CadSpline,
   type CadEntity,
 } from './cad/entities'
 import type { CadColorInput } from './cad/color'
@@ -330,6 +331,50 @@ export const demoLayers: DemoLayer[] = [
         width: 210,
         align: 'top-left',
         lineHeight: 1.25,
+      }),
+    ],
+  },
+  {
+    id: 'spline',
+    label: '样条曲线',
+    meta: 'Spline ×2 · 开放 / 闭合示例',
+    color: '#a78bfa',
+    colorCycle: ['#a78bfa', '#38bdf8', 5, 6],
+    entities: [
+      new CadSpline({
+        id: 'spline:wave',
+        properties: { name: '开放波浪样条' },
+        layer: 'spline',
+        color: 'ByLayer',
+        points: [
+          [120, 640],
+          [210, 680],
+          [310, 630],
+          [410, 685],
+          [510, 640],
+        ],
+        style: {
+          strokeWidth: 2.6,
+          lineCap: 'round',
+        },
+      }),
+      new CadSpline({
+        id: 'spline:closed',
+        properties: { name: '闭合样条示例' },
+        layer: 'spline',
+        color: '#38bdf8',
+        points: [
+          [570, 675],
+          [610, 702],
+          [650, 675],
+          [610, 648],
+        ],
+        closed: true,
+        style: {
+          fill: '#172554',
+          strokeWidth: 2.4,
+          lineJoin: 'round',
+        },
       }),
     ],
   },

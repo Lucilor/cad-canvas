@@ -50,6 +50,7 @@ export interface DataFeedback {
 export const entityClassNames: Record<CadEntityType, string> = {
   line: 'CadLine',
   polyline: 'CadPolyline',
+  spline: 'CadSpline',
   circle: 'CadCircle',
   arc: 'CadArc',
   ellipse: 'CadEllipse',
@@ -73,6 +74,7 @@ export const stylePresets: readonly StylePreset[] = [
       profile: { stroke: '#86d8f7', fill: '#10344a' },
       ellipse: { stroke: '#c4b5fd', fill: '#231f44' },
       arcs: { stroke: '#f0a6fc', fill: '' },
+      spline: { stroke: '#a5b4fc', fill: '#1e1b4b' },
       blocks: { stroke: '#93c5fd', fill: '#172554' },
     },
   },
@@ -90,6 +92,7 @@ export const stylePresets: readonly StylePreset[] = [
       profile: { stroke: '#a7f3d0', fill: '#064e3b' },
       ellipse: { stroke: '#fde68a', fill: '#422006' },
       arcs: { stroke: '#ffb3c1', fill: '' },
+      spline: { stroke: '#ddd6fe', fill: '#2e1065' },
       blocks: { stroke: '#fef08a', fill: '#422006' },
     },
   },

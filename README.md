@@ -6,8 +6,8 @@
 
 ## 特性
 
-- **实体类型**：直线、折线、圆、圆弧、椭圆、复合标注、多行文本。
-- **独立实体类**：`CadLine`、`CadPolyline`、`CadCircle`、`CadArc`、`CadEllipse`、`CadDimension`、`CadMText` 封装各自的数据与变形逻辑，方法支持链式调用。
+- **实体类型**：直线、折线、样条曲线、圆、圆弧、椭圆、复合标注、多行文本。
+- **独立实体类**：`CadLine`、`CadPolyline`、`CadSpline`、`CadCircle`、`CadArc`、`CadEllipse`、`CadDimension`、`CadMText` 封装各自的数据与变形逻辑，方法支持链式调用。
 - **原生级变形**：平移、绕任意点旋转、等比缩放和沿任意轴镜像都会直接变换实体几何；圆弧镜像后仍保持正确的逆时针扫掠方向。
 - **实体交互**：支持悬停、单击选择、`Shift`/`Ctrl`/`Cmd` 多选、空白处取消选择、双击、右键菜单数据请求和拖动。编组和块实例的成员会一起悬停、选择和拖动。拖动使用指针捕获，`Escape` 可取消并还原几何；命中检测同时考虑轮廓容差和实体的闭合填充。
 - **框选**：在空白处拖动时，从左向右绘制实线窗口并选中被完全包围的实体，从右向左绘制虚线交叉框并选中接触到的实体。按住 `Shift`/`Ctrl`/`Cmd` 累加选择，按住 `Alt` 减去选择；命中一个成员时会自动扩展到整个编组或块实例。画布会为编组和块实例绘制不同颜色的虚线包围框。
@@ -42,7 +42,7 @@ bun run dev
 
 `bun install` 还会通过 `prepare` 自动把当前仓库的 `core.hooksPath` 设为 `.githooks`，从而启用 Git hooks；如果不需要 hooks，可运行 `git config --unset core.hooksPath` 并删除或改名 `prepare` 脚本。
 
-在终端输出的本地地址（默认 `http://localhost:5173`；可用 `PORT=xxxx bun run dev` 覆盖）查看演示页，访问 `/perf.html`（或点击顶栏“性能测试”）打开性能测试页。演示页包含 7 个演示图层（画布还会自动补齐默认 `'0'` 层）、22 个初始实体，支持图层显示/隐藏、锁定隔离、ACI 色切换、实体交互、框选、组合、块定义/插入/分解、样式切换、变形面板、工具栏缩放、适应视图以及实时 CAD 坐标读数。
+在终端输出的本地地址（默认 `http://localhost:5173`；可用 `PORT=xxxx bun run dev` 覆盖）查看演示页，访问 `/perf.html`（或点击顶栏“性能测试”）打开性能测试页。演示页包含 9 个演示图层（画布还会自动补齐默认 `'0'` 层）、23 个初始实体，支持图层显示/隐藏、锁定隔离、ACI 色切换、实体交互、框选、组合、块定义/插入/分解、样式切换、变形面板、工具栏缩放、适应视图以及实时 CAD 坐标读数。
 
 在项目中使用：
 
@@ -113,13 +113,14 @@ canvas.render(entities)
 | -------------- | ------------- | -------------------------------------------- | ------------------------------------------------------------------------------------- |
 | `CadLine`      | `'line'`      | `start`, `end`                               | 两点间的直线段                                                                        |
 | `CadPolyline`  | `'polyline'`  | `points`, `closed?`                          | 至少两个点；`closed: true` 时闭合                                                     |
+| `CadSpline`    | `'spline'`    | `points`, `closed?`                          | 至少两个点；均匀 Catmull-Rom 三次曲线经过每个点，`closed: true` 时平滑闭合             |
 | `CadCircle`    | `'circle'`    | `center`, `radius`                           | 圆                                                                                    |
 | `CadArc`       | `'arc'`       | `center`, `radius`, `startAngle`, `endAngle` | 角度为度，自 CAD +X 轴逆时针；从 `startAngle` 逆时针扫到 `endAngle`，起止相同表示整圆 |
 | `CadEllipse`   | `'ellipse'`   | `center`, `radiusX`, `radiusY`, `rotation?`  | `rotation` 为度，在 CAD 坐标系中逆时针                                                |
 | `CadMText`     | `'mtext'`     | `position`, `text`, `height`, `width?`       | 纯文本 MTEXT；支持 `\n` 换行、宽度换行、九点锚点、旋转、字体和行高                    |
 | `CadDimension` | `'dimension'` | `dimensionType`, 几何定义点/线位置           | 统一复合标注；`dimensionType` 支持 `linear`、`aligned` 和 `angular`                   |
 
-所有坐标、半径和文本尺寸都以 CAD 单位表示。`radius`、`radiusX`、`radiusY`、`height`、`width` 和 `lineHeight` 必须大于 0，否则会抛出 `CadEntityError`。构造字段分别由 `CadLineProps`、`CadPolylineProps`、`CadCircleProps`、`CadArcProps`、`CadEllipseProps`、`CadMTextProps` 和 `CadDimensionProps` 描述。
+所有坐标、半径和文本尺寸都以 CAD 单位表示。`radius`、`radiusX`、`radiusY`、`height`、`width` 和 `lineHeight` 必须大于 0，否则会抛出 `CadEntityError`。构造字段分别由 `CadLineProps`、`CadPolylineProps`、`CadSplineProps`、`CadCircleProps`、`CadArcProps`、`CadEllipseProps`、`CadMTextProps` 和 `CadDimensionProps` 描述。
 
 ```ts
 const note = new CadMText({
@@ -183,7 +184,7 @@ type CadMirrorAxis = 'x' | 'y' | { point: CadPoint; angle: number }
 abstract class CadEntity {
   readonly id: string
   readonly type: CadEntityType
-  readonly element: Line | Ellipse | Text | Group
+  readonly element: Line | Ellipse | Text | Group | Path
   properties: CadDocumentProperties
   visible: boolean
   layer: string
@@ -230,7 +231,7 @@ abstract class CadEntity {
 }
 ```
 
-- `element` 是表示该实体几何的原生 Leafer `Line`、`Ellipse`、`Text` 或 `Group` 元素，几何字段与它保持同步；`CadDimension` 使用包含尺寸线、尺寸界线、箭头和文字的 `Group`。`getTransform`、`getBounds`、`getLayoutBounds`、`getLayoutPoints` 直接转发给 `element`，签名、默认值与语义和 Leafer UI 相同：边界查询默认 `type = 'box'`、`relative = 'world'`；`relative` 除 Leafer 的 `ILocationType | ILeaf` 外也可传另一个 `CadEntity`。`setTransform`、`transform` 保留相同的参数签名，但会校验矩阵并立即写回几何字段，结果可随 `toObject()` 导出并随 `clone()` 保留；详见[变形操作](#变形操作)。
+- `element` 是表示该实体几何的原生 Leafer `Line`、`Path`、`Ellipse`、`Text` 或 `Group` 元素，几何字段与它保持同步；`CadSpline` 使用包含三次贝塞尔路径的 `Path`，`CadDimension` 使用包含尺寸线、尺寸界线、箭头和文字的 `Group`。`getTransform`、`getBounds`、`getLayoutBounds`、`getLayoutPoints` 直接转发给 `element`，签名、默认值与语义和 Leafer UI 相同：边界查询默认 `type = 'box'`、`relative = 'world'`；`relative` 除 Leafer 的 `ILocationType | ILeaf` 外也可传另一个 `CadEntity`。`setTransform`、`transform` 保留相同的参数签名，但会校验矩阵并立即写回几何字段，结果可随 `toObject()` 导出并随 `clone()` 保留；详见[变形操作](#变形操作)。
 - `clone(options?)` 返回同类型类实例的深拷贝，默认保留原 `id`；传 `{ resetId: true }` 时只为副本生成新 UUID，源对象不变。`resetIds()` 原地替换当前实例的 UUID 并返回 `this`；画布事件给出的活实体也可直接重置，画布会同步块成员引用、选择、悬停和拖动所用的 id，而 `getEntities()` 的副本重置后不会影响画布。`toObject()` 返回包含当前 `id` 和自定义属性的普通 `CadEntityData` 对象，适合序列化或传给几何辅助函数。
 - `properties` 是独立的普通 JSON 对象，可修改其中的业务数据；空对象在 `toObject()` / JSON 输出中省略，读取实例时始终为对象。传入、克隆、读取和导出都会深拷贝并校验其内容，非法运行期值会在下一次需要验证的操作中抛错。
 - `interactive` 默认为 `true`；设为 `false` 后实体忽略指针命中（不参与悬停、点击、双击、右键或拖动）。`draggable` 默认为 `true`；设为 `false` 后仍可被选择，但不能拖动。
@@ -238,7 +239,7 @@ abstract class CadEntity {
 - `groupId`、`blockInstanceId`、`blockName` 是编组/块归属元数据，由 `group()`、`insertBlock()` 等画布方法维护，也会随 `clone()` / `createCadEntity()` 复制；块定义在存储时会扁平化组织关系，不保留这些字段。通常应通过画布 API 而不是直接修改这些字段来组织实体。
 - `visible` 默认为 `true`。隐藏实体仍可用代码选择，但不会被拾取、命中、框选或计入 `fitToView()`；它的选择/悬停/拖动样式也不会绘制。
 - 类实例的几何字段可直接读取，例如 `line.start`、`polyline.points`、`ellipse.rotation`、`mtext.text`；`CadEllipse.rotation` 始终归一化到 `(-90, 90]`，MTEXT 镜像会变换锚点和文字方向但不会反转字形。
-- 数据接口 `CadLineData`、`CadPolylineData`、`CadCircleData`、`CadArcData`、`CadEllipseData`、`CadMTextData`、`CadLinearDimensionData`、`CadAlignedDimensionData`、`CadAngularDimensionData` 和联合类型 `CadEntityData` 仍可表示纯数据；旧名称 `CadLineEntity` 等保留为对应 `*Data` 类型的别名，`CadDimensionData`/`CadDimensionEntity` 表示三类标注数据联合。
+- 数据接口 `CadLineData`、`CadPolylineData`、`CadSplineData`、`CadCircleData`、`CadArcData`、`CadEllipseData`、`CadMTextData`、`CadLinearDimensionData`、`CadAlignedDimensionData`、`CadAngularDimensionData` 和联合类型 `CadEntityData` 仍可表示纯数据；旧名称 `CadLineEntity` 等保留为对应 `*Data` 类型的别名，`CadDimensionData`/`CadDimensionEntity` 表示三类标注数据联合。
 - `createCadEntity(input)` 与 `createCadEntities(input)` 接受类实例或纯数据（可混用）并返回校验过的深拷贝，交互元数据同样会被复制。`CadCanvas` 内部使用它们，因此 `entities` 选项和 `render()` 都同时接受类实例与纯数据。
 
 ### 变形操作
@@ -257,10 +258,10 @@ const copy = arc.clone().mirror({ point: [100, 100], angle: 30 })
 
 - **原地 + 链式**：`translate` / `rotate` / `scale` / `mirror` 直接修改当前实体并返回 `this`，因此可以任意顺序串联。所有变形都不会自动重绘画布；修改后调用 `canvas.render(entities)`。
 - **`translate(dx, dy)`**：沿 CAD 坐标轴平移。
-- **`rotate(angle, origin = [0, 0])`**：绕 `origin` 逆时针旋转 `angle` 度。线段与折线旋转端点，圆与圆弧旋转圆心，圆弧角度同步增加，椭圆增加自身旋转角。
+- **`rotate(angle, origin = [0, 0])`**：绕 `origin` 逆时针旋转 `angle` 度。线段、折线与样条旋转端点，圆与圆弧旋转圆心，圆弧角度同步增加，椭圆增加自身旋转角。
 - **`scale(factor, origin = [0, 0])`**：绕 `origin` 等比缩放，`factor` 必须为 `(0, 1_000_000]` 内的有限数。圆的半径、椭圆的半径轴按比例缩放，圆弧角度不变；标注会同步缩放箭头、文字高度、文字偏移和尺寸界线间隙/超出量。
 - **`mirror(axis)`**：`'x'` 表示沿 X 轴反射（翻转 Y），`'y'` 表示沿 Y 轴反射（翻转 X）；`{ point, angle }` 表示沿经过 `point`、方向角为 `angle` 度的直线反射。圆弧镜像时会重排起止角以保持正确的逆时针扫掠几何，整圆保持整圆；椭圆旋转角重新归一化。
-- **`setTransform(matrix, …)` / `transform(matrix, …)`**：Leafer 风格的矩阵入口，两者都把 `{ a, b, c, d, e, f }` 指定的仿射变换立即写回几何字段并同步 `element`；后续查询、`toObject()`、`clone()` 和普通变形都会基于变换后的几何。线段和折线支持任意有限仿射矩阵；圆和圆弧仅支持等比缩放、旋转、反射及其组合，非等比、错切或退化矩阵抛 `RangeError`；椭圆支持任意非退化仿射矩阵，结果以新的半径轴和归一化旋转角表示。省略 `matrix` 时不做任何事；矩阵字段缺失或非有限、或结果超出坐标/半径限制时抛 `RangeError`，且失败不会修改实体。为兼容 Leafer 签名而保留的 `resize`、`transition`、`boundsType` 参数不产生额外效果。
+- **`setTransform(matrix, …)` / `transform(matrix, …)`**：Leafer 风格的矩阵入口，两者都把 `{ a, b, c, d, e, f }` 指定的仿射变换立即写回几何字段并同步 `element`；后续查询、`toObject()`、`clone()` 和普通变形都会基于变换后的几何。线段、折线和样条支持任意有限仿射矩阵；圆和圆弧仅支持等比缩放、旋转、反射及其组合，非等比、错切或退化矩阵抛 `RangeError`；椭圆支持任意非退化仿射矩阵，结果以新的半径轴和归一化旋转角表示。省略 `matrix` 时不做任何事；矩阵字段缺失或非有限、或结果超出坐标/半径限制时抛 `RangeError`，且失败不会修改实体。为兼容 Leafer 签名而保留的 `resize`、`transition`、`boundsType` 参数不产生额外效果。
 - **错误处理**：普通变形参数类型错误抛 `TypeError`；矩阵无效或字段非有限、普通变形数值非有限、缩放系数不在允许范围、圆/圆弧遇到非等比/错切/退化矩阵，或坐标/半径超出限制时抛 `RangeError`；单次调用失败不会留下部分修改。
 
 ### 样式
@@ -276,7 +277,7 @@ interface CadStyle {
 }
 ```
 
-`defaultStyle` 与实体 `style` 逐字段合并，实体字段优先。`fill` 可用于闭合折线、圆和椭圆；圆弧与开放折线只绘制轮廓。标注还支持 `dimensionLineStyle`、`extensionLineStyle`、`arrowStyle` 和 `textStyle`；部件样式在实体基础样式/CAD 颜色之后应用，悬停、选中和拖动样式最后覆盖，因此整个标注仍能保持统一交互反馈。`textStyle` 复用 `CadStyle` 的颜色/线宽/透明度，并额外提供 `height`、`fontFamily`、`lineHeight` 和 `rotation`。
+`defaultStyle` 与实体 `style` 逐字段合并，实体字段优先。`fill` 可用于闭合折线、闭合样条、圆和椭圆；圆弧与开放曲线只绘制轮廓。标注还支持 `dimensionLineStyle`、`extensionLineStyle`、`arrowStyle` 和 `textStyle`；部件样式在实体基础样式/CAD 颜色之后应用，悬停、选中和拖动样式最后覆盖，因此整个标注仍能保持统一交互反馈。`textStyle` 复用 `CadStyle` 的颜色/线宽/透明度，并额外提供 `height`、`fontFamily`、`lineHeight` 和 `rotation`。
 
 交互状态样式分为画布级和实体级两层：
 
@@ -517,7 +518,7 @@ interface CadInteractionOptions {
 }
 ```
 
-命中检测按实体列表的逆序查找最上层实体，只考虑 `visible !== false`、`interactive !== false`、所在图层可见且未锁定的实体。默认命中几何轮廓（线端与圆弧末端也计入容差），当实体的基础样式（`defaultStyle` + `style`）给出了可见 `fill` 时，闭合折线、圆和椭圆的内部也可以命中；容差会按当前缩放换算为 CAD 单位。标注的尺寸线/弧、尺寸界线、箭头轮廓和文字框分别参与命中与 crossing 框选，但整个标注始终作为一个选择单位。命中后，悬停、点击、拖动与框选都会通过 `groupId` / `blockInstanceId` 扩展到整个编组或块实例。
+命中检测按实体列表的逆序查找最上层实体，只考虑 `visible !== false`、`interactive !== false`、所在图层可见且未锁定的实体。默认命中几何轮廓（线端与圆弧末端也计入容差），当实体的基础样式（`defaultStyle` + `style`）给出了可见 `fill` 时，闭合折线、闭合样条、圆和椭圆的内部也可以命中；样条轮廓会按当前容差自适应细分为折线后检测。容差会按当前缩放换算为 CAD 单位。标注的尺寸线/弧、尺寸界线、箭头轮廓和文字框分别参与命中与 crossing 框选，但整个标注始终作为一个选择单位。命中后，悬停、点击、拖动与框选都会通过 `groupId` / `blockInstanceId` 扩展到整个编组或块实例。
 
 - **悬停**：指针进入实体时，命中实体及其编组/块实例成员一起应用悬停样式并触发 `hover`；切换到另一个实体或离开画布时，旧实体触发 `hoverEnd`。多个成员同时悬停时只触发一次事件，`affectedIds` 会包含全部成员。
 - **单击**：先触发 `click`，未调用 `preventDefault()` 时执行默认选择：普通单击只选中命中的实体单元（编组或块实例会整体选中），`Shift`/`Ctrl`/`Cmd` + 单击切换整个单元的选中状态，点击空白处清空选择；`selectionChange` 在状态实际变化后触发。
@@ -874,7 +875,7 @@ canvas.removeBlock('WIDGET') // 仅在没有任何实例引用该定义后允许
 
 构造参数或实体数据不合法时会同步抛错，方便尽早发现数据问题：
 
-- `CadEntityError`（`error.entityId` 可定位具体实体）：未知的实体类型、重复或无效的 `id`、未知字段、非法 `properties`、点数不足的折线、非正半径/半径轴、非法角度或可见性等。
+- `CadEntityError`（`error.entityId` 可定位具体实体）：未知的实体类型、重复或无效的 `id`、未知字段、非法 `properties`、点数不足的折线或样条、非正半径/半径轴、非法角度或可见性等。
 - `CadDocumentError`：`parseCadDocument` / `normalizeCadDocument` / 文档导入的语法、格式/版本、结构、属性、id 和引用错误，带可定位的 `path` 与错误码。
 - `TypeError`：宿主或选项类型错误、非法的点/颜色格式/样式/视口参数、变形参数类型错误等。
 - `RangeError`：视口缩放不是正数、`padding` 为负数或尺寸非法，ACI 索引或 RGB 通道越界，图层重名或未知/仍被使用，或变形时的非有限数值、缩放系数越界、坐标越界等。
@@ -893,7 +894,7 @@ bun run preview    # Bun.serve 预览 dist-demo/（默认 :4173）
 
 演示页（`index.html` + `src/main.tsx` + `src/demo/` + `src/index.css`）使用 React 19 与 Tailwind CSS v4 实现：`App.tsx` 负责整体布局，各面板拆分为独立组件，`useCadDemo.ts` 负责挂载 `CadCanvas`、桥接其事件并保存 `contextMenuRequest` 返回的菜单数据，`ContextMenu.tsx` 作为外部界面用 Portal 渲染多级右键菜单，`model.ts` 保存纯函数展示模型；样式全部采用 Tailwind 工具类（主题变量与基础层在 `src/index.css` 中定义，跨组件复用的类名集中在 `src/demo/styles.ts`）。Bun 开发服务器与 `build:demo` 都通过 `bun-plugin-tailwind` 直接编译 Tailwind，无需额外的 CSS 构建步骤。性能测试页仍保持纯 DOM 实现，使用重命名后的 `src/perf-base.css` 与 `src/perf.css`。演示页展示：
 
-- 初始场景来自 `src/demo-data.ts` 的 7 个演示图层（含初始为空的“块实例”层；画布还会自动提供默认 `'0'` 层）、22 个初始实体；此后画布是场景、图层、实体 id 和块引用的唯一事实来源；
+- 初始场景来自 `src/demo-data.ts` 的 9 个演示图层（含初始为空的“块实例”层；画布还会自动提供默认 `'0'` 层）、23 个初始实体；“样条曲线”层包含一条开放波浪样条和一个闭合填充样条示例；此后画布是场景、图层、实体 id 和块引用的唯一事实来源；
 - 图层独立显示/隐藏与“全部隐藏/显示”；点击图层左侧色块循环切换 ACI 颜色，点击锁头在显示与锁定之间切换；演示默认锁定“图纸边框”图层；对象选择器可以选择任意实体，自动解除其图层的隐藏/锁定并选中它；
 - ByLayer 实体跟随图层颜色变化；插入到“块实例”层的块副本默认使用 ByBlock 颜色，可用色块统一改色，分解后仍保留最终颜色；
 - 直接操作画布中的实体：悬停高亮、单击选择、`Shift` + 单击多选、双击还原所选单元（保留编组/块归属）、按住拖动平移实体、拖动中按 `Escape` 取消；在实体或空白处右键后，`CadCanvas` 派发 `contextMenuRequest`，演示页自绘的 React 菜单根据 `{ context, items }` 打开并渲染内置条目（复制 `Ctrl+C`、粘贴 `Ctrl+V`、删除 `Delete`、组合 `G`/取消组合 `G`、选择整个组合、分解块实例、选择全部 `Ctrl+A`、取消选中全部 `Esc`），以及演示页通过 `registerAction()` 注册的“水平镜像”动作——该动作的菜单项用配置对象声明了可见条件，有作用目标时在菜单数据中显示并自动展示快捷键 `Shift+H`，也可以选中实体后直接按 `Shift+H` 触发水平镜像。选择条目通过 `invokeContextMenuAction` 执行；演示菜单支持子菜单展开、方向键、`Home`/`End`、`Escape`/`Tab` 与视口边缘翻转。直接在画布上按 `Ctrl+C`、`Ctrl+V`、`Delete`、`G`、`Ctrl+A`、`Esc` 同样触发这些内置动作。空白处没有选择时复制、删除、组合等按钮不返回，剪贴板也为空时“粘贴”同样隐藏；若连可选实体也没有，“选择全部”也不返回，因此整个 `items` 为空，演示菜单不打开并保留浏览器原生菜单。右键不改变当前选择，粘贴按右键位置落位并选中副本；
@@ -912,7 +913,7 @@ bun run preview    # Bun.serve 预览 dist-demo/（默认 :4173）
 性能测试页（`perf.html` + `src/perf.ts` + `src/perf.css`）用于快速观察大量随机实体下的纯渲染耗时：
 
 - **自定义批量数量**：“新增”和“删除”各自提供整数输入框，默认 `10,000`，支持 `1–50,000`；任一非法值会在输入框下方显示错误并禁用对应按钮，合法值会立即同步更新按钮、空态提示与测试口径文案。快捷预设 `1k / 5k / 10k / 25k / 50k` 会同时设置两个数量。数量解析函数 `parsePerfBatchCount(raw)` 随页面的纯数据模块导出。
-- **随机新增**：按当前新增数量批量生成实体，覆盖直线、折线、圆、圆弧和椭圆五种类型，随机几何与霓虹色系描边。
+- **随机新增**：按当前新增数量批量生成实体，覆盖直线、折线、样条曲线、圆、圆弧和椭圆六种类型，随机几何与霓虹色系描边。
 - **随机删除**：按当前删除数量从当前实体中无放回随机抽取并移除，不修改未被抽中的实体；当前实体数量不足时按钮禁用。
 - **实体交互选项**：悬停、单击、双击、拖动、框选、右键六个开关默认全部关闭，只保留视口平移与缩放；运行时通过 `canvas.setInteractionOptions()` 逐项切换，并对已存在和新加入的实体同时生效。开启悬停会实时高亮命中的实体；开启单击/框选后取消对应选项会清空当前选择；指针事件和状态重绘不计入 `CadCanvas.render()` 的纯渲染计时。“全关”会一次性关闭六个开关。
 - **清空**：清空场景并把视口恢复到初始中心与 50% 缩放。首次新增（以及清空后的首次新增）会自动 `fitToView(44)`；之后继续新增保持当前视图。
@@ -1019,9 +1020,9 @@ src/
     CadLayer.ts       # CAD 图层值对象（仅 id 可通过 resetIds 更新）
     color.ts          # ACI 解析/转换、RGB、ByLayer/ByBlock 与颜色解析
     aci-colors.ts     # 256 项标准 ACI 调色板
-    entities/         # CadEntity 基类与六种实体类、实体工厂
+    entities/         # CadEntity 基类与各实体类、实体工厂
     transforms.ts     # 仿射矩阵、镜像轴解析与变形数值校验
-    geometry.ts       # CAD 路径构造、Y 轴翻转、圆弧/椭圆采样、包围盒
+    geometry.ts       # CAD 路径构造、Y 轴翻转、圆弧/椭圆与样条采样、包围盒
     hit-test.ts       # 轮廓/填充命中检测
     selection.ts      # 框选/交叉选择、编组单元扩展与选择差量
     blocks.ts         # 块定义创建、块实例插入/分解与坐标变换
@@ -1061,4 +1062,4 @@ tests/
 
 ## 当前范围
 
-CadCanvas 聚焦于二维 CAD 实体的矢量渲染、几何变形、指针交互与视口内核，不解析 DXF/DWG，也不包含标注、文本、样条曲线或实体捕捉。交互能力覆盖轮廓/填充拾取、窗口/交叉框选、编组、CAD 块的保存/插入/分解、图层显示/锁定、ACI 颜色与 ByLayer/ByBlock 继承、悬停/选中/拖动样式、平面拖动及取消、实体增删改查与内部剪贴板、可扩展的多级右键菜单数据与带快捷键的动作配置、版本化 JSON 文档导入导出与自定义业务属性；暂不包含嵌套块、块属性、块内编辑、控制点或旋转手柄、吸附、键盘微移和撤销栈。`getEntities()` 只返回实体列表；需要持久化图层表、块定义、块实例和文档属性时应使用 `exportToJson()` / `exportDocument()`，演示页顶部提供“导出 JSON”和“导入 JSON”按钮。`render()` 不会隐式创建图层，图层表通过 `layers` / `addLayer()` 或完整文档导入维护。图层状态目前提供 `visible` 与 `locked`，不包含冻结、线型、打印样式等扩展 CAD 属性。内部剪贴板不跨画布持久化；右键菜单数据的内置文案为中文，界面由外部实现。性能测试页的随机增删计时用于观察当前浏览器与设备上的渲染表现，不代表跨设备的吞吐承诺。
+CadCanvas 聚焦于二维 CAD 实体的矢量渲染、几何变形、指针交互与视口内核，不解析 DXF/DWG，也不包含实体捕捉。交互能力覆盖轮廓/填充拾取、窗口/交叉框选、编组、CAD 块的保存/插入/分解、图层显示/锁定、ACI 颜色与 ByLayer/ByBlock 继承、悬停/选中/拖动样式、平面拖动及取消、实体增删改查与内部剪贴板、可扩展的多级右键菜单数据与带快捷键的动作配置、版本化 JSON 文档导入导出与自定义业务属性；暂不包含嵌套块、块属性、块内编辑、控制点或旋转手柄、吸附、键盘微移和撤销栈。`getEntities()` 只返回实体列表；需要持久化图层表、块定义、块实例和文档属性时应使用 `exportToJson()` / `exportDocument()`，演示页顶部提供“导出 JSON”和“导入 JSON”按钮。`render()` 不会隐式创建图层，图层表通过 `layers` / `addLayer()` 或完整文档导入维护。图层状态目前提供 `visible` 与 `locked`，不包含冻结、线型、打印样式等扩展 CAD 属性。内部剪贴板不跨画布持久化；右键菜单数据的内置文案为中文，界面由外部实现。性能测试页的随机增删计时用于观察当前浏览器与设备上的渲染表现，不代表跨设备的吞吐承诺。

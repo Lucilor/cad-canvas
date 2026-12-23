@@ -4,6 +4,7 @@ import {
   getDimensionLayout,
   getEntityBounds,
   getMTextLayout,
+  sampleSplinePoints,
   type CadBounds,
 } from './geometry'
 
@@ -219,6 +220,8 @@ export function sampleEntityOutline(entity: CadEntityData): CadPoint[] {
       }
       return points
     }
+    case 'spline':
+      return sampleSplinePoints(entity.points, entity.closed ?? false)
     case 'circle': {
       const points: CadPoint[] = []
       const steps = 144

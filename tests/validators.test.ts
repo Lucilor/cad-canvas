@@ -46,6 +46,16 @@ describe('validateEntity', () => {
         closed: true,
       },
       {
+        id: testUuid('spline-1'),
+        type: 'spline',
+        points: [
+          [0, 0],
+          [5, 10],
+          [10, 0],
+        ],
+        closed: false,
+      },
+      {
         ...circle,
       },
       {
@@ -124,9 +134,9 @@ describe('validateEntity', () => {
         'id must be a non-empty string',
       ],
       [
-        { id: testUuid('bad-type'), type: 'spline' },
+        { id: testUuid('bad-type'), type: 'unknown' },
         testUuid('bad-type'),
-        'type must be one of line, polyline, circle, arc, ellipse, mtext',
+        'type must be one of line, polyline, spline, circle, arc, ellipse, mtext, dimension',
       ],
       [
         {
@@ -168,6 +178,40 @@ describe('validateEntity', () => {
           closed: 'yes',
         },
         testUuid('open-closed-flag'),
+        'closed must be a boolean',
+      ],
+      [
+        {
+          id: testUuid('short-spline'),
+          type: 'spline',
+          points: [[0, 0]],
+        },
+        testUuid('short-spline'),
+        'points must contain at least two [x, y] points',
+      ],
+      [
+        {
+          id: testUuid('bad-spline-point'),
+          type: 'spline',
+          points: [
+            [0, 0],
+            [1, Number.NaN],
+          ],
+        },
+        testUuid('bad-spline-point'),
+        'points[1][1] must be a finite number',
+      ],
+      [
+        {
+          id: testUuid('bad-spline-closed'),
+          type: 'spline',
+          points: [
+            [0, 0],
+            [1, 1],
+          ],
+          closed: 'yes',
+        },
+        testUuid('bad-spline-closed'),
         'closed must be a boolean',
       ],
       [
@@ -340,6 +384,17 @@ describe('cloneCadEntity', () => {
         closed: false,
         style: { stroke: '#222222' },
       },
+      {
+        id: testUuid('spline'),
+        type: 'spline',
+        points: [
+          [0, 0],
+          [3, 6],
+          [8, 1],
+        ],
+        closed: true,
+        style: { stroke: '#777777' },
+      },
       { ...circle },
       {
         id: testUuid('arc'),
@@ -371,6 +426,9 @@ describe('cloneCadEntity', () => {
         copy.start[0] = 99
         expect(entity.start[0]).toBe(0)
       } else if (copy.type === 'polyline' && entity.type === 'polyline') {
+        copy.points[0][0] = 99
+        expect(entity.points[0][0]).toBe(0)
+      } else if (copy.type === 'spline' && entity.type === 'spline') {
         copy.points[0][0] = 99
         expect(entity.points[0][0]).toBe(0)
       } else if (copy.type === 'circle' && entity.type === 'circle') {

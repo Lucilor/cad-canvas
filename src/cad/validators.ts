@@ -33,6 +33,7 @@ type Fail = (reason: string) => never
 const ENTITY_TYPES = [
   'line',
   'polyline',
+  'spline',
   'circle',
   'arc',
   'ellipse',
@@ -82,6 +83,7 @@ const ENTITY_BASE_FIELDS = [
 const ENTITY_GEOMETRY_FIELDS: Record<CadEntityType, readonly string[]> = {
   line: ['start', 'end'],
   polyline: ['points', 'closed'],
+  spline: ['points', 'closed'],
   circle: ['center', 'radius'],
   arc: ['center', 'radius', 'startAngle', 'endAngle'],
   ellipse: ['center', 'radiusX', 'radiusY', 'rotation'],
@@ -734,6 +736,28 @@ export function validateEntity(
       }
       break
     }
+    case 'spline': {
+      if (!Array.isArray(input.points) || input.points.length < 2) {
+        return fail('points must contain at least two [x, y] points')
+      }
+      const points = input.points.map((point, index) =>
+        readPoint(point, fail, `points[${index}]`),
+      )
+      let closed: boolean | undefined
+      if (input.closed !== undefined) {
+        if (typeof input.closed !== 'boolean') {
+          return fail('closed must be a boolean')
+        }
+        closed = input.closed
+      }
+      entity = {
+        ...base,
+        type: 'spline',
+        points,
+        ...(closed === undefined ? {} : { closed }),
+      }
+      break
+    }
     case 'circle':
       entity = {
         ...base,
@@ -880,6 +904,13 @@ export function cloneCadEntity(entity: CadEntityData): CadEntityData {
       return {
         ...base,
         type: 'polyline',
+        points: entity.points.map(([x, y]) => [x, y]),
+        ...(entity.closed === undefined ? {} : { closed: entity.closed }),
+      }
+    case 'spline':
+      return {
+        ...base,
+        type: 'spline',
         points: entity.points.map(([x, y]) => [x, y]),
         ...(entity.closed === undefined ? {} : { closed: entity.closed }),
       }

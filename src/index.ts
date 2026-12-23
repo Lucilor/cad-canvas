@@ -98,6 +98,7 @@ export {
   CadLine,
   CadMText,
   CadPolyline,
+  CadSpline,
   createCadEntities,
   createCadEntity,
   type CadArcProps,
@@ -107,6 +108,7 @@ export {
   type CadLineProps,
   type CadMTextProps,
   type CadPolylineProps,
+  type CadSplineProps,
 } from './cad/entities'
 export type {
   CadAutoInvertColor,
@@ -185,6 +187,9 @@ export type {
   CadPolylineData,
   CadPolylineInputData,
   CadPolylineEntity,
+  CadSplineData,
+  CadSplineEntity,
+  CadSplineInputData,
   CadScreenPoint,
   CadSelectionChangeEvent,
   CadStateStyles,

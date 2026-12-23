@@ -271,6 +271,44 @@ describe('Leafer element composition', () => {
     ]).toEqual([-2, -1, 16, 6, 30, 'center'])
   })
 
+  it('renders arcs as open curves and equal angles as a full circle', () => {
+    const readPath = (element: Ellipse): number[] => {
+      element.updateLayout()
+      const target = element as unknown as {
+        __updatePath(): void
+        __: { path: number[] }
+      }
+      target.__updatePath()
+      return target.__.path
+    }
+
+    const arc = makeArc()
+    expect(arc.element.closed).toBe(false)
+    const path = readPath(arc.element)
+    // Leafer's ellipse command (26) starts the curve without a moveTo(center)
+    // or close command (11), so no radii or chord are drawn.
+    expect(path[0]).toBe(26)
+    expect(path.at(-1)).toBe(0)
+    expect(path).not.toContain(11)
+    arc.rotate(30)
+    expect(arc.element.closed).toBe(false)
+    expect(arc.clone().element.closed).toBe(false)
+
+    const full = new CadArc({
+      id: testUuid('arc-full'),
+      center: [0, 0],
+      radius: 10,
+      startAngle: 20,
+      endAngle: 20,
+    })
+    expect(full.startAngle).toBe(20)
+    expect(full.endAngle).toBe(20)
+    const fullPath = readPath(full.element)
+    expect(fullPath[0]).toBe(26)
+    expect(fullPath).toContain(380)
+    expect(fullPath.at(-1)).toBe(11)
+  })
+
   it('keeps element geometry synchronized through edits, transforms, and clones', () => {
     const line = makeLine()
     const ellipse = makeEllipse()

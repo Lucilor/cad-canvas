@@ -27,20 +27,43 @@ export type CadArcProps = Omit<CadArcInputData, 'type'>
 export class CadArc extends CadEntity {
   readonly type = 'arc' as const
   readonly element: Ellipse
+  private _startAngle: number
+  private _endAngle: number
 
   constructor(props: CadArcProps) {
     const data = validateEntity({ ...props, type: 'arc' })
     if (data.type !== 'arc') throw new Error('Expected arc entity data')
     super(data)
+    this._startAngle = data.startAngle
+    this._endAngle = data.endAngle
     this.element = new Ellipse({
       x: data.center[0] - data.radius,
       y: data.center[1] - data.radius,
       width: data.radius * 2,
       height: data.radius * 2,
-      startAngle: data.startAngle,
-      endAngle: data.endAngle,
+      ...this.getRenderAngles(),
       origin: 'center',
+      // Leafer closes ellipse paths by default, which turns an arc into a
+      // pie slice with two radii. Arc entities only draw the curve itself.
+      closed: false,
     })
+  }
+
+  /**
+   * Leafer treats equal start/end angles as an empty path, and treats any
+   * other pair as an open arc only when `closed` is false. CAD arcs use equal
+   * angles to mean a full circle, so expand that case to a 360-degree sweep.
+   */
+  private getRenderAngles(): { startAngle: number; endAngle: number } {
+    const startAngle = this._startAngle
+    const endAngle = this._endAngle
+    return normalizeDegrees(startAngle) === normalizeDegrees(endAngle)
+      ? { startAngle, endAngle: startAngle + 360 }
+      : { startAngle, endAngle }
+  }
+
+  private syncElementAngles(): void {
+    this.element.set(this.getRenderAngles())
   }
 
   get center(): CadPoint {
@@ -74,20 +97,22 @@ export class CadArc extends CadEntity {
 
   /** Start angle in degrees, counter-clockwise from +X. */
   get startAngle(): number {
-    return Number(this.element.startAngle ?? 0)
+    return this._startAngle
   }
 
   set startAngle(value: number) {
-    this.element.startAngle = value
+    this._startAngle = value
+    this.syncElementAngles()
   }
 
   /** End angle in degrees, counter-clockwise from +X. */
   get endAngle(): number {
-    return Number(this.element.endAngle ?? 0)
+    return this._endAngle
   }
 
   set endAngle(value: number) {
-    this.element.endAngle = value
+    this._endAngle = value
+    this.syncElementAngles()
   }
 
   clone(options?: CadCloneOptions): CadArc {
@@ -176,13 +201,14 @@ export class CadArc extends CadEntity {
       startAngle = normalizeDegrees(startAngle + similarity.rotation)
       endAngle = normalizeDegrees(endAngle + similarity.rotation)
     }
+    this._startAngle = startAngle
+    this._endAngle = endAngle
     this.element.set({
       x: center[0] - radius,
       y: center[1] - radius,
       width: radius * 2,
       height: radius * 2,
-      startAngle,
-      endAngle,
+      ...this.getRenderAngles(),
     })
     return this
   }

@@ -3,6 +3,7 @@ import {
   getDimensionLayout,
   getEntityBounds,
   getMTextLayout,
+  sampleSplinePoints,
 } from './geometry'
 import type { CadEntityData, CadPoint } from './types'
 
@@ -195,6 +196,28 @@ export function hitTestEntity(
             entity.points[entity.points.length - 1],
             entity.points[0],
           ),
+        )
+      }
+      return nearest <= tolerance
+    }
+    case 'spline': {
+      const points = sampleSplinePoints(
+        entity.points,
+        entity.closed ?? false,
+        Math.max(Math.min(0.05, tolerance * 0.02), 0.0001),
+      )
+      if (
+        includeFill &&
+        entity.closed === true &&
+        isInsidePolygon(point, points)
+      ) {
+        return true
+      }
+      let nearest = Infinity
+      for (let index = 1; index < points.length; index += 1) {
+        nearest = Math.min(
+          nearest,
+          distanceToSegment(point, points[index - 1], points[index]),
         )
       }
       return nearest <= tolerance

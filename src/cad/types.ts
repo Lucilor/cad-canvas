@@ -92,6 +92,14 @@ export interface CadPolylineData extends CadEntityDataBase {
   closed?: boolean
 }
 
+export interface CadSplineData extends CadEntityDataBase {
+  type: 'spline'
+  /** Interpolation points in CAD coordinates. The curve passes through every point. */
+  points: CadPoint[]
+  /** Connect the last point back to the first with continuous curvature. */
+  closed?: boolean
+}
+
 export interface CadCircleData extends CadEntityDataBase {
   type: 'circle'
   center: CadPoint
@@ -240,6 +248,12 @@ export interface CadPolylineInputData extends CadEntityInputDataBase {
   closed?: boolean
 }
 
+export interface CadSplineInputData extends CadEntityInputDataBase {
+  type: 'spline'
+  points: CadPoint[]
+  closed?: boolean
+}
+
 export interface CadCircleInputData extends CadEntityInputDataBase {
   type: 'circle'
   center: CadPoint
@@ -309,6 +323,7 @@ export type CadDimensionInputData =
 export type CadEntityType =
   | CadLineData['type']
   | CadPolylineData['type']
+  | CadSplineData['type']
   | CadCircleData['type']
   | CadArcData['type']
   | CadEllipseData['type']
@@ -319,6 +334,7 @@ export type CadEntityType =
 export type CadEntityData =
   | CadLineData
   | CadPolylineData
+  | CadSplineData
   | CadCircleData
   | CadArcData
   | CadEllipseData
@@ -328,6 +344,7 @@ export type CadEntityData =
 export type CadEntityInputData =
   | CadLineInputData
   | CadPolylineInputData
+  | CadSplineInputData
   | CadCircleInputData
   | CadArcInputData
   | CadEllipseInputData
@@ -772,6 +789,7 @@ export interface CadDocument {
 export type CadEntityBase = CadEntityDataBase
 export type CadLineEntity = CadLineData
 export type CadPolylineEntity = CadPolylineData
+export type CadSplineEntity = CadSplineData
 export type CadCircleEntity = CadCircleData
 export type CadArcEntity = CadArcData
 export type CadEllipseEntity = CadEllipseData

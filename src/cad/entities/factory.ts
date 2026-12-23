@@ -9,6 +9,7 @@ import { CadEntity } from './CadEntity'
 import { CadLine } from './CadLine'
 import { CadMText } from './CadMText'
 import { CadPolyline } from './CadPolyline'
+import { CadSpline } from './CadSpline'
 
 function instantiate(data: CadEntityData): CadEntity {
   switch (data.type) {
@@ -16,6 +17,8 @@ function instantiate(data: CadEntityData): CadEntity {
       return new CadLine(data)
     case 'polyline':
       return new CadPolyline(data)
+    case 'spline':
+      return new CadSpline(data)
     case 'circle':
       return new CadCircle(data)
     case 'arc':

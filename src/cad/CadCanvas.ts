@@ -6,6 +6,8 @@ import { getSceneBounds, type CadBounds } from './geometry'
 import { createCadEntities } from './entities/factory'
 import type { CadEntity } from './entities/CadEntity'
 import { CadDimension } from './entities/CadDimension'
+import { CadPolyline } from './entities/CadPolyline'
+import { CadSpline } from './entities/CadSpline'
 import { hitTestEntity } from './hit-test'
 import {
   CadContextMenuRegistry,
@@ -2803,7 +2805,13 @@ export class CadCanvas {
       }
 
       const style = this.resolveEffectiveStyle(entity)
-      const fill = style.fill === undefined ? {} : { fill: style.fill }
+      const fillable =
+        entity.type === 'circle' ||
+        entity.type === 'ellipse' ||
+        (entity instanceof CadPolyline && entity.closed) ||
+        (entity instanceof CadSpline && entity.closed)
+      const fill =
+        style.fill === undefined || !fillable ? {} : { fill: style.fill }
       // A native Leafer clone keeps the entity's element separate from its view.
       const view = entity.element.clone() as unknown as CadEntityView
       view.updateLayout()

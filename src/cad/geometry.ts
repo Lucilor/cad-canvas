@@ -46,6 +46,282 @@ export function getArcSweep(startAngle: number, endAngle: number): number {
   return sweep === 0 ? 360 : sweep
 }
 
+export interface CadSplineSegment {
+  start: CadPoint
+  control1: CadPoint
+  control2: CadPoint
+  end: CadPoint
+}
+
+function reflectPoint(anchor: CadPoint, point: CadPoint): CadPoint {
+  return [2 * anchor[0] - point[0], 2 * anchor[1] - point[1]]
+}
+
+/**
+ * Converts a uniform Catmull-Rom spline into cubic Bezier segments. The curve
+ * interpolates every supplied point and has continuous tangents across joints.
+ */
+export function getSplineSegments(
+  points: readonly CadPoint[],
+  closed = false,
+): CadSplineSegment[] {
+  const count = points.length
+  if (count < 2) return []
+
+  const segmentCount = closed ? count : count - 1
+  const segments: CadSplineSegment[] = []
+  for (let index = 0; index < segmentCount; index += 1) {
+    const previous = points[(index - 1 + count) % count]!
+    const start = points[index]!
+    const end = points[(index + 1) % count]!
+    const next = points[(index + 2) % count]!
+    const before = closed
+      ? previous
+      : index === 0
+        ? reflectPoint(start, end)
+        : previous
+    const after = closed
+      ? next
+      : index + 2 >= count
+        ? reflectPoint(end, start)
+        : next
+
+    segments.push({
+      start: [start[0], start[1]],
+      control1: [
+        start[0] + (end[0] - before[0]) / 6,
+        start[1] + (end[1] - before[1]) / 6,
+      ],
+      control2: [
+        end[0] - (after[0] - start[0]) / 6,
+        end[1] - (after[1] - start[1]) / 6,
+      ],
+      end: [end[0], end[1]],
+    })
+  }
+  return segments
+}
+
+function appendSplinePath(
+  commands: CadPathCommand[],
+  points: readonly CadPoint[],
+  closed: boolean,
+): void {
+  if (points.length === 0) return
+  const segments = getSplineSegments(points, closed)
+  if (segments.length === 0) {
+    commands.push({ type: 'M', x: points[0][0], y: points[0][1] })
+    return
+  }
+
+  commands.push({
+    type: 'M',
+    x: segments[0].start[0],
+    y: segments[0].start[1],
+  })
+  for (const segment of segments) {
+    commands.push({
+      type: 'C',
+      x1: segment.control1[0],
+      y1: segment.control1[1],
+      x2: segment.control2[0],
+      y2: segment.control2[1],
+      x: segment.end[0],
+      y: segment.end[1],
+    })
+  }
+  if (closed) commands.push({ type: 'Z' })
+}
+
+/**
+ * Builds Leafer numeric path data for a spline in CAD-local coordinates. The
+ * viewport applies the CAD Y flip, so unlike buildPathData this is not mirrored.
+ */
+export function buildSplinePathData(
+  points: readonly CadPoint[],
+  closed = false,
+): number[] {
+  const commands: CadPathCommand[] = []
+  appendSplinePath(commands, points, closed)
+  return serializePathData(commands, false)
+}
+
+function cubicPointAt(segment: CadSplineSegment, t: number): CadPoint {
+  const u = 1 - t
+  const u2 = u * u
+  const t2 = t * t
+  return [
+    u2 * u * segment.start[0] +
+      3 * u2 * t * segment.control1[0] +
+      3 * u * t2 * segment.control2[0] +
+      t2 * t * segment.end[0],
+    u2 * u * segment.start[1] +
+      3 * u2 * t * segment.control1[1] +
+      3 * u * t2 * segment.control2[1] +
+      t2 * t * segment.end[1],
+  ]
+}
+
+function cubicExtremaParameters(
+  p0: number,
+  p1: number,
+  p2: number,
+  p3: number,
+): number[] {
+  const cubic = -p0 + 3 * p1 - 3 * p2 + p3
+  const quadratic = 3 * p0 - 6 * p1 + 3 * p2
+  const linear = -3 * p0 + 3 * p1
+  const a = 3 * cubic
+  const b = 2 * quadratic
+  if (Math.abs(a) < 1e-12) {
+    if (Math.abs(b) < 1e-12) return []
+    const root = -linear / b
+    return root > 0 && root < 1 ? [root] : []
+  }
+
+  const discriminant = b * b - 4 * a * linear
+  if (discriminant < 0) return []
+  const squareRoot = Math.sqrt(discriminant)
+  const roots = [(-b - squareRoot) / (2 * a), (-b + squareRoot) / (2 * a)]
+  return roots.filter((root) => root > 0 && root < 1)
+}
+
+/** Returns exact tight bounds for the cubic spline without sampling. */
+export function getSplineBounds(
+  points: readonly CadPoint[],
+  closed = false,
+): CadBounds {
+  if (points.length < 2) return pointsBounds(points)
+  const bounds: CadBounds = {
+    minX: Number.POSITIVE_INFINITY,
+    minY: Number.POSITIVE_INFINITY,
+    maxX: Number.NEGATIVE_INFINITY,
+    maxY: Number.NEGATIVE_INFINITY,
+  }
+  const include = ([x, y]: CadPoint): void => {
+    bounds.minX = Math.min(bounds.minX, x)
+    bounds.minY = Math.min(bounds.minY, y)
+    bounds.maxX = Math.max(bounds.maxX, x)
+    bounds.maxY = Math.max(bounds.maxY, y)
+  }
+
+  for (const segment of getSplineSegments(points, closed)) {
+    include(segment.start)
+    include(segment.end)
+    for (const axis of [0, 1] as const) {
+      for (const t of cubicExtremaParameters(
+        segment.start[axis],
+        segment.control1[axis],
+        segment.control2[axis],
+        segment.end[axis],
+      )) {
+        include(cubicPointAt(segment, t))
+      }
+    }
+  }
+  return bounds
+}
+
+function splitCubicSegment(
+  segment: CadSplineSegment,
+): [CadSplineSegment, CadSplineSegment] {
+  const midpoint = (left: CadPoint, right: CadPoint): CadPoint => [
+    (left[0] + right[0]) / 2,
+    (left[1] + right[1]) / 2,
+  ]
+  const p01 = midpoint(segment.start, segment.control1)
+  const p12 = midpoint(segment.control1, segment.control2)
+  const p23 = midpoint(segment.control2, segment.end)
+  const p012 = midpoint(p01, p12)
+  const p123 = midpoint(p12, p23)
+  const mid = midpoint(p012, p123)
+  return [
+    {
+      start: segment.start,
+      control1: p01,
+      control2: p012,
+      end: mid,
+    },
+    {
+      start: mid,
+      control1: p123,
+      control2: p23,
+      end: segment.end,
+    },
+  ]
+}
+
+function cubicFlatnessSquared(segment: CadSplineSegment): number {
+  const dx = segment.end[0] - segment.start[0]
+  const dy = segment.end[1] - segment.start[1]
+  const lengthSquared = dx * dx + dy * dy
+  const distanceSquared = (point: CadPoint): number => {
+    const offsetX = point[0] - segment.start[0]
+    const offsetY = point[1] - segment.start[1]
+    if (lengthSquared < 1e-18) {
+      return offsetX * offsetX + offsetY * offsetY
+    }
+    // Measure against the chord segment rather than its infinite line so a
+    // control point that folds back past an endpoint also forces subdivision.
+    const t = Math.min(
+      1,
+      Math.max(0, (offsetX * dx + offsetY * dy) / lengthSquared),
+    )
+    const remainingX = offsetX - dx * t
+    const remainingY = offsetY - dy * t
+    return remainingX * remainingX + remainingY * remainingY
+  }
+  return Math.max(
+    distanceSquared(segment.control1),
+    distanceSquared(segment.control2),
+  )
+}
+
+const MAX_CUBIC_FLATTEN_DEPTH = 14
+
+function appendCubicSamples(
+  samples: CadPoint[],
+  segment: CadSplineSegment,
+  toleranceSquared: number,
+  depth = 0,
+): void {
+  if (
+    depth >= MAX_CUBIC_FLATTEN_DEPTH ||
+    cubicFlatnessSquared(segment) <= toleranceSquared
+  ) {
+    samples.push([segment.end[0], segment.end[1]])
+    return
+  }
+  const [left, right] = splitCubicSegment(segment)
+  appendCubicSamples(samples, left, toleranceSquared, depth + 1)
+  appendCubicSamples(samples, right, toleranceSquared, depth + 1)
+}
+
+/**
+ * Flattens a spline into a polyline whose deviation from the exact curve is
+ * bounded by `tolerance`. Used for hit-testing and crossing selection only.
+ */
+export function sampleSplinePoints(
+  points: readonly CadPoint[],
+  closed = false,
+  tolerance = 0.1,
+): CadPoint[] {
+  const segments = getSplineSegments(points, closed)
+  if (segments.length === 0) {
+    return points.map(([x, y]) => [x, y] as CadPoint)
+  }
+
+  const flatness = Number.isFinite(tolerance)
+    ? Math.max(tolerance, 0.0001)
+    : 0.1
+  const toleranceSquared = flatness * flatness
+  const samples: CadPoint[] = [[segments[0].start[0], segments[0].start[1]]]
+  for (const segment of segments) {
+    appendCubicSamples(samples, segment, toleranceSquared)
+  }
+  return samples
+}
+
 export function buildPathData(entity: CadEntityData): number[] {
   const commands: CadPathCommand[] = []
 
@@ -65,6 +341,9 @@ export function buildPathData(entity: CadEntityData): number[] {
       if (entity.closed) commands.push({ type: 'Z' })
       break
     }
+    case 'spline':
+      appendSplinePath(commands, entity.points, entity.closed ?? false)
+      break
     case 'circle':
       appendEllipseArc(
         commands,
@@ -132,7 +411,7 @@ export function buildPathData(entity: CadEntityData): number[] {
     }
   }
 
-  return serializeRenderPath(commands)
+  return serializePathData(commands, true)
 }
 
 function appendPointPath(
@@ -150,26 +429,30 @@ function appendPointPath(
  * Converts the CAD-space command list into Leafer's numeric path format.
  * The Y axis is mirrored here, at the rendering boundary, and nowhere else.
  */
-function serializeRenderPath(commands: readonly CadPathCommand[]): number[] {
+function serializePathData(
+  commands: readonly CadPathCommand[],
+  mirrorY: boolean,
+): number[] {
   const data: number[] = []
+  const y = mirrorY ? (value: number) => -value : (value: number) => value
 
   for (const command of commands) {
     switch (command.type) {
       case 'M':
-        data.push(PATH_MOVE, command.x, -command.y)
+        data.push(PATH_MOVE, command.x, y(command.y))
         break
       case 'L':
-        data.push(PATH_LINE, command.x, -command.y)
+        data.push(PATH_LINE, command.x, y(command.y))
         break
       case 'C':
         data.push(
           PATH_CUBIC,
           command.x1,
-          -command.y1,
+          y(command.y1),
           command.x2,
-          -command.y2,
+          y(command.y2),
           command.x,
-          -command.y,
+          y(command.y),
         )
         break
       case 'Z':
@@ -269,6 +552,8 @@ export function getEntityBounds(entity: CadEntityData): CadBounds {
       return pointsBounds([entity.start, entity.end])
     case 'polyline':
       return pointsBounds(entity.points)
+    case 'spline':
+      return getSplineBounds(entity.points, entity.closed ?? false)
     case 'circle': {
       const [x, y] = entity.center
       return {

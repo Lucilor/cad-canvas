@@ -10,7 +10,14 @@ import {
   removeRandomPerfEntities,
 } from '../src/perf-data'
 
-const ENTITY_KINDS = ['line', 'polyline', 'circle', 'arc', 'ellipse'] as const
+const ENTITY_KINDS = [
+  'line',
+  'polyline',
+  'spline',
+  'circle',
+  'arc',
+  'ellipse',
+] as const
 const ENTITY_TYPES = new Set(ENTITY_KINDS)
 
 describe('performance-test random data', () => {
@@ -46,6 +53,13 @@ describe('performance-test random data', () => {
       expect(polyline.points.length).toBeLessThanOrEqual(6)
     }
 
+    const splines = entities.filter((entity) => entity.type === 'spline')
+    expect(splines.length).toBeGreaterThan(0)
+    for (const spline of splines) {
+      expect(spline.points.length).toBeGreaterThanOrEqual(3)
+      expect(spline.points.length).toBeLessThanOrEqual(6)
+    }
+
     const circles = entities.filter((entity) => entity.type === 'circle')
     for (const circle of circles) {
       expect(circle.radius).toBeGreaterThan(0)
@@ -71,7 +85,7 @@ describe('performance-test random data', () => {
           expect(point[1]).toBeGreaterThanOrEqual(PERF_WORLD.minY - margin)
           expect(point[1]).toBeLessThanOrEqual(PERF_WORLD.maxY + margin)
         }
-      } else if (entity.type === 'polyline') {
+      } else if (entity.type === 'polyline' || entity.type === 'spline') {
         for (const point of entity.points) {
           expect(point[0]).toBeGreaterThanOrEqual(PERF_WORLD.minX - margin)
           expect(point[0]).toBeLessThanOrEqual(PERF_WORLD.maxX + margin)

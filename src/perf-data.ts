@@ -20,6 +20,7 @@ type PerfEntityType = CadEntityData['type']
 const PERF_ENTITY_TYPES: readonly PerfEntityType[] = [
   'line',
   'polyline',
+  'spline',
   'circle',
   'arc',
   'ellipse',
@@ -136,6 +137,26 @@ export function createRandomPerfEntities(
         points.push([
           x + between(random, -26, 26),
           y + between(random, -26, 26),
+        ])
+      }
+      entities.push({
+        id,
+        type,
+        points,
+        closed: random() < 0.35,
+        style,
+      })
+      continue
+    }
+
+    if (type === 'spline') {
+      const [x, y] = randomPoint(random)
+      const points: [number, number][] = []
+      const pointCount = 3 + Math.floor(random() * 4)
+      for (let pointIndex = 0; pointIndex < pointCount; pointIndex += 1) {
+        points.push([
+          x + between(random, -30, 30),
+          y + between(random, -30, 30),
         ])
       }
       entities.push({
