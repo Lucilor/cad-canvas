@@ -1,4 +1,4 @@
-import { Group, Leafer, Path, type IUI } from 'leafer-ui'
+import { Group, Leafer, Path, UI, type IUI } from 'leafer-ui'
 import '@leafer-in/scale-fixed'
 import '@leafer-in/viewport'
 
@@ -63,6 +63,7 @@ import {
   resetCadBlockDefinitionIds,
 } from './blocks'
 import {
+  isFillVisible,
   resolveCadStyle,
   selectionDelta,
   type CadResolvedStyle,
@@ -89,6 +90,8 @@ import type {
   CadDocumentProperties,
   CadEntitiesChangeEvent,
   CadEntityData,
+  CadEntityRenderer,
+  CadEntityRenderResult,
   CadEntityInteractionEvent,
   CadEntityInput,
   CadGroupInput,
@@ -259,6 +262,13 @@ function validateEventHandlers(value: unknown): CadCanvasEventHandlers {
     }
   }
   return value as CadCanvasEventHandlers
+}
+
+function validateEntityRenderer(value: unknown): CadEntityRenderer | undefined {
+  if (value !== undefined && typeof value !== 'function') {
+    throw new TypeError('CadCanvas entityRenderer must be a function')
+  }
+  return value as CadEntityRenderer | undefined
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -639,6 +649,8 @@ export class CadCanvas {
   private readonly overlayLayer: Group
   /** Native Leafer views used for rendering, bounds and picking. */
   private readonly entityViews = new Map<string, CadEntityView>()
+  /** IDs whose built-in view was replaced or extended by the custom renderer. */
+  private readonly customEntityIds = new Set<string>()
   private readonly resizeObserver: ResizeObserver
   private readonly abortController = new AbortController()
   private readonly eventEmitter = new CadEventEmitter()
@@ -653,6 +665,7 @@ export class CadCanvas {
   private entities: CadEntity[] = []
   private defaultStyle: Partial<CadStyle>
   private stateStyles: CadStateStyles
+  private entityRenderer: CadEntityRenderer | undefined
   private autoInvertColor: CadAutoInvertColor
   private autoInvertReferenceRgb: CadRgbColor | undefined
   private autoInvertThreshold: number
@@ -713,6 +726,7 @@ export class CadCanvas {
       backgroundRgb,
     )
     const eventHandlers = validateEventHandlers(options.on)
+    const entityRenderer = validateEntityRenderer(options.entityRenderer)
     for (const action of createCadBuiltInActions()) {
       this.actionRegistry.register(action)
     }
@@ -799,6 +813,7 @@ export class CadCanvas {
     this.backgroundRgb = backgroundRgb
     this.interaction = interaction
     this.eventHandlers = eventHandlers
+    this.entityRenderer = entityRenderer
     this.blockDefinitions = organization.blocks
     this.nextGroupNumber = organization.nextGroupNumber
     this.nextBlockInstanceNumber = organization.nextBlockInstanceNumber
@@ -815,7 +830,15 @@ export class CadCanvas {
     // Point the viewport plugin at our Y-up layer instead of the Leafer root.
     leafer.zoomLayer = this.viewportLayer
     this.lastViewport = this.getViewport()
-    this.renderEntities()
+    try {
+      this.renderEntities()
+    } catch (error) {
+      // A custom renderer can throw or return an invalid value during the
+      // first render. Do not leave an owned host behind in that case.
+      leafer.destroy(true)
+      host.remove()
+      throw error
+    }
 
     if (requestedViewport !== undefined) {
       this.applyViewport({
@@ -946,6 +969,7 @@ export class CadCanvas {
       autoInvertColor: this.getAutoInvertColor(),
       defaultStyle: this.getDefaultStyle(),
       stateStyles: this.getStateStyles(),
+      entityRenderer: this.getEntityRenderer(),
       interaction: this.getInteractionOptions(),
       viewport: this.getViewport(),
       contextMenuButtons: this.contextMenuRegistry.list(),
@@ -1856,6 +1880,30 @@ export class CadCanvas {
     return cloneStateStyles(this.stateStyles)
   }
 
+  /** Returns the active custom entity renderer, or `undefined` when none is set. */
+  getEntityRenderer(): CadEntityRenderer | undefined {
+    this.assertAlive()
+    return this.entityRenderer
+  }
+
+  /**
+   * Replaces the custom entity renderer and re-renders current entities.
+   * Pass `undefined` to restore the built-in renderer.
+   */
+  setEntityRenderer(entityRenderer?: CadEntityRenderer): void {
+    this.assertAlive()
+    const next = validateEntityRenderer(entityRenderer)
+    if (next === this.entityRenderer) return
+    const previous = this.entityRenderer
+    this.entityRenderer = next
+    try {
+      this.renderEntities()
+    } catch (error) {
+      this.entityRenderer = previous
+      throw error
+    }
+  }
+
   /** Returns the active boolean or detailed automatic color-inversion setting. */
   getAutoInvertColor(): CadAutoInvertColor {
     this.assertAlive()
@@ -2751,97 +2799,155 @@ export class CadCanvas {
   }
 
   private renderEntities(): void {
-    this.worldLayer.clear()
-    this.entityViews.clear()
+    const views = new Map<string, CadEntityView>()
+    const customEntityIds = new Set<string>()
+    const nodesToRender: UI[] = []
+    const renderer = this.entityRenderer
 
     for (const entity of this.entities) {
       if (!this.isEntityRendered(entity)) continue
 
-      if (entity instanceof CadDimension) {
-        const view = entity.element.clone() as unknown as Group
-        view.updateLayout()
-        view.set({ name: entity.id, hittable: false })
-        for (const child of view.children) {
-          const childName = child.name ?? ''
-          const component =
-            childName === 'dimension-text'
-              ? entity.textStyle
-              : childName.startsWith('arrow-')
-                ? entity.arrowStyle
-                : childName.startsWith('extension-line-')
-                  ? entity.extensionLineStyle
-                  : entity.dimensionLineStyle
-          const componentStyle = this.resolveEffectiveComponentStyle(
-            entity,
-            component,
-          )
-          child.set(
-            childName === 'dimension-text'
-              ? {
-                  opacity: componentStyle.opacity,
-                  hittable: false,
-                  stroke: undefined,
-                  fill: componentStyle.fill ?? componentStyle.stroke,
-                }
-              : {
-                  opacity: componentStyle.opacity,
-                  hittable: false,
-                  stroke: componentStyle.stroke,
-                  strokeWidth: componentStyle.strokeWidth,
-                  strokeScaleFixed: true,
-                  strokeAlign: 'center',
-                  strokeCap: strokeCapFor(componentStyle.lineCap),
-                  strokeJoin: componentStyle.lineJoin,
-                  ...(childName.startsWith('arrow-') &&
-                  (entity.arrow?.type ?? 'closed') === 'closed'
-                    ? { fill: componentStyle.fill ?? componentStyle.stroke }
-                    : {}),
-                },
-          )
-        }
-        this.entityViews.set(entity.id, view as unknown as CadEntityView)
-        this.worldLayer.add(view)
+      const view = this.createDefaultEntityView(entity)
+      // Keep the built-in view as the geometry reference for bounds and
+      // hit-testing even when custom artwork replaces it on screen.
+      views.set(entity.id, view)
+
+      if (renderer === undefined) {
+        nodesToRender.push(view as unknown as UI)
         continue
       }
 
-      const style = this.resolveEffectiveStyle(entity)
-      const fillable =
-        entity.type === 'circle' ||
-        entity.type === 'ellipse' ||
-        (entity instanceof CadPolyline && entity.closed) ||
-        (entity instanceof CadSpline && entity.closed)
-      const fill =
-        style.fill === undefined || !fillable ? {} : { fill: style.fill }
-      // A native Leafer clone keeps the entity's element separate from its view.
-      const view = entity.element.clone() as unknown as CadEntityView
-      view.updateLayout()
-      const commonStyle = {
-        name: entity.id,
-        opacity: style.opacity,
-        hittable: false,
-      }
-      view.set(
-        entity.type === 'mtext'
-          ? {
-              ...commonStyle,
-              stroke: undefined,
-              fill: style.fill ?? style.stroke,
-            }
-          : {
-              ...commonStyle,
-              stroke: style.stroke,
-              strokeWidth: style.strokeWidth,
-              strokeScaleFixed: true,
-              strokeAlign: 'center',
-              strokeCap: strokeCapFor(style.lineCap),
-              strokeJoin: style.lineJoin,
-              ...fill,
-            },
+      const result = this.readEntityRenderResult(
+        renderer({
+          entity,
+          defaultView: view as unknown as IUI,
+          style: this.resolveEffectiveStyle(entity),
+          canvas: this,
+        }),
+        entity,
       )
-      this.entityViews.set(entity.id, view)
-      this.worldLayer.add(view as unknown as IUI)
+      if (result === null) {
+        nodesToRender.push(view as unknown as UI)
+        continue
+      }
+
+      customEntityIds.add(entity.id)
+      for (const node of result) node.set({ hittable: false })
+      if (result.length === 1) {
+        nodesToRender.push(result[0])
+      } else if (result.length > 1) {
+        const group = new Group({ name: entity.id, hittable: false })
+        for (const node of result) group.add(node)
+        nodesToRender.push(group)
+      }
     }
+
+    // Commit only after every renderer has succeeded. A throwing renderer or
+    // an invalid return value leaves the current scene untouched.
+    this.worldLayer.clear()
+    this.entityViews.clear()
+    this.customEntityIds.clear()
+    for (const [id, view] of views) this.entityViews.set(id, view)
+    for (const id of customEntityIds) this.customEntityIds.add(id)
+    for (const node of nodesToRender) this.worldLayer.add(node)
     this.renderOverlay()
+  }
+
+  private createDefaultEntityView(entity: CadEntity): CadEntityView {
+    if (entity instanceof CadDimension) {
+      const view = entity.element.clone() as unknown as Group
+      view.updateLayout()
+      view.set({ name: entity.id, hittable: false })
+      for (const child of view.children) {
+        const childName = child.name ?? ''
+        const component =
+          childName === 'dimension-text'
+            ? entity.textStyle
+            : childName.startsWith('arrow-')
+              ? entity.arrowStyle
+              : childName.startsWith('extension-line-')
+                ? entity.extensionLineStyle
+                : entity.dimensionLineStyle
+        const componentStyle = this.resolveEffectiveComponentStyle(
+          entity,
+          component,
+        )
+        child.set(
+          childName === 'dimension-text'
+            ? {
+                opacity: componentStyle.opacity,
+                hittable: false,
+                stroke: undefined,
+                fill: componentStyle.fill ?? componentStyle.stroke,
+              }
+            : {
+                opacity: componentStyle.opacity,
+                hittable: false,
+                stroke: componentStyle.stroke,
+                strokeWidth: componentStyle.strokeWidth,
+                strokeScaleFixed: true,
+                strokeAlign: 'center',
+                strokeCap: strokeCapFor(componentStyle.lineCap),
+                strokeJoin: componentStyle.lineJoin,
+                ...(childName.startsWith('arrow-') &&
+                (entity.arrow?.type ?? 'closed') === 'closed'
+                  ? { fill: componentStyle.fill ?? componentStyle.stroke }
+                  : {}),
+              },
+        )
+      }
+      return view as unknown as CadEntityView
+    }
+
+    const style = this.resolveEffectiveStyle(entity)
+    const fillable =
+      entity.type === 'circle' ||
+      entity.type === 'ellipse' ||
+      (entity instanceof CadPolyline && entity.closed) ||
+      (entity instanceof CadSpline && entity.closed)
+    const fill =
+      style.fill === undefined || !fillable ? {} : { fill: style.fill }
+    // A native Leafer clone keeps the entity's element separate from its view.
+    const view = entity.element.clone() as unknown as CadEntityView
+    view.updateLayout()
+    const commonStyle = {
+      name: entity.id,
+      opacity: style.opacity,
+      hittable: false,
+    }
+    view.set(
+      entity.type === 'mtext'
+        ? {
+            ...commonStyle,
+            stroke: undefined,
+            fill: style.fill ?? style.stroke,
+          }
+        : {
+            ...commonStyle,
+            stroke: style.stroke,
+            strokeWidth: style.strokeWidth,
+            strokeScaleFixed: true,
+            strokeAlign: 'center',
+            strokeCap: strokeCapFor(style.lineCap),
+            strokeJoin: style.lineJoin,
+            ...fill,
+          },
+    )
+    return view
+  }
+
+  private readEntityRenderResult(
+    result: CadEntityRenderResult | unknown,
+    entity: CadEntity,
+  ): readonly UI[] | null {
+    if (result === undefined || result === null) return null
+    const nodes = result instanceof UI ? [result] : result
+    if (!Array.isArray(nodes) || !nodes.every((node) => node instanceof UI)) {
+      throw new TypeError(
+        `CadCanvas entityRenderer for entity "${entity.id}" must return a Leafer UI node, an array of nodes, or null/undefined`,
+      )
+    }
+    return nodes as UI[]
   }
 
   private getEntityById(id: string): CadEntity | undefined {
@@ -3077,12 +3183,21 @@ export class CadCanvas {
       }
       const view = this.entityViews.get(entity.id)
       if (!view) continue
-      if (entity instanceof CadDimension) {
+      const custom = this.customEntityIds.has(entity.id)
+      if (entity instanceof CadDimension || custom) {
+        const includeFill =
+          custom &&
+          (entity.type === 'circle' ||
+            entity.type === 'ellipse' ||
+            (entity instanceof CadPolyline && entity.closed) ||
+            (entity instanceof CadSpline && entity.closed)) &&
+          isFillVisible(this.resolveEffectiveStyle(entity))
         if (
           hitTestEntity(
             entity.toObject(),
             point,
             this.interaction.hitTolerance / this.getViewport().zoom,
+            includeFill ? { includeFill: true } : undefined,
           )
         ) {
           return entity

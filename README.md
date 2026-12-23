@@ -20,6 +20,7 @@
 - **背景自适应颜色**：`autoInvertColor` 默认为 `false`（关闭），设为 `true` 或传入 `{ referenceColor?, threshold? }` 可启用并配置。最终解析出的描边/填充颜色（包括 CAD 颜色、默认样式、实体样式、状态样式以及标注文本与箭头等组件）与参考颜色的 WCAG 对比度低于阈值（默认 1.2）时，会自动翻转为 RGB 补色；若补色仍然过近（例如中灰色背景）则改用黑或白。参考颜色默认为画布背景 `background`，可用 `referenceColor` 指定其他不透明 CSS 颜色。`getAutoInvertColor()` / `setAutoInvertColor(value)` 可在运行时读取或更新。
 - **CAD 坐标系**：`[x, y]` 为 CAD 单位，Y 轴向上；屏幕 Y 轴向内翻转只发生在渲染边界。
 - **分层样式**：`defaultStyle` → 实体 `style`（若未显式给出 `style.stroke`，可用实体 `color` 解析出的颜色覆盖）→ 画布级 `stateStyles` → 实体级 `hoverStyle`/`selectedStyle`/`draggingStyle` 逐字段合并；线宽以 CSS 像素计，缩放时保持清晰。
+- **自定义实体渲染**：`entityRenderer` 回调可基于实体几何和 `properties` 返回自己的 Leafer UI 节点，例如在每根线上方绘制 `properties.name`。回调会取得已经过默认样式、CAD 颜色、状态样式和背景自适应处理的 `style`；返回 `undefined`/`null` 保留内置视图，返回节点或节点数组则替换显示。自定义装饰不改变命中、框选和适应视图所用的 CAD 几何，并可通过 `setEntityRenderer()` 在运行时替换或恢复内置渲染。
 - **类型化事件与自定义派发**：通过构造选项 `on` 或 `canvas.on()` / `once()` 订阅指针交互、选择、实体变更、视口、文档、图层、块、剪贴板、样式、交互设置、动作、自定义按钮变化和右键菜单请求；`off()` 移除监听器，`emit()` 可派发应用自定义事件。所有内置操作完成后都会派发对应事件，拖动事件的 `affectedIds` 会列出一起移动的全部成员。
 - **性能测试页**：访问 `/perf.html`（演示页顶栏有入口），新增与删除的批量数量可分别设置为 1–50,000，并提供 1k、5k、10k、25k、50k 快捷预设；悬停、单击、双击、拖动、框选和右键交互可逐项开启，实时显示实体总数、`CadCanvas.render()` 耗时与生成/采样耗时。
 - **视口操作**：滚轮以光标为中心缩放，`Space` + 拖拽或按住鼠标中键拖拽平移；缩放范围 1%–25600%。
@@ -309,6 +310,62 @@ const canvas = new CadCanvas(host, {
 
 完整合并顺序为：`defaultStyle` → `entity.style` → 悬停层的 `stateStyles.hover` → `entity.hoverStyle` → 选中层的 `stateStyles.selected` → `entity.selectedStyle` → 拖动层的 `stateStyles.dragging` → `entity.draggingStyle`。状态可以同时生效（例如悬停在一个已选中的实体上），后面的层按字段覆盖前面的层；因此拖动样式优先级最高。所有层都是可选的，未提供的字段沿用上一层。
 
+### 自定义渲染
+
+通过构造选项 `entityRenderer`，可以用实体自身的几何或 `properties` 决定它在画布中的 Leafer UI 显示。渲染器每次重绘都会收到 `CadEntityRenderContext`，其中 `defaultView` 是按当前样式准备好的内置视图，`style` 是包含交互状态和自动颜色翻转的最终解析样式：
+
+```ts
+import { CadCanvas, CadLine } from '@lucilor/cad-canvas'
+import { Text } from 'leafer-ui'
+
+const line = new CadLine({
+  start: [0, 0],
+  end: [500, 0],
+  properties: { name: '主梁' }, // 自定义业务属性放在 properties 中
+})
+
+const canvas = new CadCanvas(host, {
+  entities: [line],
+  entityRenderer: ({ entity, defaultView, style }) => {
+    if (!(entity instanceof CadLine)) return defaultView
+
+    const [startX, startY] = entity.start
+    const [endX, endY] = entity.end
+    return [
+      defaultView,
+      new Text({
+        text: String(entity.properties?.name ?? ''),
+        x: (startX + endX) / 2,
+        y: (startY + endY) / 2 + 12,
+        // CAD 的 Y 向上，Leafer Text 的局部 Y 向下；翻转后文字保持正立
+        scaleY: -1,
+        around: 'center',
+        fill: style.stroke,
+      }),
+    ]
+  },
+})
+```
+
+```ts
+interface CadEntityRenderContext {
+  entity: CadEntity // 当前实体实例，只读使用；修改画布实体请走 CRUD API
+  defaultView: IUI // 已按当前样式处理的 Leafer 内置视图
+  style: CadResolvedStyle // { stroke, fill, strokeWidth, lineCap, lineJoin, opacity }
+  canvas: CadCanvas // 当前画布
+}
+
+type CadEntityRenderResult = IUI | readonly IUI[] | null | undefined | void
+type CadEntityRenderer = (context: CadEntityRenderContext) => CadEntityRenderResult
+```
+
+- **返回值**：返回 `IUI` 节点时会替换内置视图；返回多个节点时，它们会被放进一个以实体 `id` 命名的组。返回 `undefined` 或 `null` 保留 `defaultView`；返回空数组 `[]` 表示只绘制几何参考、不显示任何节点。单节点、数组中的每个节点以及包装组都会被设为 `hittable: false`。
+- **节点所有权与重绘**：每次回调都应创建新节点，或直接返回本次的 `defaultView`；不要把同一个 Leafer 节点实例缓存后反复返回或跨实体复用。回调会在构造、`render()`、增删改实体、样式或选择状态变化等需要重建实体显示时再次调用。隐藏实体和隐藏图层不调用渲染器；克隆画布会保留渲染器函数。
+- **样式**：`style` 已经合并默认样式、实体样式、CAD 颜色、状态样式和 `autoInvertColor`。例如选中实体时，渲染器会收到 `stateStyles.selected` / `selectedStyle` 覆盖后的颜色与线宽，可据此重绘标签或装饰。
+- **交互与几何**：自定义节点只负责显示，指针命中、填充拾取、框选和 `fitToView()` 仍使用原 CAD 几何；标签等装饰不会改变命中区域。即使渲染器返回 `[]`，该实体仍按原几何可被选中。需要让自定义闭合形状在内部可拾取时，请设置实际生效的 `style.fill`（或状态样式填充）。
+- **运行时切换**：`canvas.getEntityRenderer()` 返回当前函数（未设置时为 `undefined`）；`canvas.setEntityRenderer(renderer)` 替换并立即重绘，`canvas.setEntityRenderer(undefined)` 恢复全部内置视图。传入非函数会抛 `TypeError`；回调抛出错误或返回非 Leafer UI 节点时会抛 `TypeError`，并保留上一个完成渲染的场景（在 `setEntityRenderer()` 中还会保留原渲染器）。构造阶段的回调错误会清理已创建的宿主 DOM 后再抛出。
+- **持久化**：渲染器是运行时配置，不写入 `exportDocument()` / `exportToJson()`；实体名称等业务数据仍应放在 `properties` 中，这样导入导出后配合重新传入的 `entityRenderer` 即可恢复显示。
+
 ### CAD 图层与颜色
 
 图层表与实体列表相互独立：每个实体通过 `layer` 引用图层名（默认 `'0'`）。创建画布时可通过 `layers` 提供初始图层表；未显式提供 `'0'` 时，会自动补一个 ACI 7 的默认层。图层不会由 `render()` 自动创建，实体引用未知图层会抛 `RangeError`。
@@ -367,6 +424,7 @@ interface CadCanvasOptions {
   defaultStyle?: Partial<CadStyle>
   viewport?: Partial<CadViewport>
   stateStyles?: CadStateStyles
+  entityRenderer?: CadEntityRenderer // 自定义每个实体的 Leafer UI 显示
   interaction?: boolean | CadInteractionOptions
   on?: CadCanvasEventHandlers
   contextMenuButtons?: readonly CadContextMenuButton[] // 追加在内置菜单之后的自定义按钮
@@ -409,6 +467,7 @@ interface CadViewport {
 - **`getLayers()` / `getLayer(name)` / `addLayer(layer)` / `updateLayer(name, update)` / `removeLayer(name)`**：读取或维护命名图层；详见“CAD 图层与颜色”。
 - **`setDefaultStyle(style)` / `getDefaultStyle()`**：替换或读取默认样式；设置后会重新渲染当前实体并派发 `styleChange`。
 - **`setStateStyles(styles)` / `getStateStyles()`**：替换或读取画布级交互状态样式；入参与返回值都会防御性复制，设置成功后派发 `styleChange`。
+- **`getEntityRenderer()` / `setEntityRenderer(renderer?)`**：读取当前自定义实体渲染器，或在运行时替换并立即重绘；传 `undefined` 恢复内置视图，非法入参或替换失败不会丢失原渲染器与场景。详见“自定义渲染”。
 - **`getInteractionOptions()` / `setInteractionOptions(options)`**：读取当前完整的交互开关，或运行时局部更新；更新会先取消正在进行的拖动/框选，完成后派发 `interactionChange`。
 - **`getSelectedIds()` / `setSelectedIds(ids)` / `clearSelection()`**：读取按选择顺序排列的 id，或编程设置/清空选择。选中任一成员时会自动扩展到整个编组或块实例；未知 id 抛 `RangeError`。编程设置和组织操作引起的选择变化也会触发 `selectionChange`，其 `originalEvent` 为 `null`。
 - **`on(type, listener)` / `once(type, listener)` / `off(type, listener?)` / `emit(type, payload?)`**：订阅、一次性订阅、移除监听器或派发自定义事件。`on()` / `once()` 返回幂等的取消订阅函数；`off(type)` 移除该类型的全部监听器，省略 `listener` 时不会报错。`destroy()` 之后不能再订阅或派发，也不能调用状态或绘制方法（`off()` 仍可安全调用）。详见“事件 API 与自定义事件”。

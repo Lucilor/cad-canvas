@@ -4,6 +4,9 @@ import type { CadColor, CadColorInput, CadSerializedColor } from './color'
 import type { CadContextMenuButton, CadContextMenuData } from './contextMenu'
 import type { CadActionConfig } from './actions'
 import type { CadLayer } from './CadLayer'
+import type { CadCanvas } from './CadCanvas'
+import type { CadResolvedStyle } from './interaction'
+import type { IUI } from 'leafer-ui'
 
 export type CadPoint = [x: number, y: number]
 
@@ -737,6 +740,34 @@ export interface CadAutoInvertColorOptions {
 /** Enables/disables automatic color inversion, or tunes its reference and threshold. */
 export type CadAutoInvertColor = boolean | CadAutoInvertColorOptions
 
+/** Context passed to a custom entity renderer for the entity being drawn. */
+export interface CadEntityRenderContext {
+  /** Internal entity instance. Read its geometry and `properties` as data. */
+  readonly entity: CadEntity
+  /**
+   * The built-in styled view. Return it (alone or with additional nodes) to
+   * keep the default drawing, or omit it to replace the default drawing.
+   */
+  readonly defaultView: IUI
+  /** Resolved style for this render pass, including active interaction states. */
+  readonly style: CadResolvedStyle
+  /** The owning canvas, for example to convert CAD coordinates to screen pixels. */
+  readonly canvas: CadCanvas
+}
+
+/**
+ * Returning a Leafer UI node (or a flat array of nodes) replaces the built-in
+ * entity view. Returning `null` or `undefined` keeps the built-in view; an
+ * empty array draws nothing. Each call must return fresh nodes.
+ */
+export type CadEntityRenderResult =
+  IUI | readonly IUI[] | null | undefined | void
+
+/** Customizes how an entity is drawn without changing its CAD geometry. */
+export type CadEntityRenderer = (
+  context: CadEntityRenderContext,
+) => CadEntityRenderResult
+
 export interface CadCanvasOptions {
   /** Canvas UUID. Generated when omitted. */
   id?: string
@@ -771,6 +802,11 @@ export interface CadCanvasOptions {
   contextMenuButtons?: readonly CadContextMenuButton[]
   /** Actions with an optional keyboard shortcut and/or entity context-menu item. */
   actions?: readonly CadActionConfig[]
+  /**
+   * Optional custom entity renderer. Return nodes to replace an entity's
+   * built-in view, or `null`/`undefined` to use the default view.
+   */
+  entityRenderer?: CadEntityRenderer
 }
 
 /** Version 1 of the portable CAD document format. */

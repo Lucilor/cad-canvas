@@ -52,6 +52,7 @@ export {
   type CadUnitEntity,
 } from './cad/selection'
 export type { CadBounds } from './cad/geometry'
+export type { CadResolvedStyle } from './cad/interaction'
 export {
   invokeCadContextMenuAction,
   isCadResolvedContextMenuSeparatorData,
@@ -160,6 +161,9 @@ export type {
   CadEntityInteractionEvent,
   CadEntityInput,
   CadEntityInputData,
+  CadEntityRenderContext,
+  CadEntityRenderer,
+  CadEntityRenderResult,
   CadEntityType,
   CadEllipseInputData,
   CadGroupInput,
