@@ -15,9 +15,12 @@ import {
   type CadBoxSelectEvent,
   type CadCanvasEventHandlers,
   type CadCanvasEventName,
+  type CadContextMenuData,
+  type CadContextMenuRequestEvent,
   type CadEntity,
   type CadPoint,
   type CadSelectionChangeEvent,
+  isCadResolvedContextMenuSeparatorData,
 } from '../index'
 import {
   applyEntityStylePreset,
@@ -91,6 +94,12 @@ export interface Coordinates {
   y: string
 }
 
+export interface ContextMenuState {
+  data: CadContextMenuData
+  x: number
+  y: number
+}
+
 export interface CadDemoActions {
   selectTarget(id: string): void
   applyTransform(action: TransformAction): void
@@ -111,6 +120,8 @@ export interface CadDemoActions {
   zoomIn(): void
   zoomOut(): void
   fitView(): void
+  invokeContextMenuAction(id: string): void
+  dismissContextMenu(): void
 }
 
 export interface CadDemoState {
@@ -130,6 +141,7 @@ export interface CadDemoState {
   coordinates: Coordinates
   zoomPercent: number
   importing: boolean
+  contextMenu: ContextMenuState | null
 }
 
 export interface CadDemoModel extends CadDemoState {
@@ -156,6 +168,7 @@ export function useCadDemo(): CadDemoModel {
   const layerColorIndicesRef = useRef(new Map<string, number>())
   const pillTimerRef = useRef<number | null>(null)
   const pillTextRef = useRef('')
+  const contextMenuRef = useRef<ContextMenuState | null>(null)
 
   const [actions, setActions] = useState<CadDemoActions | null>(null)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
@@ -190,6 +203,7 @@ export function useCadDemo(): CadDemoModel {
   })
   const [zoomPercent, setZoomPercent] = useState(100)
   const [importing, setImporting] = useState(false)
+  const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null)
 
   useEffect(() => {
     const host = hostRef.current
@@ -224,6 +238,8 @@ export function useCadDemo(): CadDemoModel {
     setStylePreset('neon')
     setFeedback({ message: '尚未导入或导出', state: 'idle' })
     setImporting(false)
+    contextMenuRef.current = null
+    setContextMenu(null)
 
     let pendingViewportFrame: number | null = null
     let disposed = false
@@ -260,6 +276,29 @@ export function useCadDemo(): CadDemoModel {
       }
       pillTimerRef.current = null
       setPill((current) => ({ ...current, visible: false }))
+    }
+
+    function openContextMenu(event: CadContextMenuRequestEvent): void {
+      if (
+        !event.items.some(
+          (item) => !isCadResolvedContextMenuSeparatorData(item),
+        )
+      ) {
+        closeContextMenu()
+        return
+      }
+      const next: ContextMenuState = {
+        data: { context: event.context, items: event.items },
+        x: event.context.originalEvent.clientX,
+        y: event.context.originalEvent.clientY,
+      }
+      contextMenuRef.current = next
+      setContextMenu(next)
+    }
+
+    function closeContextMenu(): void {
+      contextMenuRef.current = null
+      setContextMenu(null)
     }
 
     function refreshViewport(): void {
@@ -864,6 +903,9 @@ export function useCadDemo(): CadDemoModel {
           )
           showPill(`右键菜单 · ${target.label}`)
         },
+        contextMenuRequest: (event) => {
+          openContextMenu(event)
+        },
         entitiesChange: () => {
           refreshTransformOptions()
           syncLayers()
@@ -895,6 +937,7 @@ export function useCadDemo(): CadDemoModel {
       subscribe('drag', handlers.drag)
       subscribe('dragEnd', handlers.dragEnd)
       subscribe('contextMenu', handlers.contextMenu)
+      subscribe('contextMenuRequest', handlers.contextMenuRequest)
       subscribe('boxSelect', handlers.boxSelect)
       subscribe('selectionChange', handlers.selectionChange)
       subscribe('entitiesChange', handlers.entitiesChange)
@@ -1091,6 +1134,15 @@ export function useCadDemo(): CadDemoModel {
       zoomIn: () => zoomBy(1.25),
       zoomOut: () => zoomBy(0.8),
       fitView: fitVisible,
+      invokeContextMenuAction: (id) => {
+        const menu = contextMenuRef.current
+        if (!menu) return
+        closeContextMenu()
+        if (menu.data.context.canvas === canvas) {
+          canvas.invokeContextMenuAction(id, menu.data.context)
+        }
+      },
+      dismissContextMenu: closeContextMenu,
     }
 
     refreshTransformOptions()
@@ -1194,6 +1246,7 @@ export function useCadDemo(): CadDemoModel {
         pillTimerRef.current = null
       }
       canvasRef.current = null
+      contextMenuRef.current = null
       canvas.destroy()
     }
   }, [])
@@ -1217,5 +1270,6 @@ export function useCadDemo(): CadDemoModel {
     coordinates,
     zoomPercent,
     importing,
+    contextMenu,
   }
 }

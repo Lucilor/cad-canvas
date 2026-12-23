@@ -2,6 +2,7 @@ import { useCadDemo } from './useCadDemo'
 import { TopBar } from './TopBar'
 import { Sidebar } from './Sidebar'
 import { Stage } from './Stage'
+import { ContextMenu } from './ContextMenu'
 
 export function App() {
   const demo = useCadDemo()
@@ -29,6 +30,13 @@ export function App() {
           onFit={() => actions?.fitView()}
         />
       </main>
+      {actions ? (
+        <ContextMenu
+          menu={demo.contextMenu}
+          onAction={actions.invokeContextMenuAction}
+          onClose={actions.dismissContextMenu}
+        />
+      ) : null}
     </div>
   )
 }

@@ -53,8 +53,15 @@ export {
 } from './cad/selection'
 export type { CadBounds } from './cad/geometry'
 export {
+  invokeCadContextMenuAction,
+  isCadResolvedContextMenuSeparatorData,
+  resolveCadContextMenuData,
   resolveCadContextMenuItems,
+  type CadContextMenuData,
+  type CadResolvedContextMenuDataItem,
+  type CadResolvedContextMenuEntry,
   type CadResolvedContextMenuItem,
+  type CadResolvedContextMenuSeparatorData,
   type CadContextMenuActionContext,
   type CadContextMenuButton,
   type CadContextMenuContext,
@@ -198,5 +205,6 @@ export type {
   CadActionsChangeAction,
   CadActionsChangeEvent,
   CadContextMenuButtonsChangeEvent,
+  CadContextMenuRequestEvent,
   CadDestroyEvent,
 } from './cad/types'

@@ -8,10 +8,14 @@ import type { CadEntity } from './entities/CadEntity'
 import { CadDimension } from './entities/CadDimension'
 import { hitTestEntity } from './hit-test'
 import {
-  CadContextMenuController,
   CadContextMenuRegistry,
+  invokeCadContextMenuAction,
+  isCadResolvedContextMenuSeparatorData,
   isReservedCadContextMenuId,
+  resolveCadContextMenuData,
   type CadContextMenuButton,
+  type CadContextMenuContext,
+  type CadContextMenuData,
   type CadContextMenuItem,
   type CadRegisterContextMenuButtonOptions,
 } from './contextMenu'
@@ -662,7 +666,6 @@ export class CadCanvas {
   private hoveredIds = new Set<string>()
   private selection = new Set<string>()
   private readonly contextMenuRegistry = new CadContextMenuRegistry()
-  private readonly contextMenuController = new CadContextMenuController()
   private readonly actionRegistry = new CadActionRegistry()
   private clipboard: CadClipboardSnapshot | null = null
   private gesture: PointerGesture | null = null
@@ -769,7 +772,7 @@ export class CadCanvas {
         },
         pointer: {
           // Keep the browser menu available when CadCanvas has no visible
-          // items. onContextMenu calls preventDefault() when it opens a menu.
+          // items. onContextMenu calls preventDefault() when data is emitted.
           preventDefaultMenu: false,
         },
       })
@@ -851,7 +854,6 @@ export class CadCanvas {
    */
   resetIds(): this {
     this.assertAlive()
-    this.contextMenuController.close(false)
     const hadClipboard = this.clipboard !== null
     this.clipboard = null
     const previousSelection = new Set(this.selection)
@@ -1020,7 +1022,6 @@ export class CadCanvas {
     const resetId = readCadCloneOptions(options, 'Document import')
     const normalized = normalizeCadDocument(document)
     const nextDocument = resetId ? resetCadDocumentIds(normalized) : normalized
-    this.contextMenuController.close(false)
     const layers = new Map<string, CadLayer>()
     for (const data of nextDocument.layers) {
       layers.set(data.name, new CadLayer(data))
@@ -1139,7 +1140,6 @@ export class CadCanvas {
     this.assertAlive()
     const next = createCadEntities(entities)
     assertKnownLayers(next, this.layers)
-    this.contextMenuController.close(false)
     this.finishGestureForRender()
 
     this.unbindIdentityListeners(this.entities)
@@ -1245,7 +1245,6 @@ export class CadCanvas {
     this.assertAlive()
     const removed = this.contextMenuRegistry.unregister(id)
     if (removed) {
-      this.contextMenuController.close(false)
       this.emit('contextMenuButtonsChange', {
         type: 'contextMenuButtonsChange',
         action: 'unregister',
@@ -1254,6 +1253,32 @@ export class CadCanvas {
       })
     }
     return removed
+  }
+
+  /**
+   * Resolves the built-in and custom context-menu entries for a context as
+   * serialisable data. No UI is created and no DOM is touched.
+   */
+  getContextMenuData(context: CadContextMenuContext): CadContextMenuData {
+    this.assertAlive()
+    return resolveCadContextMenuData(context, this.contextMenuButtons())
+  }
+
+  /**
+   * Executes one resolved context-menu entry by id. Returns `false` when the
+   * entry is unavailable or disabled. This is what an externally rendered
+   * menu calls after the user chooses an item.
+   */
+  invokeContextMenuAction(id: string, context: CadContextMenuContext): boolean {
+    this.assertAlive()
+    return invokeCadContextMenuAction(id, context, this.contextMenuButtons())
+  }
+
+  private contextMenuButtons(): CadContextMenuButton[] {
+    return [
+      ...this.contextMenuRegistry.list(),
+      ...this.actionRegistry.menuButtons(),
+    ]
   }
 
   /**
@@ -1290,7 +1315,6 @@ export class CadCanvas {
     return () => {
       if (!active || !dispose()) return false
       active = false
-      this.contextMenuController.close(false)
       this.emit('actionsChange', {
         type: 'actionsChange',
         action: 'unregister',
@@ -1306,7 +1330,6 @@ export class CadCanvas {
     this.assertAlive()
     const removed = this.actionRegistry.unregister(id)
     if (removed) {
-      this.contextMenuController.close(false)
       this.emit('actionsChange', {
         type: 'actionsChange',
         action: 'unregister',
@@ -1358,7 +1381,6 @@ export class CadCanvas {
     this.validateAddedOrganization(added)
 
     this.finishGestureForRender()
-    this.contextMenuController.close(false)
     this.entities.push(...added)
     this.bindIdentityListeners(added)
     this.syncBlockReferences()
@@ -1415,7 +1437,6 @@ export class CadCanvas {
     assertKnownLayers([updated], this.layers)
 
     this.finishGestureForRender()
-    this.contextMenuController.close(false)
     this.unbindIdentityListeners([current])
     this.entities[index] = updated
     this.bindIdentityListeners([updated])
@@ -1461,7 +1482,6 @@ export class CadCanvas {
     }
 
     this.finishGestureForRender()
-    this.contextMenuController.close(false)
     const previousSelection = new Set(this.selection)
     this.unbindIdentityListeners(removed)
     this.entities = this.entities.filter((entity) => !removedSet.has(entity.id))
@@ -1673,7 +1693,6 @@ export class CadCanvas {
     assertKnownLayers(pasted, this.layers)
 
     this.finishGestureForRender()
-    this.contextMenuController.close(false)
     const previousSelection = new Set(this.selection)
     for (const instance of snapshot.instances) {
       const newInstanceId = instanceIdMap.get(instance.id)
@@ -1886,7 +1905,6 @@ export class CadCanvas {
       ...this.interaction,
       ...options,
     })
-    if (!this.interaction.contextMenu) this.contextMenuController.close(false)
     const selectionModeEnded =
       hadSelectionMode && !this.interaction.click && !this.interaction.boxSelect
     let hoverChanged = false
@@ -2345,7 +2363,6 @@ export class CadCanvas {
     try {
       this.emit('destroy', { type: 'destroy' })
     } finally {
-      this.contextMenuController.destroy()
       this.destroyed = true
       this.unbindIdentityListeners(this.entities)
       this.abortController.abort()
@@ -3662,7 +3679,7 @@ export class CadCanvas {
       originalEvent: event,
       selectedIds,
     }
-    let context: Parameters<CadContextMenuController['open']>[0]
+    let context: CadContextMenuContext
     if (hit === null) {
       context = { ...common, targetIds: selectedIds }
     } else {
@@ -3682,11 +3699,25 @@ export class CadCanvas {
         targetIds: this.selection.has(hit.id) ? selectedIds : [...unitIds],
       }
     }
-    const opened = this.contextMenuController.open(context, [
-      ...this.contextMenuRegistry.list(),
-      ...this.actionRegistry.menuButtons(),
-    ])
-    if (opened) event.preventDefault()
+    const data = this.getContextMenuData(context)
+    let defaultPrevented = false
+    this.emit('contextMenuRequest', {
+      type: 'contextMenuRequest',
+      ...data,
+      get defaultPrevented() {
+        return defaultPrevented
+      },
+      preventDefault() {
+        defaultPrevented = true
+        event.preventDefault()
+      },
+    })
+    if (
+      !defaultPrevented &&
+      data.items.some((item) => !isCadResolvedContextMenuSeparatorData(item))
+    ) {
+      event.preventDefault()
+    }
   }
 
   private readonly onKeyDown = (event: KeyboardEvent): void => {
@@ -3702,7 +3733,6 @@ export class CadCanvas {
     }
     if (
       !this.destroyed &&
-      !this.contextMenuController.isOpen &&
       this.gesture === null &&
       !this.spacePressed &&
       !event.defaultPrevented &&
@@ -3773,7 +3803,6 @@ export class CadCanvas {
     originalEvent: Event | null = null,
   ): void {
     const previousViewport = this.lastViewport
-    this.contextMenuController.close(false)
     const { zoom } = viewport
     // CAD uses a Y-up coordinate system; Leafer's native axis is Y-down.
     this.viewportLayer.set({
@@ -3817,7 +3846,6 @@ export class CadCanvas {
       ) {
         return
       }
-      this.contextMenuController.close(false)
       this.lastViewport = {
         center: [nextViewport.center[0], nextViewport.center[1]],
         zoom: nextViewport.zoom,

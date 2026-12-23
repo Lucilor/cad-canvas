@@ -1,7 +1,7 @@
 import type { CadEntity } from './entities/CadEntity'
 import type { CadBounds } from './geometry'
 import type { CadColor, CadColorInput, CadSerializedColor } from './color'
-import type { CadContextMenuButton } from './contextMenu'
+import type { CadContextMenuButton, CadContextMenuData } from './contextMenu'
 import type { CadActionConfig } from './actions'
 import type { CadLayer } from './CadLayer'
 
@@ -635,6 +635,19 @@ export interface CadContextMenuButtonsChangeEvent {
   buttons: CadContextMenuButton[]
 }
 
+/**
+ * Data-only right-click request emitted by CadCanvas. CadCanvas never creates
+ * or owns a context-menu UI; an application renders these resolved entries
+ * itself and can call `canvas.invokeContextMenuAction(id, event.context)` when
+ * an entry is chosen.
+ */
+export interface CadContextMenuRequestEvent extends CadContextMenuData {
+  type: 'contextMenuRequest'
+  readonly defaultPrevented: boolean
+  /** Prevents the browser's native context menu. */
+  preventDefault(): void
+}
+
 export interface CadDestroyEvent {
   type: 'destroy'
 }
@@ -647,7 +660,10 @@ export interface CadCanvasEventMap {
   dragStart: CadEntityInteractionEvent
   drag: CadEntityInteractionEvent
   dragEnd: CadEntityInteractionEvent
+  /** Entity-level pre-hook fired before the data-only context-menu request. */
   contextMenu: CadEntityInteractionEvent
+  /** Complete resolved context-menu data for an external UI. */
+  contextMenuRequest: CadContextMenuRequestEvent
   boxSelect: CadBoxSelectEvent
   selectionChange: CadSelectionChangeEvent
   /** Fired after CRUD operations and context-menu organization actions change entities. */

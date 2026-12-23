@@ -29,7 +29,7 @@ export interface CadContextMenuContext {
   selectedIds: string[]
 }
 
-/** Passed to a button's `action`. The menu is already closed when the action runs. */
+/** Passed to a button's `action`. Close the external menu before invoking it. */
 export interface CadContextMenuActionContext extends CadContextMenuContext {
   /** No-op when the menu has already closed. */
   close(): void
@@ -386,14 +386,6 @@ interface ResolvedSeparator {
 
 type ResolvedItem = ResolvedButton | ResolvedSeparator
 
-interface MenuPanel {
-  el: HTMLDivElement
-  items: ResolvedItem[]
-  trigger: HTMLButtonElement | null
-  parent: MenuPanel | null
-  entries: Map<HTMLButtonElement, ResolvedButton>
-}
-
 function resolveMenuItems(
   raw: readonly CadContextMenuItem[],
   context: CadContextMenuContext,
@@ -444,6 +436,38 @@ export interface CadResolvedContextMenuItem {
   readonly items?: readonly CadResolvedContextMenuItem[]
 }
 
+/** A separator in the serialisable menu data returned for external UIs. */
+export interface CadResolvedContextMenuSeparatorData {
+  readonly type: 'separator'
+}
+
+/**
+ * A serialisable context-menu item. It mirrors the public button data and,
+ * unlike {@link CadResolvedContextMenuItem}, keeps separators inside submenus.
+ */
+export interface CadResolvedContextMenuDataItem extends Omit<
+  CadResolvedContextMenuItem,
+  'items'
+> {
+  readonly items?: readonly CadResolvedContextMenuEntry[]
+}
+
+/** One entry in the data returned for an externally rendered context menu. */
+export type CadResolvedContextMenuEntry =
+  CadResolvedContextMenuDataItem | CadResolvedContextMenuSeparatorData
+
+/** Whether a data entry is a separator. */
+export const isCadResolvedContextMenuSeparatorData = (
+  entry: CadResolvedContextMenuEntry,
+): entry is CadResolvedContextMenuSeparatorData =>
+  'type' in entry && entry.type === 'separator'
+
+/** Serialisable menu description emitted with the `contextMenuRequest` event. */
+export interface CadContextMenuData {
+  readonly context: CadContextMenuContext
+  readonly items: readonly CadResolvedContextMenuEntry[]
+}
+
 function toResolvedContextMenuItem(
   item: ResolvedItem,
 ): CadResolvedContextMenuItem {
@@ -466,6 +490,25 @@ function toResolvedContextMenuItem(
             .filter((child): child is ResolvedButton => child.kind === 'button')
             .map(toResolvedContextMenuItem),
         }),
+  }
+}
+
+function toResolvedContextMenuEntryData(
+  item: ResolvedItem,
+): CadResolvedContextMenuEntry {
+  if (item.kind === 'separator') return { type: 'separator' }
+  return {
+    id: item.button.id,
+    label: item.label,
+    ...(item.button.icon === undefined ? {} : { icon: item.button.icon }),
+    ...(item.button.shortcut === undefined
+      ? {}
+      : { shortcut: item.button.shortcut }),
+    danger: item.button.danger === true,
+    disabled: item.disabled,
+    ...(item.items === undefined
+      ? {}
+      : { items: item.items.map(toResolvedContextMenuEntryData) }),
   }
 }
 
@@ -631,7 +674,7 @@ function resolveContextMenuRoot(
   )
   const customItems = resolveMenuItems(customButtons, context)
   if (customItems.length > 0) {
-    if (rootItems.at(-1)?.kind !== 'separator')
+    if (rootItems.length > 0 && rootItems.at(-1)?.kind !== 'separator')
       rootItems.push({ kind: 'separator' })
     rootItems.push(...customItems)
   }
@@ -653,512 +696,73 @@ export function resolveCadContextMenuItems(
     .map(toResolvedContextMenuItem)
 }
 
-const STYLE_ELEMENT_ID = 'cad-canvas-context-menu-styles'
-const MENU_STYLE = `
-.cad-context-menu {
-  position: fixed;
-  z-index: 2147483000;
-  box-sizing: border-box;
-  min-width: 212px;
-  max-width: 320px;
-  max-height: calc(100vh - 16px);
-  overflow-y: auto;
-  padding: 6px;
-  margin: 0;
-  background: #0f1a2b;
-  color: #dbe7f5;
-  border: 1px solid rgba(148, 163, 184, 0.28);
-  border-radius: 10px;
-  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.45), 0 4px 14px rgba(0, 0, 0, 0.3);
-  font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
-  font-size: 13px;
-  line-height: 1.2;
-  text-align: left;
-  outline: none;
+/**
+ * Resolves the menu as serialisable data, including separators at the top
+ * level and inside submenus. The returned items never own DOM state or need
+ * the canvas to open a UI.
+ */
+export function resolveCadContextMenuData(
+  context: CadContextMenuContext,
+  customButtons: readonly CadContextMenuButton[] = [],
+): CadContextMenuData {
+  return {
+    context,
+    items: resolveContextMenuRoot(context, customButtons).map(
+      toResolvedContextMenuEntryData,
+    ),
+  }
 }
-.cad-context-menu-item {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  width: 100%;
-  box-sizing: border-box;
-  padding: 8px 10px;
-  margin: 0;
-  border: 0;
-  border-radius: 6px;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  text-align: left;
-  white-space: nowrap;
-  cursor: pointer;
-  outline: none;
-}
-.cad-context-menu-item:hover:not(:disabled),
-.cad-context-menu-item:focus-visible {
-  background: rgba(56, 189, 248, 0.16);
-  color: #f8fafc;
-}
-.cad-context-menu-item:disabled {
-  opacity: 0.38;
-  cursor: default;
-}
-.cad-context-menu-item[data-danger="true"]:not(:disabled) {
-  color: #fda4af;
-}
-.cad-context-menu-item[data-danger="true"]:hover:not(:disabled),
-.cad-context-menu-item[data-danger="true"]:focus-visible {
-  background: rgba(244, 63, 94, 0.16);
-  color: #ffe4e6;
-}
-.cad-context-menu-icon {
-  flex: 0 0 18px;
-  text-align: center;
-  font-size: 13px;
-  opacity: 0.85;
-}
-.cad-context-menu-label {
-  flex: 1 1 auto;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.cad-context-menu-shortcut {
-  flex: 0 0 auto;
-  color: #7c8ea6;
-  font-size: 11px;
-  letter-spacing: 0.02em;
-}
-.cad-context-menu-arrow {
-  flex: 0 0 auto;
-  color: #7c8ea6;
-  font-size: 11px;
-}
-.cad-context-menu-separator {
-  height: 1px;
-  margin: 5px 6px;
-  background: rgba(148, 163, 184, 0.16);
-}
-`
 
-function ensureMenuStyles(): void {
-  if (
-    typeof document === 'undefined' ||
-    document.getElementById(STYLE_ELEMENT_ID) !== null
-  )
-    return
-  const style = document.createElement('style')
-  style.id = STYLE_ELEMENT_ID
-  style.textContent = MENU_STYLE
-  document.head.appendChild(style)
+function findResolvedButton(
+  items: readonly ResolvedItem[],
+  id: string,
+): ResolvedButton | undefined {
+  for (const item of items) {
+    if (item.kind === 'separator') continue
+    if (item.button.id === id) return item
+    if (item.items !== undefined) {
+      const child = findResolvedButton(item.items, id)
+      if (child !== undefined) return child
+    }
+  }
+  return undefined
 }
 
 /**
- * Renders the entity context menu in a top-layer-like fixed panel on
- * document.body so that it is never clipped by the canvas host.
+ * Runs a resolved context menu action by id. Returns `false` when the item is
+ * unavailable or disabled. This lets an external menu execute the same
+ * built-in and registered action buttons without rendering library-owned UI.
  */
-export class CadContextMenuController {
-  private readonly panels: MenuPanel[] = []
-  private context: CadContextMenuContext | null = null
-  private previousFocus: HTMLElement | null = null
-  private opened = false
-
-  /** Whether a menu or one of its submenus is currently shown. */
-  get isOpen(): boolean {
-    return this.opened
+export function invokeCadContextMenuAction(
+  id: string,
+  context: CadContextMenuContext,
+  customButtons: readonly CadContextMenuButton[] = [],
+): boolean {
+  if (typeof id !== 'string' || id.trim().length === 0) return false
+  const item = findResolvedButton(
+    resolveContextMenuRoot(context, customButtons),
+    id,
+  )
+  if (item === undefined || item.disabled) return false
+  if (item.button.action === undefined) return false
+  const actionContext: CadContextMenuActionContext = {
+    ...context,
+    close: () => {},
   }
-  private documentAbort: AbortController | null = null
-
-  open(
-    context: CadContextMenuContext,
-    customButtons: readonly CadContextMenuButton[],
-  ): boolean {
-    if (typeof document === 'undefined') return false
-    if (this.opened) this.close(false)
-    const rootItems = resolveContextMenuRoot(context, customButtons)
-    if (rootItems.length === 0) return false
-    ensureMenuStyles()
-
-    this.context = context
-    this.previousFocus =
-      document.activeElement instanceof HTMLElement
-        ? document.activeElement
-        : null
-    const root = this.createPanel(
-      rootItems,
-      null,
-      null,
-      context.entity === undefined ? '画布操作' : '实体操作',
-    )
-    document.body.appendChild(root.el)
-    this.panels.push(root)
-    this.positionRoot(
-      root.el,
-      context.originalEvent.clientX,
-      context.originalEvent.clientY,
-    )
-    this.bindDocument()
-    this.opened = true
-    this.focusFirstEnabled(root.el)
+  try {
+    const result = item.button.action(actionContext)
+    Promise.resolve(result).catch((error: unknown) => {
+      console.error(
+        `[CadCanvas] Context menu action "${item.button.id}" failed:`,
+        error,
+      )
+    })
     return true
-  }
-
-  close(restoreFocus = true): void {
-    if (!this.opened) return
-    this.opened = false
-    this.unbindDocument()
-    const previous = this.previousFocus
-    this.previousFocus = null
-    for (const panel of this.panels) panel.el.remove()
-    this.panels.length = 0
-    this.context = null
-    if (restoreFocus && previous !== null && previous.isConnected) {
-      previous.focus({ preventScroll: true })
-    }
-  }
-
-  destroy(): void {
-    this.close(false)
-  }
-
-  private bindDocument(): void {
-    const controller = new AbortController()
-    this.documentAbort = controller
-    const { signal } = controller
-    document.addEventListener('pointerdown', this.onPointerDownOutside, {
-      capture: true,
-      signal,
-    })
-    document.addEventListener('keydown', this.onDocumentKeyDown, {
-      capture: true,
-      signal,
-    })
-    document.addEventListener('scroll', this.onDocumentScroll, {
-      capture: true,
-      signal,
-    })
-    window.addEventListener('resize', this.onWindowResize, { signal })
-    window.addEventListener('blur', this.onWindowBlur, { signal })
-  }
-
-  private unbindDocument(): void {
-    this.documentAbort?.abort()
-    this.documentAbort = null
-  }
-
-  private readonly onPointerDownOutside = (event: PointerEvent): void => {
-    const target = event.target
-    if (target instanceof Node && this.isInsideMenu(target)) return
-    this.close()
-  }
-
-  private readonly onDocumentScroll = (event: Event): void => {
-    const target = event.target
-    if (target instanceof Node && this.isInsideMenu(target)) return
-    this.close()
-  }
-
-  private readonly onWindowResize = (): void => {
-    this.close()
-  }
-
-  private readonly onWindowBlur = (): void => {
-    this.close(false)
-  }
-
-  private readonly onDocumentKeyDown = (event: KeyboardEvent): void => {
-    if (!this.opened) return
-    const focused = document.activeElement
-    const activeButton =
-      focused instanceof HTMLButtonElement &&
-      focused.closest('.cad-context-menu') !== null
-        ? focused
-        : null
-    const panel =
-      activeButton !== null
-        ? this.panels.find((candidate) => candidate.el.contains(activeButton))
-        : undefined
-    const targetPanel = panel ?? this.panels.at(-1)
-    if (targetPanel === undefined) return
-
-    const buttons = this.enabledButtons(targetPanel.el)
-    const index = activeButton === null ? -1 : buttons.indexOf(activeButton)
-    const consume = (): void => {
-      event.preventDefault()
-      event.stopPropagation()
-    }
-
-    switch (event.key) {
-      case 'Escape':
-        consume()
-        this.close()
-        return
-      case 'Tab':
-        consume()
-        this.close()
-        return
-      case 'ArrowDown':
-        consume()
-        if (buttons.length > 0)
-          this.focusButton(buttons[(index + 1) % buttons.length] ?? null)
-        return
-      case 'ArrowUp':
-        consume()
-        if (buttons.length > 0) {
-          this.focusButton(
-            buttons[(index - 1 + buttons.length) % buttons.length] ?? null,
-          )
-        }
-        return
-      case 'Home':
-        consume()
-        this.focusButton(buttons[0] ?? null)
-        return
-      case 'End':
-        consume()
-        this.focusButton(buttons.at(-1) ?? null)
-        return
-      case 'ArrowRight': {
-        if (activeButton === null) return
-        const entry = targetPanel.entries.get(activeButton)
-        if (entry?.items === undefined) return
-        consume()
-        this.openSubmenu(targetPanel, activeButton, entry)
-        this.focusFirstEnabled((this.panels.at(-1) ?? targetPanel).el)
-        return
-      }
-      case 'ArrowLeft': {
-        if (targetPanel.parent === null) return
-        consume()
-        const trigger = targetPanel.trigger
-        const parent = targetPanel.parent
-        this.closePanelsAfter(this.panels.indexOf(parent))
-        this.focusButton(trigger)
-        return
-      }
-      case 'Enter':
-      case ' ': {
-        if (activeButton === null) return
-        const entry = targetPanel.entries.get(activeButton)
-        if (entry === undefined) return
-        consume()
-        if (entry.items !== undefined) {
-          this.openSubmenu(targetPanel, activeButton, entry)
-          this.focusFirstEnabled((this.panels.at(-1) ?? targetPanel).el)
-          return
-        }
-        this.runAction(entry.button)
-        return
-      }
-      default:
-        return
-    }
-  }
-
-  private createPanel(
-    items: ResolvedItem[],
-    trigger: HTMLButtonElement | null,
-    parent: MenuPanel | null,
-    label: string,
-  ): MenuPanel {
-    const el = document.createElement('div')
-    el.className = 'cad-context-menu'
-    el.setAttribute('role', 'menu')
-    el.setAttribute('aria-label', label)
-    el.dataset.cadContextMenu = parent === null ? 'root' : 'submenu'
-    el.addEventListener('contextmenu', (event) => {
-      event.preventDefault()
-      event.stopPropagation()
-    })
-    const panel: MenuPanel = { el, items, trigger, parent, entries: new Map() }
-
-    for (const item of items) {
-      if (item.kind === 'separator') {
-        const separator = document.createElement('div')
-        separator.className = 'cad-context-menu-separator'
-        separator.setAttribute('role', 'separator')
-        el.appendChild(separator)
-        continue
-      }
-      const button = item.button
-      const buttonEl = document.createElement('button')
-      buttonEl.type = 'button'
-      buttonEl.className = 'cad-context-menu-item'
-      buttonEl.setAttribute('role', 'menuitem')
-      buttonEl.dataset.menuItemId = button.id
-      if (button.danger === true) buttonEl.dataset.danger = 'true'
-      if (item.disabled) {
-        buttonEl.disabled = true
-        buttonEl.setAttribute('aria-disabled', 'true')
-      }
-      if (item.items !== undefined) {
-        buttonEl.setAttribute('aria-haspopup', 'menu')
-        buttonEl.setAttribute('aria-expanded', 'false')
-      }
-
-      const icon = document.createElement('span')
-      icon.className = 'cad-context-menu-icon'
-      icon.setAttribute('aria-hidden', 'true')
-      icon.textContent = button.icon ?? ''
-      buttonEl.appendChild(icon)
-
-      const labelEl = document.createElement('span')
-      labelEl.className = 'cad-context-menu-label'
-      labelEl.textContent = item.label
-      buttonEl.appendChild(labelEl)
-
-      if (button.shortcut !== undefined) {
-        const shortcut = document.createElement('span')
-        shortcut.className = 'cad-context-menu-shortcut'
-        shortcut.textContent = button.shortcut
-        buttonEl.appendChild(shortcut)
-      }
-      if (item.items !== undefined) {
-        const arrow = document.createElement('span')
-        arrow.className = 'cad-context-menu-arrow'
-        arrow.setAttribute('aria-hidden', 'true')
-        arrow.textContent = '▸'
-        buttonEl.appendChild(arrow)
-      }
-
-      panel.entries.set(buttonEl, item)
-      buttonEl.addEventListener('pointerenter', () => {
-        if (buttonEl.disabled) return
-        if (item.items === undefined) {
-          this.closeSubmenusAfter(panel)
-          return
-        }
-        this.openSubmenu(panel, buttonEl, item)
-      })
-      buttonEl.addEventListener('click', (event) => {
-        event.preventDefault()
-        event.stopPropagation()
-        if (buttonEl.disabled) return
-        if (item.items !== undefined) {
-          this.openSubmenu(panel, buttonEl, item)
-          this.focusFirstEnabled((this.panels.at(-1) ?? panel).el)
-          return
-        }
-        this.runAction(item.button)
-      })
-      el.appendChild(buttonEl)
-    }
-    return panel
-  }
-
-  private openSubmenu(
-    panel: MenuPanel,
-    trigger: HTMLButtonElement,
-    item: ResolvedButton,
-  ): void {
-    const items = item.items
-    if (items === undefined) return
-    const index = this.panels.indexOf(panel)
-    if (index < 0) return
-    const existing = this.panels[index + 1]
-    if (existing !== undefined && existing.trigger === trigger) return
-    this.closePanelsAfter(index)
-
-    const submenu = this.createPanel(items, trigger, panel, item.label)
-    document.body.appendChild(submenu.el)
-    trigger.setAttribute('aria-expanded', 'true')
-    this.panels.push(submenu)
-    this.positionSubmenu(submenu.el, trigger)
-  }
-
-  private closePanelsAfter(index: number): void {
-    for (let cursor = this.panels.length - 1; cursor > index; cursor -= 1) {
-      const panel = this.panels[cursor]
-      if (panel === undefined) continue
-      panel.el.remove()
-      panel.trigger?.setAttribute('aria-expanded', 'false')
-    }
-    this.panels.length = index + 1
-  }
-
-  private closeSubmenusAfter(panel: MenuPanel): void {
-    const index = this.panels.indexOf(panel)
-    if (index >= 0) this.closePanelsAfter(index)
-  }
-
-  private runAction(button: CadContextMenuButton): void {
-    const context = this.context
-    const action = button.action
-    this.close()
-    if (context === null || action === undefined) return
-    const actionContext: CadContextMenuActionContext = {
-      ...context,
-      close: () => this.close(),
-    }
-    try {
-      const result = action(actionContext)
-      if (result !== undefined) {
-        void result.catch((error: unknown) => {
-          console.error('[CadCanvas] Context menu action failed', error)
-        })
-      }
-    } catch (error) {
-      console.error('[CadCanvas] Context menu action failed', error)
-    }
-  }
-
-  private positionRoot(
-    el: HTMLElement,
-    clientX: number,
-    clientY: number,
-  ): void {
-    const margin = 8
-    const width = el.offsetWidth
-    const height = el.offsetHeight
-    let left = clientX
-    let top = clientY
-    if (left + width > window.innerWidth - margin)
-      left = window.innerWidth - width - margin
-    if (top + height > window.innerHeight - margin)
-      top = window.innerHeight - height - margin
-    left = Math.max(margin, left)
-    top = Math.max(margin, top)
-    el.style.left = `${Math.round(left)}px`
-    el.style.top = `${Math.round(top)}px`
-  }
-
-  private positionSubmenu(el: HTMLElement, trigger: HTMLButtonElement): void {
-    const margin = 4
-    const rect = trigger.getBoundingClientRect()
-    const width = el.offsetWidth
-    const height = el.offsetHeight
-    let left = rect.right + 4
-    if (left + width > window.innerWidth - margin) left = rect.left - width - 4
-    if (left < margin)
-      left = Math.max(margin, window.innerWidth - width - margin)
-    let top = rect.top - 6
-    if (top + height > window.innerHeight - margin)
-      top = window.innerHeight - height - margin
-    if (top < margin) top = margin
-    el.style.left = `${Math.round(left)}px`
-    el.style.top = `${Math.round(top)}px`
-  }
-
-  private enabledButtons(el: HTMLElement): HTMLButtonElement[] {
-    return [
-      ...el.querySelectorAll<HTMLButtonElement>(
-        '.cad-context-menu-item:not(:disabled)',
-      ),
-    ]
-  }
-
-  private firstEnabled(el: HTMLElement): HTMLButtonElement | null {
-    return this.enabledButtons(el)[0] ?? null
-  }
-
-  private focusFirstEnabled(el: HTMLElement): void {
-    this.focusButton(this.firstEnabled(el))
-  }
-
-  private focusButton(button: HTMLButtonElement | null): void {
-    button?.focus({ preventScroll: true })
-  }
-
-  private isInsideMenu(target: Node): boolean {
-    return this.panels.some((panel) => panel.el.contains(target))
+  } catch (error) {
+    console.error(
+      `[CadCanvas] Context menu action "${item.button.id}" failed:`,
+      error,
+    )
+    return false
   }
 }

@@ -1,8 +1,11 @@
-import { describe, expect, it } from 'bun:test'
+import { describe, expect, it, spyOn } from 'bun:test'
 
 import {
   CadContextMenuRegistry,
   isCadContextMenuSeparator,
+  isCadResolvedContextMenuSeparatorData,
+  invokeCadContextMenuAction,
+  resolveCadContextMenuData,
   resolveCadContextMenuItems,
   type CadContextMenuButton,
   type CadContextMenuContext,
@@ -213,6 +216,188 @@ describe('CadContextMenuRegistry', () => {
       registry.register(leaf('x'), 'invalid' as unknown as { before?: string }),
     ).toThrow(TypeError)
     expect(buttonIds(registry.list())).toEqual(['a', 'plain'])
+  })
+})
+
+describe('data-only context menus', () => {
+  it('returns serialisable data with separators at the root and in submenus', () => {
+    const custom: CadContextMenuButton[] = [
+      leaf('first', '第一项'),
+      {
+        id: 'tools',
+        label: '工具',
+        icon: '⚙',
+        children: [
+          leaf('mirror', '镜像'),
+          { type: 'separator' },
+          leaf('offset', '偏移'),
+        ],
+      },
+    ]
+    const context = menuContext()
+    const data = resolveCadContextMenuData(context, custom)
+
+    expect(data.context).toBe(context)
+    expect(data.items).toEqual([
+      {
+        id: 'first',
+        label: '第一项',
+        danger: false,
+        disabled: false,
+      },
+      {
+        id: 'tools',
+        label: '工具',
+        icon: '⚙',
+        danger: false,
+        disabled: false,
+        items: [
+          { id: 'mirror', label: '镜像', danger: false, disabled: false },
+          { type: 'separator' },
+          { id: 'offset', label: '偏移', danger: false, disabled: false },
+        ],
+      },
+    ])
+    expect(isCadResolvedContextMenuSeparatorData(data.items[0]!)).toBe(false)
+    const tools = data.items[1]
+    expect(tools && 'items' in tools && tools.items).toBeTruthy()
+    expect(
+      tools && 'items' in tools && tools.items
+        ? isCadResolvedContextMenuSeparatorData(tools.items[1]!)
+        : false,
+    ).toBe(true)
+
+    const withBuiltins = resolveCadContextMenuData(
+      menuContext({ targetIds: ['a'] }),
+      [leaf('custom')],
+    )
+    expect(
+      withBuiltins.items.map((entry) =>
+        isCadResolvedContextMenuSeparatorData(entry) ? 'separator' : entry.id,
+      ),
+    ).toEqual(['copy', 'delete', 'separator', 'group', 'separator', 'custom'])
+  })
+
+  it('prunes hidden entries and surrounding separators from the returned data', () => {
+    const custom: CadContextMenuButton[] = [
+      { ...leaf('hidden'), visible: false },
+      {
+        id: 'tools',
+        label: '工具',
+        children: [
+          { type: 'separator' },
+          { ...leaf('hidden-child'), hidden: true },
+          { type: 'separator' },
+        ],
+      },
+      {
+        id: 'mixed',
+        label: '混合',
+        children: [
+          { type: 'separator' },
+          leaf('shown-child', '显示'),
+          { type: 'separator' },
+          { type: 'separator' },
+          leaf('shown-child-2', '也显示'),
+          { type: 'separator' },
+        ],
+      },
+      leaf('shown'),
+    ]
+
+    expect(resolveCadContextMenuData(menuContext(), custom).items).toEqual([
+      {
+        id: 'mixed',
+        label: '混合',
+        danger: false,
+        disabled: false,
+        items: [
+          { id: 'shown-child', label: '显示', danger: false, disabled: false },
+          { type: 'separator' },
+          {
+            id: 'shown-child-2',
+            label: '也显示',
+            danger: false,
+            disabled: false,
+          },
+        ],
+      },
+      { id: 'shown', label: 'shown', danger: false, disabled: false },
+    ])
+  })
+
+  it('invokes visible, enabled actions at any depth with the supplied context', () => {
+    const calls: string[] = []
+    const context = menuContext({ targetIds: ['a', 'b'] })
+    const custom: CadContextMenuButton[] = [
+      {
+        id: 'tools',
+        label: '工具',
+        children: [
+          {
+            ...leaf('mirror', '镜像'),
+            action: (actionContext) => {
+              expect(actionContext).toMatchObject(context)
+              expect(actionContext.close()).toBeUndefined()
+              calls.push(`mirror:${actionContext.targetIds.join(',')}`)
+            },
+          },
+          {
+            ...leaf('disabled', '禁用'),
+            disabled: (actionContext) => actionContext.targetIds.length > 1,
+            action: () => calls.push('disabled'),
+          },
+        ],
+      },
+    ]
+
+    expect(invokeCadContextMenuAction('mirror', context, custom)).toBe(true)
+    expect(calls).toEqual(['mirror:a,b'])
+    expect(invokeCadContextMenuAction('disabled', context, custom)).toBe(false)
+    expect(invokeCadContextMenuAction('disabled', menuContext(), custom)).toBe(
+      true,
+    )
+    expect(calls).toEqual(['mirror:a,b', 'disabled'])
+    expect(invokeCadContextMenuAction('missing', context, custom)).toBe(false)
+    expect(invokeCadContextMenuAction('', context, custom)).toBe(false)
+  })
+
+  it('reports synchronous and asynchronous action failures without leaving them unhandled', async () => {
+    const log = spyOn(console, 'error').mockImplementation(() => {})
+    try {
+      const syncError = new Error('sync failure')
+      const asyncError = new Error('async failure')
+      const custom: CadContextMenuButton[] = [
+        {
+          ...leaf('sync', '同步失败'),
+          action: () => {
+            throw syncError
+          },
+        },
+        {
+          ...leaf('async', '异步失败'),
+          action: () => Promise.reject(asyncError),
+        },
+      ]
+
+      expect(invokeCadContextMenuAction('sync', menuContext(), custom)).toBe(
+        false,
+      )
+      expect(log).toHaveBeenCalledWith(
+        '[CadCanvas] Context menu action "sync" failed:',
+        syncError,
+      )
+      expect(invokeCadContextMenuAction('async', menuContext(), custom)).toBe(
+        true,
+      )
+      await Promise.resolve()
+      expect(log).toHaveBeenCalledWith(
+        '[CadCanvas] Context menu action "async" failed:',
+        asyncError,
+      )
+    } finally {
+      log.mockRestore()
+    }
   })
 })
 
