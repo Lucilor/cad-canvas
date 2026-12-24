@@ -4,6 +4,7 @@ import type {
   CadEntityData,
   CadEntityDataBase,
   CadEntityType,
+  CadInteractionConfig,
   CadMirrorAxis,
   CadPoint,
   CadStyle,
@@ -26,6 +27,7 @@ import type {
 import { parseCadColor } from '../color'
 import type { CadColor } from '../color'
 import { createCadUuid } from '../ids'
+import { cloneInteractionConfig } from '../interactionConfig'
 import {
   cloneCadProperties,
   cloneOptionalCadProperties,
@@ -56,8 +58,7 @@ export abstract class CadEntity {
   layer: string
   color: CadColor | undefined
   visible: boolean
-  interactive: boolean
-  draggable: boolean
+  interaction: CadInteractionConfig | undefined
   style: CadStyle | undefined
   hoverStyle: CadStyle | undefined
   selectedStyle: CadStyle | undefined
@@ -81,8 +82,10 @@ export abstract class CadEntity {
     this.color =
       data.color === undefined ? undefined : parseCadColor(data.color)
     this.visible = data.visible ?? true
-    this.interactive = data.interactive ?? true
-    this.draggable = data.draggable ?? true
+    this.interaction =
+      data.interaction === undefined
+        ? undefined
+        : cloneInteractionConfig(data.interaction)
     this.style = data.style === undefined ? undefined : { ...data.style }
     this.hoverStyle =
       data.hoverStyle === undefined ? undefined : { ...data.hoverStyle }
@@ -237,8 +240,9 @@ export abstract class CadEntity {
     if (this.blockName !== undefined) data.blockName = this.blockName
     if (this.layer !== '0') data.layer = this.layer
     if (this.color !== undefined) data.color = this.color
-    if (!this.interactive) data.interactive = false
-    if (!this.draggable) data.draggable = false
+    if (this.interaction !== undefined) {
+      data.interaction = cloneInteractionConfig(this.interaction)
+    }
     if (this.style !== undefined) data.style = { ...this.style }
     if (this.hoverStyle !== undefined) data.hoverStyle = { ...this.hoverStyle }
     if (this.selectedStyle !== undefined) {

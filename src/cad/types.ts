@@ -100,10 +100,12 @@ export interface CadEntityDataBase {
   color?: CadColorInput
   visible?: boolean
   style?: CadStyle
-  /** When `false`, the entity ignores hover, click, and drag interactions. Defaults to `true`. */
-  interactive?: boolean
-  /** When `false`, the entity can still be clicked but cannot be dragged. Defaults to `true`. */
-  draggable?: boolean
+  /**
+   * Per-entity interaction settings. Omitted defaults to enabled capabilities;
+   * `false` ignores the entity for picking, and an object refines individual
+   * capabilities. Canvas-level switches remain the master switches.
+   */
+  interaction?: CadInteractionConfig
   /** Per-entity hover style, applied after the canvas-level hover style. */
   hoverStyle?: CadStyle
   /** Per-entity selected style, applied after the canvas-level selected style. */
@@ -525,6 +527,7 @@ export interface CadBoxSelectEvent {
   originalEvent: PointerEvent
 }
 
+/** Interaction switches and numeric tuning shared by the canvas, entities and custom parts. */
 export interface CadInteractionOptions {
   /** Enable hover highlighting and hover events. Defaults to `true`. */
   hover?: boolean
@@ -532,11 +535,11 @@ export interface CadInteractionOptions {
   click?: boolean
   /** Enable double-click events. Defaults to `true`. */
   doubleClick?: boolean
-  /** Enable dragging for entities whose `draggable` flag is not `false`. Defaults to `true`. */
+  /** Enable left-button CAD dragging for this target. Defaults to `true`. */
   drag?: boolean
   /** Enable right-click events on entities. Defaults to `true`. */
   contextMenu?: boolean
-  /** Enable drag-selection on empty canvas space. Defaults to `true`. */
+  /** Enable drag-selection on empty canvas space for this entity. Defaults to `true`. */
   boxSelect?: boolean
   /** Enable viewport panning by dragging with the middle mouse button. Defaults to `true`. */
   pan?: boolean
@@ -547,6 +550,12 @@ export interface CadInteractionOptions {
   /** Pointer travel, in CSS pixels, required before a press becomes a drag. Defaults to `4`. */
   dragThreshold?: number
 }
+
+/**
+ * A boolean enables or disables every capability on this target. An object
+ * tunes individual capabilities; omitted keys inherit their defaults.
+ */
+export type CadInteractionConfig = boolean | CadInteractionOptions
 
 /**
  * Payload shared by entity interaction events.
@@ -795,12 +804,29 @@ export interface CadEntityRenderContext {
 }
 
 /**
- * Returning a Leafer UI node (or a flat array of nodes) replaces the built-in
+ * A custom-rendered node with optional canvas hit-testing. Without
+ * `interaction`, the node is display-only, like a raw `IUI` result. Providing
+ * `false` still registers the node as a hit target that blocks lower geometry.
+ */
+export interface CadEntityRenderPart {
+  readonly node: IUI
+  readonly interaction?: CadInteractionConfig
+}
+
+/** One node returned by a custom entity renderer. */
+export type CadEntityRenderEntry = IUI | CadEntityRenderPart
+
+/**
+ * Returning an entry (or a flat array of entries) replaces the built-in
  * entity view. Returning `null` or `undefined` keeps the built-in view; an
  * empty array draws nothing. Each call must return fresh nodes.
  */
 export type CadEntityRenderResult =
-  IUI | readonly IUI[] | null | undefined | void
+  | CadEntityRenderEntry
+  | readonly CadEntityRenderEntry[]
+  | null
+  | undefined
+  | void
 
 /** Customizes how an entity is drawn without changing its CAD geometry. */
 export type CadEntityRenderer = (
@@ -834,7 +860,7 @@ export interface CadCanvasOptions {
   /** Canvas-level styles for hovered, selected, and dragged entities. */
   stateStyles?: CadStateStyles
   /** Set to `false` to turn off all pointer interactions, or tune individual features. */
-  interaction?: boolean | CadInteractionOptions
+  interaction?: CadInteractionConfig
   /** Initial event handlers; equivalent to calling `canvas.on(...)` for each entry. */
   on?: CadCanvasEventHandlers
   /** Extra buttons appended after the built-in entity context menu. Nested `children` create submenus. */

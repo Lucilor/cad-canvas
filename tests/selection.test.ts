@@ -109,7 +109,7 @@ describe('matchEntitiesInBox', () => {
       closed: true,
     }).toObject(),
     line('line-hidden', [3, 3], [4, 4], { visible: false }),
-    line('line-locked', [3, 6], [4, 6], { interactive: false }),
+    line('line-locked', [3, 6], [4, 6], { interaction: false }),
     createCadEntity({
       id: testUuid('arc-through'),
       type: 'arc',

@@ -37,7 +37,7 @@ describe('performance-test random data', () => {
     for (const entity of entities) {
       // Interactivity is controlled at the canvas level, so batches added
       // before the user flips a switch can become interactive immediately.
-      expect(entity.interactive).toBeUndefined()
+      expect(entity.interaction).toBeUndefined()
       expect(entity.style?.stroke).toMatch(/^#[0-9a-f]{6}$/i)
       expect(entity.style?.strokeWidth).toBeGreaterThan(0)
 

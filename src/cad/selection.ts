@@ -1,4 +1,5 @@
 import type { CadEntityData, CadBoxSelectMode, CadPoint } from './types'
+import { entityAllowsBoxSelect } from './interactionConfig'
 import {
   getArcSweep,
   getDimensionLayout,
@@ -128,7 +129,7 @@ export function selectionAfterDragStartUnits(
 }
 
 function entityIsSelectable(entity: CadEntityData): boolean {
-  return entity.visible !== false && entity.interactive !== false
+  return entity.visible !== false && entityAllowsBoxSelect(entity)
 }
 
 function boundsInside(inner: CadBounds, outer: CadBounds): boolean {

@@ -6,6 +6,11 @@ import {
   type CadRgbColor,
 } from './color'
 import { createCadUuid } from './ids'
+import {
+  cloneInteractionConfig,
+  DEFAULT_INTERACTION,
+  readInteractionObject,
+} from './interactionConfig'
 import { cloneCadProperties, cloneOptionalCadProperties } from './json'
 import type {
   CadDimensionArrow,
@@ -74,8 +79,7 @@ const ENTITY_BASE_FIELDS = [
   'layer',
   'color',
   'visible',
-  'interactive',
-  'draggable',
+  'interaction',
   'style',
   'hoverStyle',
   'selectedStyle',
@@ -475,19 +479,6 @@ export function validateStateStyles(value: unknown): CadStateStyles {
   return stateStyles
 }
 
-const DEFAULT_INTERACTION: Required<CadInteractionOptions> = {
-  hover: true,
-  click: true,
-  doubleClick: true,
-  drag: true,
-  contextMenu: true,
-  boxSelect: true,
-  pan: true,
-  zoom: true,
-  hitTolerance: 6,
-  dragThreshold: 4,
-}
-
 export function validateInteractionOptions(
   value: unknown,
 ): Required<CadInteractionOptions> {
@@ -505,45 +496,16 @@ export function validateInteractionOptions(
       zoom: false,
     }
   }
-  if (!isRecord(value)) {
-    throw new TypeError(
-      'Invalid CadCanvas interaction: expected a boolean or an object',
-    )
-  }
-
-  const interaction = { ...DEFAULT_INTERACTION }
-  for (const key of [
-    'hover',
-    'click',
-    'doubleClick',
-    'drag',
-    'contextMenu',
-    'boxSelect',
-    'pan',
-    'zoom',
-  ] as const) {
-    if (value[key] === undefined) continue
-    if (typeof value[key] !== 'boolean') {
-      throw new TypeError(
-        `Invalid CadCanvas interaction.${key}: expected a boolean`,
-      )
-    }
-    interaction[key] = value[key]
-  }
-  for (const key of ['hitTolerance', 'dragThreshold'] as const) {
-    if (value[key] === undefined) continue
-    if (
-      typeof value[key] !== 'number' ||
-      !Number.isFinite(value[key]) ||
-      value[key] < 0
-    ) {
-      throw new TypeError(
-        `Invalid CadCanvas interaction.${key}: expected a finite number >= 0`,
-      )
-    }
-    interaction[key] = value[key]
-  }
-  return interaction
+  const partial = readInteractionObject(
+    value,
+    (reason) => {
+      throw new TypeError(`Invalid CadCanvas interaction: ${reason}`)
+    },
+    (key, reason) => {
+      throw new TypeError(`Invalid CadCanvas interaction.${key}: ${reason}`)
+    },
+  )
+  return { ...DEFAULT_INTERACTION, ...partial }
 }
 
 export interface ValidatedAutoInvertColor {
@@ -708,12 +670,15 @@ export function validateEntity(
     base.visible = input.visible
   }
 
-  for (const key of ['interactive', 'draggable'] as const) {
-    if (input[key] !== undefined) {
-      if (typeof input[key] !== 'boolean') {
-        return fail(`${key} must be a boolean`)
-      }
-      base[key] = input[key]
+  if (input.interaction !== undefined) {
+    if (typeof input.interaction === 'boolean') {
+      base.interaction = input.interaction
+    } else {
+      base.interaction = readInteractionObject(
+        input.interaction,
+        (reason) => fail(`interaction: ${reason}`),
+        (key, reason) => fail(`interaction.${key}: ${reason}`),
+      )
     }
   }
 
@@ -901,8 +866,9 @@ export function cloneCadEntity(entity: CadEntityData): CadEntityData {
   if (entity.color !== undefined) base.color = parseCadColor(entity.color)
   if (entity.visible !== undefined) base.visible = entity.visible
   if (entity.style !== undefined) base.style = { ...entity.style }
-  if (entity.interactive !== undefined) base.interactive = entity.interactive
-  if (entity.draggable !== undefined) base.draggable = entity.draggable
+  if (entity.interaction !== undefined) {
+    base.interaction = cloneInteractionConfig(entity.interaction)
+  }
   if (entity.hoverStyle !== undefined)
     base.hoverStyle = { ...entity.hoverStyle }
   if (entity.selectedStyle !== undefined) {

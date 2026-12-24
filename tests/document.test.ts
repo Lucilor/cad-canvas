@@ -73,8 +73,7 @@ function makeDocument(): CadDocument {
       lineCap: 'round',
     },
     hoverStyle: { stroke: '#ff0000', opacity: 0.75 },
-    interactive: false,
-    draggable: false,
+    interaction: false,
   })
   return normalizeCadDocument({
     format: CAD_DOCUMENT_FORMAT,
@@ -170,8 +169,7 @@ describe('CAD document normalization and serialization', () => {
       closed: true,
       style: { fill: '#102030', strokeWidth: 2.5, lineCap: 'round' },
       hoverStyle: { opacity: 0.75 },
-      interactive: false,
-      draggable: false,
+      interaction: false,
     })
     const member = normalized.entities.find(
       (entity) => entity.id === source.entities[2]!.id,

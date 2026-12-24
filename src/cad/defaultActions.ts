@@ -1,6 +1,7 @@
 import type { CadActionConfig } from './actions'
 import type { CadCanvas } from './CadCanvas'
 import type { CadPoint } from './types'
+import { isEntityInteractionEnabled } from './interactionConfig'
 
 /** Ids of the actions that every CadCanvas registers by default. */
 export const CAD_BUILT_IN_ACTION_IDS = [
@@ -41,7 +42,12 @@ export function getCadSelectableEntityIds(canvas: CadCanvas): string[] {
   return canvas
     .getEntities()
     .filter((entity) => {
-      if (!entity.interactive || entity.visible === false) return false
+      if (
+        !isEntityInteractionEnabled(entity.interaction) ||
+        entity.visible === false
+      ) {
+        return false
+      }
       const layer = layers.get(entity.layer) ?? layers.get('0')
       return layer !== undefined && layer.visible && !layer.locked
     })

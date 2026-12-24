@@ -136,14 +136,19 @@ describe('validateStateStyles', () => {
     )
   })
 })
-
 describe('entity interaction fields', () => {
-  it('validates and clones per-entity switches and state styles', () => {
+  it('validates and clones per-entity interaction options and state styles', () => {
     const validated = validateEntity({
       ...lineInput,
       visible: false,
-      interactive: false,
-      draggable: false,
+      interaction: {
+        hover: false,
+        drag: false,
+        pan: false,
+        zoom: false,
+        hitTolerance: 2,
+        dragThreshold: 0,
+      },
       style: { stroke: '#111111' },
       hoverStyle: { stroke: '#222222' },
       selectedStyle: { stroke: '#333333' },
@@ -152,8 +157,14 @@ describe('entity interaction fields', () => {
 
     expect(validated).toMatchObject({
       visible: false,
-      interactive: false,
-      draggable: false,
+      interaction: {
+        hover: false,
+        drag: false,
+        pan: false,
+        zoom: false,
+        hitTolerance: 2,
+        dragThreshold: 0,
+      },
       hoverStyle: { stroke: '#222222' },
       selectedStyle: { stroke: '#333333' },
       draggingStyle: { stroke: '#444444', opacity: 0.5 },
@@ -162,25 +173,40 @@ describe('entity interaction fields', () => {
     const cloned = cloneCadEntity(validated)
     expect(cloned).toEqual(validated)
     expect(cloned).not.toBe(validated)
+    expect(cloned.interaction).not.toBe(validated.interaction)
     expect(cloned.hoverStyle).not.toBe(validated.hoverStyle)
     expect(cloned.selectedStyle).not.toBe(validated.selectedStyle)
     expect(cloned.draggingStyle).not.toBe(validated.draggingStyle)
   })
 
-  it('leaves omitted switches unset during validation', () => {
+  it('keeps false as a whole-entity switch and leaves omitted options unset', () => {
+    expect(
+      validateEntity({ ...lineInput, interaction: false }).interaction,
+    ).toBe(false)
     const validated = validateEntity(lineInput)
-    expect(validated.interactive).toBeUndefined()
-    expect(validated.draggable).toBeUndefined()
+    expect(validated.interaction).toBeUndefined()
     expect(validated.hoverStyle).toBeUndefined()
   })
 
-  it('rejects non-boolean switches and malformed state styles with field names', () => {
+  it('rejects invalid switches, thresholds, and removed fields with entity context', () => {
     const prefix = `Invalid CAD entity "${testUuid('line-1')}": `
-    expect(() => validateEntity({ ...lineInput, interactive: 1 })).toThrow(
-      `${prefix}interactive must be a boolean`,
+    expect(() => validateEntity({ ...lineInput, interaction: 1 })).toThrow(
+      `${prefix}interaction: expected a boolean or an object`,
     )
-    expect(() => validateEntity({ ...lineInput, draggable: 'true' })).toThrow(
-      `${prefix}draggable must be a boolean`,
+    expect(() =>
+      validateEntity({ ...lineInput, interaction: { hover: 'yes' } }),
+    ).toThrow(`${prefix}interaction.hover: expected a boolean`)
+    expect(() =>
+      validateEntity({ ...lineInput, interaction: { hitTolerance: -1 } }),
+    ).toThrow(
+      `${prefix}interaction.hitTolerance: expected a finite number >= 0`,
+    )
+    expect(() =>
+      validateEntity({ ...lineInput, interaction: { clickable: true } }),
+    ).toThrow(`${prefix}interaction: unknown field clickable`)
+    const removed = { ...lineInput, draggable: false }
+    expect(() => validateEntity(removed)).toThrow(
+      `${prefix}unknown field draggable`,
     )
     expect(() =>
       validateEntity({ ...lineInput, hoverStyle: { opacity: -0.1 } }),
@@ -192,43 +218,67 @@ describe('entity interaction fields', () => {
 })
 
 describe('CadLine interaction metadata', () => {
-  it('defaults to interactive and draggable', () => {
+  it('leaves omitted interaction options unset', () => {
     const line = new CadLine(lineInput)
-    expect(line.interactive).toBe(true)
-    expect(line.draggable).toBe(true)
+    expect(line.interaction).toBeUndefined()
+    expect(line.toObject().interaction).toBeUndefined()
     expect(line.hoverStyle).toBeUndefined()
-    expect(line.toObject().interactive).toBeUndefined()
-    expect(line.toObject().draggable).toBeUndefined()
   })
 
-  it('stores state styles defensively and preserves them in clones', () => {
+  it('stores interaction options and state styles defensively in clones', () => {
     const source = {
       id: testUuid('styled-line'),
       start: [0, 0] as [number, number],
       end: [10, 0] as [number, number],
-      interactive: false,
-      draggable: false,
+      interaction: {
+        click: false,
+        drag: false,
+        pan: false,
+        hitTolerance: 3,
+      },
       hoverStyle: { stroke: '#00d4ff', strokeWidth: 2 },
       selectedStyle: { stroke: '#ffffff' },
       draggingStyle: { opacity: 0.5 },
     }
     const line = new CadLine(source)
+    source.interaction.drag = true
     source.hoverStyle.stroke = '#000000'
 
-    expect(line.interactive).toBe(false)
-    expect(line.draggable).toBe(false)
+    expect(line.interaction).toEqual({
+      click: false,
+      drag: false,
+      pan: false,
+      hitTolerance: 3,
+    })
     expect(line.hoverStyle).toEqual({ stroke: '#00d4ff', strokeWidth: 2 })
 
     const clone = line.clone()
     clone.hoverStyle = { stroke: '#ff0000' }
+    if (typeof clone.interaction === 'object') {
+      clone.interaction.drag = true
+    }
     expect(line.hoverStyle).toEqual({ stroke: '#00d4ff', strokeWidth: 2 })
     expect(clone.hoverStyle).toEqual({ stroke: '#ff0000' })
     expect(clone.selectedStyle).toEqual({ stroke: '#ffffff' })
     expect(clone.draggingStyle).toEqual({ opacity: 0.5 })
+    expect(line.interaction).toEqual({
+      click: false,
+      drag: false,
+      pan: false,
+      hitTolerance: 3,
+    })
     expect(clone.toObject()).toMatchObject({
-      interactive: false,
-      draggable: false,
+      interaction: {
+        click: false,
+        drag: true,
+        pan: false,
+        hitTolerance: 3,
+      },
       selectedStyle: { stroke: '#ffffff' },
     })
+
+    const disabled = new CadLine({ ...lineInput, interaction: false })
+    expect(disabled.interaction).toBe(false)
+    expect(disabled.toObject().interaction).toBe(false)
   })
 })

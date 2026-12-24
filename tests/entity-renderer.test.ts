@@ -90,6 +90,7 @@ Object.assign(globalThis, {
 class FakeLeafer {
   zoomLayer: unknown = undefined
   pixelRatio = 1
+  config: Record<string, { disabled?: boolean }> = {}
 
   add(): void {}
   on(): void {}
@@ -106,6 +107,11 @@ class FakeLeafer {
 const core = await import('@leafer-ui/core')
 const draw = await import('@leafer-ui/draw')
 const { TextConvertModule } = await import('@leafer-ui/text')
+// The browser entry registers Leafer's picker. The root canvas is stubbed in
+// this test, so connect the real selector to retain native path hit-testing.
+const { Creator } = await import('@leafer/core')
+const { Selector } = await import('@leafer/selector')
+Creator.selector = (target) => new Selector(target!)
 // The minimal Node setup does not install the drawing-conversion module that
 // Text needs to measure and lay out its content.
 Object.assign(draw.TextConvert, TextConvertModule)
@@ -119,7 +125,7 @@ afterAll(() => {
 const { CadCircle } = await import('../src/cad/entities/CadCircle')
 const { CadLine } = await import('../src/cad/entities/CadLine')
 const { CadCanvas: TestCanvas } = await import('../src/cad/CadCanvas')
-const { Platform, Text, UI } = await import('leafer-ui')
+const { Group, Platform, Rect, Text, UI } = await import('leafer-ui')
 
 // Text measurement reads the canvas font and uses measureText in Node.
 Platform.canvas = {
@@ -136,23 +142,59 @@ interface TestNode {
 }
 
 interface CanvasInternals {
+  host: FakeHTMLElement
   worldLayer: { children: TestNode[] }
   overlayLayer: { children: TestNode[] }
   entityViews: Map<string, TestNode>
   customEntityIds: Set<string>
+  customHitTargets: {
+    entityId: string
+    node: unknown
+    interaction: { drag?: boolean } | boolean | undefined
+  }[]
   leafer: FakeLeafer
   exporting: boolean
+  hoveredId: string | null
   hoveredIds: Set<string>
+  pointerEntityId: string | null
+  pointerInteraction:
+    | {
+        hover: boolean
+        click: boolean
+        drag: boolean
+        hitTolerance: number
+        dragThreshold: number
+      }
+    | undefined
   draggingIds: Set<string>
   marqueePreview: {
     bounds: { minX: number; minY: number; maxX: number; maxY: number }
     mode: 'window' | 'crossing'
   } | null
-  findHitEntity(point: [number, number]): { id: string } | null
+  findHitTarget(point: [number, number]): {
+    entity: { id: string }
+    interaction: { hover: boolean; click: boolean; drag: boolean }
+  } | null
+  onPointerDown(event: PointerEvent): void
+  onPointerMove(event: PointerEvent): void
+  onPointerUp(event: PointerEvent): void
+  onClick(event: MouseEvent): void
+  onDoubleClick(event: MouseEvent): void
+  onContextMenu(event: MouseEvent): void
+  onViewportPointerDownCapture(event: PointerEvent): void
+  onViewportWheelCapture(event: WheelEvent): void
+  getEntityById(id: string): InstanceType<typeof CadLine> | undefined
 }
 
 function internals(canvas: CadCanvas): CanvasInternals {
   return canvas as unknown as CanvasInternals
+}
+
+function hitEntity(
+  scene: CanvasInternals,
+  point: [number, number],
+): { id: string } | null {
+  return scene.findHitTarget(point)?.entity ?? null
 }
 
 function makeLine(
@@ -169,11 +211,47 @@ function makeLine(
   })
 }
 
+function pointerEvent(clientX: number, clientY: number): PointerEvent {
+  return {
+    pointerId: 1,
+    pointerType: 'mouse',
+    button: 0,
+    buttons: 1,
+    clientX,
+    clientY,
+    altKey: false,
+    ctrlKey: false,
+    metaKey: false,
+    shiftKey: false,
+  } as unknown as PointerEvent
+}
+
+function mouseEvent(clientX: number, clientY: number): MouseEvent {
+  return {
+    button: 0,
+    clientX,
+    clientY,
+    altKey: false,
+    ctrlKey: false,
+    metaKey: false,
+    shiftKey: false,
+    defaultPrevented: false,
+    preventDefault() {
+      ;(this as { defaultPrevented: boolean }).defaultPrevented = true
+    },
+  } as unknown as MouseEvent
+}
+
 function mount(options: CadCanvasOptions) {
   const container = new FakeHTMLElement()
   const canvas = new TestCanvas(container as unknown as HTMLElement, options)
   return { canvas, container }
 }
+
+// A filled native shape is hit-testable without a DOM drawing canvas, so these
+// policy tests can use the real Leafer selection path in the Node harness.
+const filledShapeRenderer: CadEntityRenderer = () =>
+  new Rect({ x: -100, y: -100, width: 200, height: 200, fill: '#fff' })
 
 test('accepts explicit non-UUID canvas and layer ids while defaulting to UUIDs', () => {
   const uuidV4 =
@@ -277,9 +355,229 @@ test('renders custom labels over lines while hit-testing the CAD geometry', () =
   expect(scene.customEntityIds.has(id)).toBe(true)
 
   // The label is display-only: picking still uses the underlying line.
-  expect(scene.findHitEntity([0, 0])?.id).toBe(id)
-  expect(scene.findHitEntity([0, 12])).toBeNull()
-  expect(scene.findHitEntity([0, 30])).toBeNull()
+  expect(hitEntity(scene, [0, 0])?.id).toBe(id)
+  expect(hitEntity(scene, [0, 12])).toBeNull()
+  expect(hitEntity(scene, [0, 30])).toBeNull()
+
+  canvas.destroy()
+})
+
+test('lets a custom part enable dragging when the entity drag option is false', () => {
+  const line = makeLine('part-drag-line', [-40, 0], [40, 0], '可拖标签')
+  line.interaction = { drag: false }
+  const labelRenderer: CadEntityRenderer = ({ entity, defaultView }) => {
+    if (!(entity instanceof CadLine)) return defaultView
+    const [startX, startY] = entity.start
+    const [endX, endY] = entity.end
+    return [
+      { node: defaultView },
+      {
+        node: new Text({
+          text: 'MOVE',
+          x: (startX + endX) / 2,
+          y: (startY + endY) / 2 + 20,
+          scaleY: -1,
+          around: 'center',
+          fill: '#ffffff',
+          hitBox: true,
+        }),
+        interaction: { drag: true },
+      },
+    ]
+  }
+  const { canvas } = mount({
+    entities: [line],
+    viewport: { center: [0, 0], zoom: 1 },
+    entityRenderer: labelRenderer,
+  })
+  const scene = internals(canvas)
+  const drawn = scene.getEntityById(line.id)!
+
+  // The raw built-in view still leaves CAD geometry as the fallback, while the
+  // wrapped label is hit through its native Leafer path.
+  expect(hitEntity(scene, [0, 0])?.id).toBe(line.id)
+  expect(hitEntity(scene, [0, 20])?.id).toBe(line.id)
+  expect(scene.customHitTargets).toEqual([
+    {
+      entityId: line.id,
+      node: expect.anything(),
+      interaction: { drag: true },
+    },
+  ])
+
+  scene.onPointerMove(pointerEvent(400, 280))
+  expect(scene.hoveredId).toBe(line.id)
+  expect(scene.pointerInteraction?.drag).toBe(true)
+  expect(scene.host.style.cursor).toBe('grab')
+
+  scene.onPointerDown(pointerEvent(400, 280))
+  expect(scene.draggingIds.size).toBe(0)
+  scene.onPointerMove(pointerEvent(420, 270))
+  expect(scene.draggingIds.has(line.id)).toBe(true)
+  expect(drawn.start).toEqual([-40, 0])
+  scene.onPointerMove(pointerEvent(420, 270))
+  expect(drawn.start).toEqual([-20, 10])
+  expect(drawn.end).toEqual([60, 10])
+  expect(scene.host.style.cursor).toBe('grabbing')
+  scene.onPointerUp(pointerEvent(420, 270))
+  expect(scene.draggingIds.size).toBe(0)
+  expect(scene.host.style.cursor).toBe('grab')
+
+  // An omitted part option follows the entity option (still false).
+  canvas.setEntityRenderer(({ entity, defaultView }) => {
+    if (!(entity instanceof CadLine)) return defaultView
+    const [startX, startY] = entity.start
+    const [endX, endY] = entity.end
+    return [
+      { node: defaultView },
+      {
+        node: new Text({
+          text: 'INHERIT',
+          x: (startX + endX) / 2,
+          y: (startY + endY) / 2 + 20,
+          scaleY: -1,
+          around: 'center',
+          hitBox: true,
+        }),
+        interaction: {},
+      },
+    ]
+  })
+  scene.onPointerMove(pointerEvent(420, 270))
+  expect(scene.hoveredId).toBe(line.id)
+  expect(scene.pointerInteraction?.drag).toBe(false)
+  expect(scene.host.style.cursor).toBe('pointer')
+  scene.onPointerDown(pointerEvent(420, 270))
+  scene.onPointerMove(pointerEvent(450, 270))
+  scene.onPointerMove(pointerEvent(450, 270))
+  scene.onPointerUp(pointerEvent(450, 270))
+  expect(scene.draggingIds.size).toBe(0)
+  expect(drawn.start).toEqual([-20, 10])
+  expect(drawn.end).toEqual([60, 10])
+
+  canvas.destroy()
+})
+
+test('blocks dragging on a disabled custom shape without falling through to geometry', () => {
+  const line = makeLine('pinned-shape-line', [-40, 0], [40, 0], '固定形状')
+  const { canvas } = mount({
+    entities: [line],
+    viewport: { center: [0, 0], zoom: 1 },
+    entityRenderer: ({ defaultView }) => [
+      { node: defaultView },
+      {
+        // Nest the hit path below the opted-in node to exercise ancestor lookup.
+        node: new Group({
+          children: [
+            new Rect({
+              x: -20,
+              y: -10,
+              width: 40,
+              height: 20,
+              fill: '#ffffff',
+            }),
+            new Text({ text: 'PIN', x: 0, y: 0, scaleY: -1, around: 'center' }),
+          ],
+        }),
+        interaction: { drag: false },
+      },
+    ],
+  })
+  const scene = internals(canvas)
+  const drawn = scene.getEntityById(line.id)!
+
+  scene.onPointerMove(pointerEvent(400, 300))
+  expect(scene.hoveredId).toBe(line.id)
+  expect(scene.pointerInteraction?.drag).toBe(false)
+  expect(scene.host.style.cursor).toBe('pointer')
+  scene.onPointerDown(pointerEvent(400, 300))
+  scene.onPointerMove(pointerEvent(430, 290))
+  scene.onPointerMove(pointerEvent(430, 290))
+  scene.onPointerUp(pointerEvent(430, 290))
+  expect(scene.draggingIds.size).toBe(0)
+  expect(drawn.start).toEqual([-40, 0])
+  expect(drawn.end).toEqual([40, 0])
+
+  // The same entity is still draggable when the pointer starts on its CAD line.
+  scene.onPointerMove(pointerEvent(430, 300))
+  expect(scene.pointerInteraction?.drag).toBe(true)
+  expect(scene.host.style.cursor).toBe('grab')
+  scene.onPointerDown(pointerEvent(430, 300))
+  scene.onPointerMove(pointerEvent(450, 300))
+  scene.onPointerMove(pointerEvent(450, 300))
+  scene.onPointerUp(pointerEvent(450, 300))
+  expect(drawn.start).toEqual([-20, 0])
+  expect(drawn.end).toEqual([60, 0])
+
+  canvas.destroy()
+})
+
+test('rejects malformed interactive render parts without replacing the renderer or scene', () => {
+  const line = makeLine('invalid-part-line', [0, 0], [80, 0], '校验')
+  const renderer: CadEntityRenderer = () =>
+    new Text({ text: 'valid', x: 0, y: 12 })
+  const { canvas } = mount({
+    entities: [line],
+    viewport: { center: [40, 0], zoom: 1 },
+    entityRenderer: renderer,
+  })
+  const scene = internals(canvas)
+  const originalView = scene.worldLayer.children[0]
+
+  const invalidResults: Array<[unknown, string]> = [
+    [
+      { node: new Text({ text: 'invalid node wrapper' }) },
+      `CadCanvas entityRenderer for entity "${line.id}" must return a Leafer UI node, an array of nodes, or null/undefined`,
+    ],
+    [
+      [{ node: { text: 'not UI' }, interaction: {} }],
+      `CadCanvas entityRenderer for entity "${line.id}" render part "node" must be a Leafer UI node`,
+    ],
+    [
+      [{ node: new Text({ text: 'null interaction' }), interaction: null }],
+      `CadCanvas entityRenderer for entity "${line.id}" render part interaction: expected a boolean or an object`,
+    ],
+    [
+      [
+        {
+          node: new Text({ text: 'unknown option' }),
+          interaction: { clickable: true },
+        },
+      ],
+      `CadCanvas entityRenderer for entity "${line.id}" render part interaction: unknown field clickable`,
+    ],
+    [
+      [
+        {
+          node: new Text({ text: 'bad drag' }),
+          interaction: { drag: 'yes' },
+        },
+      ],
+      `CadCanvas entityRenderer for entity "${line.id}" render part interaction.drag: expected a boolean`,
+    ],
+    [
+      [
+        {
+          node: new Text({ text: 'extra key' }),
+          interaction: {},
+          extra: true,
+        },
+      ],
+      `CadCanvas entityRenderer for entity "${line.id}" render part has an unsupported option "extra"`,
+    ],
+  ]
+
+  for (const [invalid, message] of invalidResults) {
+    expect(() =>
+      canvas.setEntityRenderer(
+        () => invalid as unknown as ReturnType<CadEntityRenderer>,
+      ),
+    ).toThrow(message)
+  }
+  expect(canvas.getEntityRenderer()).toBe(renderer)
+  expect(scene.worldLayer.children[0]).toBe(originalView)
+  expect(scene.customEntityIds.size).toBe(1)
+  expect(scene.customHitTargets).toHaveLength(0)
 
   canvas.destroy()
 })
@@ -308,21 +606,21 @@ test('supports fallbacks, empty results and runtime renderer changes', () => {
   expect(scene.worldLayer.children[1].text).toBe('L2')
   expect(scene.worldLayer.children[1].hittable).toBe(false)
   expect([...scene.customEntityIds]).toEqual([second.id])
-  expect(scene.findHitEntity([75, 0])?.id).toBe(second.id)
+  expect(hitEntity(scene, [75, 0])?.id).toBe(second.id)
 
   // `null` keeps a whole default view; `[]` hides one without disabling picking.
   canvas.setEntityRenderer(({ entity }) => (entity.id === first.id ? null : []))
   expect(scene.worldLayer.children).toHaveLength(1)
   expect(scene.worldLayer.children[0].name).toBe(first.id)
   expect([...scene.customEntityIds]).toEqual([second.id])
-  expect(scene.findHitEntity([75, 0])?.id).toBe(second.id)
+  expect(hitEntity(scene, [75, 0])?.id).toBe(second.id)
 
   const hideAll: CadEntityRenderer = () => []
   canvas.setEntityRenderer(hideAll)
   expect(scene.worldLayer.children).toHaveLength(0)
   expect(scene.customEntityIds.size).toBe(2)
-  expect(scene.findHitEntity([-75, 0])?.id).toBe(first.id)
-  expect(scene.findHitEntity([75, 0])?.id).toBe(second.id)
+  expect(hitEntity(scene, [-75, 0])?.id).toBe(first.id)
+  expect(hitEntity(scene, [75, 0])?.id).toBe(second.id)
 
   // A failing update is atomic and keeps both the renderer and the old scene.
   expect(() =>
@@ -456,11 +754,11 @@ test('hit-tests custom filled shapes with their effective fill', () => {
   const scene = internals(canvas)
 
   expect(scene.worldLayer.children).toHaveLength(0)
-  expect(scene.findHitEntity([-80, 0])).toBeNull()
-  expect(scene.findHitEntity([-60, 0])?.id).toBe(outline.id)
-  expect(scene.findHitEntity([80, 0])?.id).toBe(filled.id)
-  expect(scene.findHitEntity([100, 0])?.id).toBe(filled.id)
-  expect(scene.findHitEntity([120, 0])).toBeNull()
+  expect(hitEntity(scene, [-80, 0])).toBeNull()
+  expect(hitEntity(scene, [-60, 0])?.id).toBe(outline.id)
+  expect(hitEntity(scene, [80, 0])?.id).toBe(filled.id)
+  expect(hitEntity(scene, [100, 0])?.id).toBe(filled.id)
+  expect(hitEntity(scene, [120, 0])).toBeNull()
 
   canvas.destroy()
 })
@@ -1021,5 +1319,380 @@ test('rejects nested export without disturbing the outer render', () => {
   )
   expect(scene.exporting).toBe(false)
   expect(scene.worldLayer.children).toHaveLength(1)
+  canvas.destroy()
+})
+
+test('blocks disabled topmost switches without falling through to lower entities', () => {
+  const lower = makeLine('blocked-lower', [-60, 0], [60, 0], '下层')
+  const upper = makeLine('blocking-upper', [-60, 0], [60, 0], '上层')
+  upper.interaction = {
+    hover: false,
+    click: false,
+    drag: false,
+    doubleClick: false,
+    contextMenu: false,
+  }
+  let hoverEvents = 0
+  let clickEvents = 0
+  const { canvas } = mount({
+    entities: [lower, upper],
+    viewport: { center: [0, 0], zoom: 1 },
+    entityRenderer: filledShapeRenderer,
+  })
+  const scene = internals(canvas)
+  const drawnUpper = scene.getEntityById(upper.id)!
+  canvas.on('hover', () => {
+    hoverEvents += 1
+  })
+  canvas.on('click', () => {
+    clickEvents += 1
+  })
+
+  expect(scene.findHitTarget([0, 0])?.entity.id).toBe(upper.id)
+  scene.onPointerMove(pointerEvent(400, 300))
+  expect(scene.pointerEntityId).toBe(upper.id)
+  expect(scene.pointerInteraction).toMatchObject({
+    hover: false,
+    click: false,
+    drag: false,
+  })
+  expect(scene.hoveredId).toBeNull()
+  expect(scene.host.style.cursor).toBe('')
+  scene.onClick(mouseEvent(400, 300))
+  expect(canvas.getSelectedIds()).toEqual([])
+  expect(hoverEvents).toBe(0)
+  expect(clickEvents).toBe(0)
+
+  // Hover and click stay independent, and disabled dragging still shows the
+  // pointer cursor when clicking is available.
+  drawnUpper.interaction = { hover: true, click: true, drag: false }
+  scene.onPointerMove(pointerEvent(400, 300))
+  expect(scene.hoveredId).toBe(upper.id)
+  expect(scene.host.style.cursor).toBe('pointer')
+  scene.onClick(mouseEvent(400, 300))
+  expect(canvas.getSelectedIds()).toEqual([upper.id])
+  expect(hoverEvents).toBe(1)
+  expect(clickEvents).toBe(1)
+
+  // A whole-entity false switch removes the blocker from picking entirely.
+  drawnUpper.interaction = false
+  scene.onPointerMove(pointerEvent(400, 300))
+  expect(scene.findHitTarget([0, 0])?.entity.id).toBe(lower.id)
+  expect(scene.hoveredId).toBe(lower.id)
+  expect(scene.host.style.cursor).toBe('grab')
+  expect(hoverEvents).toBe(2)
+  scene.onClick(mouseEvent(400, 300))
+  expect(canvas.getSelectedIds()).toEqual([lower.id])
+  expect(clickEvents).toBe(2)
+
+  canvas.destroy()
+})
+
+test('resolves independent custom-part switches and numeric hit tolerance', () => {
+  const line = makeLine('part-policy-line', [-80, 0], [80, 0], '标签')
+  line.interaction = {
+    hover: true,
+    click: true,
+    drag: true,
+    hitTolerance: 1,
+  }
+  const renderPart =
+    (hitTolerance: number): CadEntityRenderer =>
+    ({ defaultView }) => [
+      { node: defaultView },
+      {
+        node: new Rect({ x: -20, y: 10, width: 40, height: 20, fill: '#fff' }),
+        interaction: { hover: false, drag: false, hitTolerance },
+      },
+    ]
+  const { canvas } = mount({
+    entities: [line],
+    viewport: { center: [0, 0], zoom: 1 },
+    entityRenderer: renderPart(10),
+  })
+  const scene = internals(canvas)
+
+  // Two CAD units outside the rectangle are still within its part tolerance;
+  // the entity tolerance (1) and canvas tolerance (6) would both miss here.
+  const partHit = scene.findHitTarget([0, 8])
+  expect(partHit?.entity.id).toBe(line.id)
+  expect(partHit?.interaction).toMatchObject({
+    hover: false,
+    drag: false,
+    click: true,
+    hitTolerance: 10,
+  })
+  scene.onPointerMove(pointerEvent(400, 292))
+  expect(scene.pointerEntityId).toBe(line.id)
+  expect(scene.pointerInteraction).toMatchObject({
+    hover: false,
+    drag: false,
+    click: true,
+    hitTolerance: 10,
+  })
+  expect(scene.hoveredId).toBeNull()
+  expect(scene.host.style.cursor).toBe('pointer')
+  scene.onClick(mouseEvent(400, 292))
+  expect(canvas.getSelectedIds()).toEqual([line.id])
+
+  // Outside the part's radius, the CAD line uses the entity's numeric option.
+  const entityHit = scene.findHitTarget([31, 0])
+  expect(entityHit?.entity.id).toBe(line.id)
+  expect(entityHit?.interaction).toMatchObject({
+    hitTolerance: 1,
+    drag: true,
+  })
+
+  // Explicit zero on the part overrides both the entity and canvas values.
+  canvas.setEntityRenderer(renderPart(0))
+  expect(scene.findHitTarget([0, 8])).toBeNull()
+  scene.onPointerMove(pointerEvent(400, 292))
+  expect(scene.pointerEntityId).toBeNull()
+  expect(scene.host.style.cursor).toBe('')
+
+  canvas.destroy()
+})
+
+test('uses the initiating entity or part drag threshold in screen pixels', () => {
+  const entityLine = makeLine(
+    'entity-threshold-line',
+    [-40, 0],
+    [40, 0],
+    '实体阈值',
+  )
+  entityLine.interaction = { dragThreshold: 20 }
+  const entityMount = mount({
+    entities: [entityLine],
+    interaction: { dragThreshold: 10 },
+    viewport: { center: [0, 0], zoom: 1 },
+    entityRenderer: filledShapeRenderer,
+  })
+  const entityScene = internals(entityMount.canvas)
+  const entityDrawn = entityScene.getEntityById(entityLine.id)!
+  entityScene.onPointerMove(pointerEvent(400, 300))
+  entityScene.onPointerDown(pointerEvent(400, 300))
+  entityScene.onPointerMove(pointerEvent(415, 300))
+  expect(entityScene.draggingIds.size).toBe(0)
+  entityScene.onPointerMove(pointerEvent(425, 300))
+  expect(entityScene.draggingIds.size).toBe(1)
+  expect(entityDrawn.start).toEqual([-40, 0])
+  entityScene.onPointerMove(pointerEvent(430, 300))
+  expect(entityDrawn.start).toEqual([-10, 0])
+  entityScene.onPointerUp(pointerEvent(430, 300))
+  expect(entityScene.draggingIds.size).toBe(0)
+  entityMount.canvas.destroy()
+
+  const partLine = makeLine(
+    'part-threshold-line',
+    [-80, 0],
+    [80, 0],
+    '部件阈值',
+  )
+  partLine.interaction = { dragThreshold: 20 }
+  const partMount = mount({
+    entities: [partLine],
+    interaction: { dragThreshold: 10 },
+    viewport: { center: [0, 0], zoom: 1 },
+    entityRenderer: ({ defaultView }) => [
+      { node: defaultView },
+      {
+        node: new Rect({ x: -20, y: 20, width: 40, height: 20, fill: '#fff' }),
+        interaction: { drag: true, dragThreshold: 30 },
+      },
+    ],
+  })
+  const partScene = internals(partMount.canvas)
+  const partDrawn = partScene.getEntityById(partLine.id)!
+  partScene.onPointerMove(pointerEvent(400, 270))
+  expect(partScene.pointerInteraction?.dragThreshold).toBe(30)
+  partScene.onPointerDown(pointerEvent(400, 270))
+  partScene.onPointerMove(pointerEvent(415, 270))
+  expect(partScene.draggingIds.size).toBe(0)
+  partScene.onPointerMove(pointerEvent(425, 270))
+  expect(partScene.draggingIds.size).toBe(0)
+  partScene.onPointerMove(pointerEvent(435, 270))
+  expect(partScene.draggingIds.size).toBe(1)
+  partScene.onPointerMove(pointerEvent(440, 270))
+  expect(partDrawn.start).toEqual([-40, 0])
+  partScene.onPointerUp(pointerEvent(440, 270))
+  expect(partScene.draggingIds.size).toBe(0)
+  partMount.canvas.destroy()
+})
+
+test('keeps the resolved drag policy for the lifetime of the gesture', () => {
+  const line = makeLine('snapshot-drag-line', [-40, 0], [40, 0], '拖动快照')
+  const { canvas } = mount({
+    entities: [line],
+    viewport: { center: [0, 0], zoom: 1 },
+    entityRenderer: filledShapeRenderer,
+  })
+  const scene = internals(canvas)
+  const drawn = scene.getEntityById(line.id)!
+
+  scene.onPointerDown(pointerEvent(400, 300))
+  scene.onPointerMove(pointerEvent(410, 300))
+  expect(scene.draggingIds.size).toBe(1)
+  scene.onPointerMove(pointerEvent(420, 300))
+  expect(drawn.start).toEqual([-20, 0])
+  expect(scene.host.style.cursor).toBe('grabbing')
+
+  // Runtime entity changes apply to the next gesture, not the active one.
+  drawn.interaction = { drag: false }
+  scene.onPointerMove(pointerEvent(430, 300))
+  expect(scene.draggingIds.size).toBe(1)
+  expect(drawn.start).toEqual([-10, 0])
+  expect(drawn.end).toEqual([70, 0])
+  scene.onPointerUp(pointerEvent(430, 300))
+  expect(scene.draggingIds.size).toBe(0)
+  expect(drawn.start).toEqual([-10, 0])
+
+  canvas.destroy()
+})
+
+test('box selection applies independent entity and whole-entity switches', () => {
+  const selectable = makeLine('marquee-selectable', [-20, 0], [20, 0], '可选')
+  const pinned = makeLine('marquee-pinned', [-20, 0], [20, 0], '框选关闭')
+  pinned.interaction = { boxSelect: false }
+  const inert = makeLine('marquee-inert', [-20, 0], [20, 0], '整体关闭')
+  inert.interaction = false
+  const { canvas } = mount({
+    entities: [selectable, pinned, inert],
+    viewport: { center: [0, 0], zoom: 1 },
+  })
+  const scene = internals(canvas)
+  const events: string[][] = []
+  canvas.on('boxSelect', (event) => events.push([...event.entityIds]))
+
+  scene.onPointerDown(pointerEvent(100, 100))
+  scene.onPointerMove(pointerEvent(150, 150))
+  scene.onPointerMove(pointerEvent(700, 500))
+  scene.onPointerUp(pointerEvent(700, 500))
+  expect(canvas.getSelectedIds()).toEqual([selectable.id])
+  expect(events).toEqual([[selectable.id]])
+  canvas.destroy()
+})
+
+test('routes double-click and context-menu switches independently', () => {
+  const line = makeLine('auxiliary-click-line', [-40, 0], [40, 0], '附加点击')
+  line.interaction = {
+    hover: false,
+    click: false,
+    drag: false,
+    doubleClick: true,
+    contextMenu: false,
+  }
+  const { canvas } = mount({
+    entities: [line],
+    viewport: { center: [0, 0], zoom: 1 },
+    entityRenderer: filledShapeRenderer,
+  })
+  const scene = internals(canvas)
+  const drawn = scene.getEntityById(line.id)!
+  let clicks = 0
+  let doubleClicks = 0
+  let contextMenus = 0
+  canvas.on('click', () => {
+    clicks += 1
+  })
+  canvas.on('doubleClick', () => {
+    doubleClicks += 1
+  })
+  canvas.on('contextMenu', () => {
+    contextMenus += 1
+  })
+
+  scene.onPointerMove(pointerEvent(400, 300))
+  expect(scene.hoveredId).toBeNull()
+  expect(scene.host.style.cursor).toBe('')
+  scene.onClick(mouseEvent(400, 300))
+  expect(canvas.getSelectedIds()).toEqual([])
+  expect(clicks).toBe(0)
+
+  scene.onDoubleClick(mouseEvent(400, 300))
+  expect(doubleClicks).toBe(1)
+  const blockedMenu = mouseEvent(400, 300)
+  scene.onContextMenu(blockedMenu)
+  expect(contextMenus).toBe(0)
+  expect(blockedMenu.defaultPrevented).toBe(false)
+
+  drawn.interaction = {
+    hover: true,
+    click: true,
+    drag: false,
+    doubleClick: false,
+    contextMenu: true,
+  }
+  scene.onClick(mouseEvent(400, 300))
+  expect(canvas.getSelectedIds()).toEqual([line.id])
+  expect(clicks).toBe(1)
+  scene.onDoubleClick(mouseEvent(400, 300))
+  expect(doubleClicks).toBe(1)
+  scene.onContextMenu(mouseEvent(400, 300))
+  expect(contextMenus).toBe(1)
+  canvas.destroy()
+})
+
+test('captures middle-button pan and wheel zoom only for enabled targets', () => {
+  const lower = makeLine('navigation-lower', [-60, 0], [60, 0], '下层')
+  const upper = makeLine('navigation-upper', [-60, 0], [60, 0], '上层')
+  upper.interaction = { pan: false, zoom: false }
+  const { canvas } = mount({
+    entities: [lower, upper],
+    viewport: { center: [0, 0], zoom: 1 },
+    entityRenderer: filledShapeRenderer,
+  })
+  const scene = internals(canvas)
+  const drawnUpper = scene.getEntityById(upper.id)!
+  const navigationEvent = (button: number) => {
+    const event = pointerEvent(400, 300) as PointerEvent & { stopped?: boolean }
+    Object.assign(event, {
+      button,
+      buttons: button === 1 ? 4 : 0,
+      defaultPrevented: false,
+      preventDefault() {
+        Object.assign(event, { defaultPrevented: true })
+      },
+      stopImmediatePropagation() {
+        event.stopped = true
+      },
+    })
+    return event
+  }
+
+  const blockedPan = navigationEvent(1)
+  scene.onViewportPointerDownCapture(blockedPan)
+  expect(blockedPan.defaultPrevented).toBe(true)
+  expect(blockedPan.stopped).toBe(true)
+  const blockedWheel = navigationEvent(0) as unknown as WheelEvent & {
+    stopped?: boolean
+  }
+  scene.onViewportWheelCapture(blockedWheel)
+  expect(blockedWheel.defaultPrevented).toBe(true)
+  expect(blockedWheel.stopped).toBe(true)
+
+  // Ignoring a whole entity lets the lower entity accept native navigation.
+  drawnUpper.interaction = false
+  const allowedPan = navigationEvent(1)
+  scene.onViewportPointerDownCapture(allowedPan)
+  expect(allowedPan.defaultPrevented).toBe(false)
+  expect(allowedPan.stopped).toBeUndefined()
+  const allowedWheel = navigationEvent(0) as unknown as WheelEvent
+  scene.onViewportWheelCapture(allowedWheel)
+  expect(allowedWheel.defaultPrevented).toBe(false)
+  expect(
+    (allowedWheel as unknown as { stopped?: boolean }).stopped,
+  ).toBeUndefined()
+
+  // A canvas master switch still wins over an omitted target option.
+  canvas.setInteractionOptions({ pan: false, zoom: false })
+  const masterPan = navigationEvent(1)
+  scene.onViewportPointerDownCapture(masterPan)
+  expect(masterPan.defaultPrevented).toBe(true)
+  expect(masterPan.stopped).toBe(true)
+  const masterWheel = navigationEvent(0) as unknown as WheelEvent
+  scene.onViewportWheelCapture(masterWheel)
+  expect(masterWheel.defaultPrevented).toBe(true)
+  expect((masterWheel as unknown as { stopped?: boolean }).stopped).toBe(true)
+
   canvas.destroy()
 })

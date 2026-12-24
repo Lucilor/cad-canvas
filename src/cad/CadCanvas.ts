@@ -42,6 +42,14 @@ import {
 import { createCadUuid, readCadCloneOptions, readCadId } from './ids'
 import { CadDocumentError } from './errors'
 import { CadEventEmitter } from './events'
+import {
+  cloneInteractionConfig,
+  isEntityInteractionEnabled,
+  readInteractionObject,
+  resolveEntityInteraction,
+  resolveTargetInteraction,
+  type ResolvedCadInteraction,
+} from './interactionConfig'
 import { cloneCadProperties } from './json'
 import {
   CAD_COLOR_BY_BLOCK,
@@ -102,6 +110,7 @@ import type {
   CadImageExportOptions,
   CadImageType,
   CadInteractionEventType,
+  CadInteractionConfig,
   CadInteractionOptions,
   CadLayerData,
   CadLayerUpdate,
@@ -162,6 +171,8 @@ interface EntityDragGesture {
   unitIds: string[]
   /** Every member moved by the drag, including group/block peers. */
   affectedIds: string[]
+  /** Resolved interaction policy for the part that initiated this gesture. */
+  interaction: ResolvedCadInteraction
   startScreen: CadScreenPoint
   startPoint: CadPoint
   lastPoint: CadPoint
@@ -176,6 +187,8 @@ interface EntityDragGesture {
 interface MarqueeGesture {
   kind: 'marquee'
   pointerId: number
+  /** Canvas threshold captured when the gesture began. */
+  dragThreshold: number
   startScreen: CadScreenPoint
   startPoint: CadPoint
   lastPointer: ResolvedPointer
@@ -185,6 +198,22 @@ interface MarqueeGesture {
 }
 
 type PointerGesture = EntityDragGesture | MarqueeGesture
+
+interface CadRenderEntry {
+  node: UI
+  interaction?: CadInteractionConfig
+}
+
+interface CadCustomHitTarget {
+  entityId: string
+  node: UI
+  interaction: CadInteractionConfig
+}
+
+interface CadEntityHitTarget {
+  entity: CadEntity
+  interaction: ResolvedCadInteraction
+}
 
 interface EntityEventDetail {
   startPoint?: CadPoint
@@ -731,6 +760,8 @@ export class CadCanvas {
   private readonly entityViews = new Map<string, CadEntityView>()
   /** IDs whose built-in view was replaced or extended by the custom renderer. */
   private readonly customEntityIds = new Set<string>()
+  /** Opt-in hit targets contributed by custom-rendered parts, in draw order. */
+  private readonly customHitTargets: CadCustomHitTarget[] = []
   private readonly resizeObserver: ResizeObserver
   private readonly abortController = new AbortController()
   private readonly eventEmitter = new CadEventEmitter()
@@ -760,6 +791,9 @@ export class CadCanvas {
 
   private hoveredId: string | null = null
   private hoveredIds = new Set<string>()
+  /** Interaction policy under the pointer, independent of hover highlighting. */
+  private pointerInteraction: ResolvedCadInteraction | undefined = undefined
+  private pointerEntityId: string | null = null
   private selection = new Set<string>()
   private readonly contextMenuRegistry = new CadContextMenuRegistry()
   private readonly actionRegistry = new CadActionRegistry()
@@ -1167,6 +1201,8 @@ export class CadCanvas {
     this.selection = new Set()
     this.hoveredId = null
     this.hoveredIds = new Set()
+    this.pointerInteraction = undefined
+    this.pointerEntityId = null
     this.draggingIds = new Set()
     this.marqueePreview = null
     this.ignoreClick = false
@@ -1275,7 +1311,7 @@ export class CadCanvas {
       if (
         hovered !== undefined &&
         liveIds.has(hovered.id) &&
-        this.isEntityInteractive(hovered)
+        this.canEntityHover(hovered)
       ) {
         this.hoveredIds = new Set(this.getUnitIds(hovered))
       } else {
@@ -1642,7 +1678,7 @@ export class CadCanvas {
       if (
         hovered === undefined ||
         !this.isEntityRendered(hovered) ||
-        !this.isEntityInteractive(hovered)
+        !this.canEntityHover(hovered)
       ) {
         this.hoveredId = null
         this.hoveredIds = new Set()
@@ -2096,6 +2132,8 @@ export class CadCanvas {
       ...options,
     })
     this.applyViewportInteractionOptions()
+    this.pointerInteraction = undefined
+    this.pointerEntityId = null
     const selectionModeEnded =
       hadSelectionMode && !this.interaction.click && !this.interaction.boxSelect
     let hoverChanged = false
@@ -2596,6 +2634,8 @@ export class CadCanvas {
       }
       this.hoveredId = null
       this.hoveredIds.clear()
+      this.pointerInteraction = undefined
+      this.pointerEntityId = null
       this.draggingIds.clear()
       this.marqueePreview = null
       this.selection.clear()
@@ -2895,7 +2935,18 @@ export class CadCanvas {
   }
 
   private isEntityInteractive(entity: CadEntity): boolean {
-    return entity.interactive && !this.getEntityLayer(entity).locked
+    return (
+      isEntityInteractionEnabled(entity.interaction) &&
+      !this.getEntityLayer(entity).locked
+    )
+  }
+
+  private canEntityHover(entity: CadEntity): boolean {
+    return (
+      this.isEntityRendered(entity) &&
+      this.isEntityInteractive(entity) &&
+      resolveEntityInteraction(this.interaction, entity.interaction).hover
+    )
   }
 
   private resolveEntityColor(entity: CadEntity): CadRgbColor | undefined {
@@ -2974,7 +3025,7 @@ export class CadCanvas {
       if (
         hovered === undefined ||
         !this.isEntityRendered(hovered) ||
-        !this.isEntityInteractive(hovered)
+        !this.canEntityHover(hovered)
       ) {
         this.hoveredId = null
         this.hoveredIds = new Set()
@@ -3052,6 +3103,7 @@ export class CadCanvas {
   private renderEntities(): void {
     const views = new Map<string, CadEntityView>()
     const customEntityIds = new Set<string>()
+    const customHitTargets: CadCustomHitTarget[] = []
     const nodesToRender: UI[] = []
     const renderer = this.entityRenderer
 
@@ -3083,12 +3135,21 @@ export class CadCanvas {
       }
 
       customEntityIds.add(entity.id)
-      for (const node of result) node.set({ hittable: false })
+      for (const entry of result) {
+        entry.node.set({ hittable: false })
+        if (entry.interaction !== undefined) {
+          customHitTargets.push({
+            entityId: entity.id,
+            node: entry.node,
+            interaction: cloneInteractionConfig(entry.interaction),
+          })
+        }
+      }
       if (result.length === 1) {
-        nodesToRender.push(result[0])
+        nodesToRender.push(result[0].node)
       } else if (result.length > 1) {
         const group = new Group({ name: entity.id, hittable: false })
-        for (const node of result) group.add(node)
+        for (const entry of result) group.add(entry.node)
         nodesToRender.push(group)
       }
     }
@@ -3098,8 +3159,10 @@ export class CadCanvas {
     this.worldLayer.clear()
     this.entityViews.clear()
     this.customEntityIds.clear()
+    this.customHitTargets.length = 0
     for (const [id, view] of views) this.entityViews.set(id, view)
     for (const id of customEntityIds) this.customEntityIds.add(id)
+    this.customHitTargets.push(...customHitTargets)
     for (const node of nodesToRender) this.worldLayer.add(node)
     this.renderOverlay()
   }
@@ -3190,15 +3253,57 @@ export class CadCanvas {
   private readEntityRenderResult(
     result: CadEntityRenderResult | unknown,
     entity: CadEntity,
-  ): readonly UI[] | null {
+  ): readonly CadRenderEntry[] | null {
     if (result === undefined || result === null) return null
-    const nodes = result instanceof UI ? [result] : result
-    if (!Array.isArray(nodes) || !nodes.every((node) => node instanceof UI)) {
+    if (result instanceof UI) return [{ node: result }]
+    if (!Array.isArray(result)) {
+      throw this.invalidEntityRenderResult(entity)
+    }
+    return result.map((entry) => this.readEntityRenderEntry(entry, entity))
+  }
+
+  private invalidEntityRenderResult(entity: CadEntity): TypeError {
+    return new TypeError(
+      `CadCanvas entityRenderer for entity "${entity.id}" must return a Leafer UI node, an array of nodes, or null/undefined`,
+    )
+  }
+
+  private readEntityRenderEntry(
+    entry: unknown,
+    entity: CadEntity,
+  ): CadRenderEntry {
+    if (entry instanceof UI) return { node: entry }
+    if (!isRecord(entry) || (!('node' in entry) && !('interaction' in entry))) {
+      throw this.invalidEntityRenderResult(entity)
+    }
+    for (const key of Object.keys(entry)) {
+      if (key !== 'node' && key !== 'interaction') {
+        throw new TypeError(
+          `CadCanvas entityRenderer for entity "${entity.id}" render part has an unsupported option "${key}"`,
+        )
+      }
+    }
+    if (!(entry.node instanceof UI)) {
       throw new TypeError(
-        `CadCanvas entityRenderer for entity "${entity.id}" must return a Leafer UI node, an array of nodes, or null/undefined`,
+        `CadCanvas entityRenderer for entity "${entity.id}" render part "node" must be a Leafer UI node`,
       )
     }
-    return nodes as UI[]
+    if (entry.interaction === undefined) return { node: entry.node }
+    const value: unknown = entry.interaction
+    if (typeof value === 'boolean') {
+      return { node: entry.node, interaction: value }
+    }
+    const subject = `CadCanvas entityRenderer for entity "${entity.id}" render part interaction`
+    const interaction = readInteractionObject(
+      value,
+      (reason) => {
+        throw new TypeError(`${subject}: ${reason}`)
+      },
+      (key, reason) => {
+        throw new TypeError(`${subject}.${key}: ${reason}`)
+      },
+    )
+    return { node: entry.node, interaction }
   }
 
   private getEntityById(id: string): CadEntity | undefined {
@@ -3225,12 +3330,18 @@ export class CadCanvas {
     return expandSelectionUnitIds(this.entities, [entity.id])
   }
 
-  private canDragEntity(entity: CadEntity): boolean {
+  private canDragEntity(
+    entity: CadEntity,
+    interaction = resolveEntityInteraction(
+      this.interaction,
+      entity.interaction,
+    ),
+  ): boolean {
     if (
       !this.interaction.drag ||
+      !interaction.drag ||
       !this.isEntityRendered(entity) ||
-      !this.isEntityInteractive(entity) ||
-      !entity.draggable
+      !this.isEntityInteractive(entity)
     ) {
       return false
     }
@@ -3240,7 +3351,31 @@ export class CadCanvas {
         member !== undefined &&
         this.isEntityRendered(member) &&
         this.isEntityInteractive(member) &&
-        member.draggable
+        (member.id === entity.id
+          ? interaction.drag
+          : resolveEntityInteraction(this.interaction, member.interaction).drag)
+      )
+    })
+  }
+
+  /** Active and pending entity gestures keep their pointer-down policy. */
+  private canApplyEntityDrag(
+    entity: CadEntity,
+    gesture: EntityDragGesture,
+  ): boolean {
+    if (
+      !gesture.interaction.drag ||
+      !this.isEntityRendered(entity) ||
+      !this.isEntityInteractive(entity)
+    ) {
+      return false
+    }
+    return gesture.affectedIds.every((id) => {
+      const member = this.getEntityById(id)
+      return (
+        member !== undefined &&
+        this.isEntityRendered(member) &&
+        this.isEntityInteractive(member)
       )
     })
   }
@@ -3285,7 +3420,7 @@ export class CadCanvas {
       if (
         hovered === undefined ||
         !this.isEntityRendered(hovered) ||
-        !this.isEntityInteractive(hovered)
+        !this.canEntityHover(hovered)
       ) {
         this.hoveredId = null
         this.hoveredIds = new Set()
@@ -3427,7 +3562,46 @@ export class CadCanvas {
     }
   }
 
-  private findHitEntity(point: CadPoint): CadEntity | null {
+  /**
+   * Tests one candidate in isolation so a generous tolerance on another node
+   * cannot make this target appear hit.
+   */
+  private pickNodeWithin(
+    point: CadPoint,
+    target: UI,
+    hitTolerance: number,
+  ): boolean {
+    const screenPoint = this.cadToScreen(point)
+    const pickable = target as UI & {
+      pick?: (
+        hitPoint: CadScreenPoint,
+        options: { hitRadius: number; ignoreHittable: boolean },
+      ) => { target?: UI }
+    }
+    // Branch nodes expose a picker scoped to their own children. Leaves use
+    // their direct geometry test with the candidate made visible to the picker.
+    if (typeof pickable.pick === 'function') {
+      const hit = pickable.pick(screenPoint, {
+        hitRadius: hitTolerance,
+        ignoreHittable: true,
+      })
+      let cursor: unknown = hit.target
+      while (cursor !== null && cursor !== undefined) {
+        if (cursor === target) return true
+        cursor = (cursor as { parent?: unknown }).parent
+      }
+      return false
+    }
+    const previousHittable = target.hittable
+    target.hittable = true
+    try {
+      return target.hit(screenPoint, hitTolerance)
+    } finally {
+      target.hittable = previousHittable
+    }
+  }
+
+  private findHitTarget(point: CadPoint): CadEntityHitTarget | null {
     for (let index = this.entities.length - 1; index >= 0; index -= 1) {
       const entity = this.entities[index]
       if (!this.isEntityRendered(entity) || !this.isEntityInteractive(entity)) {
@@ -3435,6 +3609,29 @@ export class CadCanvas {
       }
       const view = this.entityViews.get(entity.id)
       if (!view) continue
+      const entityInteraction = resolveEntityInteraction(
+        this.interaction,
+        entity.interaction,
+      )
+      // Explicit custom parts win over their owning entity's CAD geometry.
+      // Entities are visited in reverse paint order, so a topmost lower-entity
+      // node is never bypassed by an older custom-rendered entity.
+      for (
+        let partIndex = this.customHitTargets.length - 1;
+        partIndex >= 0;
+        partIndex -= 1
+      ) {
+        const custom = this.customHitTargets[partIndex]
+        if (custom.entityId !== entity.id) continue
+        const interaction = resolveTargetInteraction(
+          this.interaction,
+          entity.interaction,
+          custom.interaction,
+        )
+        if (this.pickNodeWithin(point, custom.node, interaction.hitTolerance)) {
+          return { entity, interaction }
+        }
+      }
       const custom = this.customEntityIds.has(entity.id)
       if (entity instanceof CadDimension || custom) {
         const includeFill =
@@ -3448,25 +3645,30 @@ export class CadCanvas {
           hitTestEntity(
             entity.toObject(),
             point,
-            this.interaction.hitTolerance / this.getViewport().zoom,
+            entityInteraction.hitTolerance / this.getViewport().zoom,
             includeFill ? { includeFill: true } : undefined,
           )
         ) {
-          return entity
+          return { entity, interaction: entityInteraction }
         }
         continue
       }
       // Picking uses Leafer's own stroke/fill aware hit testing. The view is
       // hidden from canvas-level pointer routing, so temporarily enable it.
-      view.hittable = true
-      view.updateLayout()
-      // Leafer picking takes a screen location and a screen-pixel hit radius.
-      const hit = this.worldLayer.pick(this.cadToScreen(point), {
-        hitRadius: this.interaction.hitTolerance,
-      })
-      view.hittable = false
-      if (hit.target === view) {
-        return entity
+      const viewNode = view as unknown as UI & { updateLayout(): void }
+      const previousHittable = viewNode.hittable
+      viewNode.hittable = true
+      try {
+        viewNode.updateLayout()
+        // Leafer picking takes a screen location and a screen-pixel radius.
+        const hit = this.worldLayer.pick(this.cadToScreen(point), {
+          hitRadius: entityInteraction.hitTolerance,
+        })
+        if (hit.target === viewNode) {
+          return { entity, interaction: entityInteraction }
+        }
+      } finally {
+        viewNode.hittable = previousHittable
       }
     }
     return null
@@ -3488,9 +3690,12 @@ export class CadCanvas {
     const blocked =
       (this.gesture?.kind === 'entity' && this.gesture.dragging) ||
       (this.gesture?.kind === 'marquee' && this.gesture.active)
-    if (!this.interaction.hover || blocked) return
+    if (blocked) return
+    const hit = this.findHitTarget(pointer.point)
+    this.pointerEntityId = hit?.entity.id ?? null
+    this.pointerInteraction = hit?.interaction
     this.setHoveredEntity(
-      this.findHitEntity(pointer.point),
+      hit !== null && hit.interaction.hover ? hit.entity : null,
       pointer,
       originalEvent,
     )
@@ -3502,7 +3707,10 @@ export class CadCanvas {
     originalEvent: PointerEvent | MouseEvent,
   ): void {
     const nextId = entity?.id ?? null
-    if (nextId === this.hoveredId) return
+    if (nextId === this.hoveredId) {
+      this.refreshCursor()
+      return
+    }
 
     const previousEntity =
       this.hoveredId === null
@@ -3543,12 +3751,15 @@ export class CadCanvas {
       this.host.style.cursor = 'grabbing'
       return
     }
-    if (this.hoveredId !== null) {
-      const entity = this.getEntityById(this.hoveredId)
+    if (
+      this.pointerInteraction !== undefined &&
+      this.pointerEntityId !== null
+    ) {
+      const entity = this.getEntityById(this.pointerEntityId)
       if (entity !== undefined) {
-        if (this.canDragEntity(entity)) {
+        if (this.canDragEntity(entity, this.pointerInteraction)) {
           this.host.style.cursor = 'grab'
-        } else if (this.interaction.click) {
+        } else if (this.interaction.click && this.pointerInteraction.click) {
           this.host.style.cursor = 'pointer'
         } else {
           this.host.style.cursor = ''
@@ -3577,7 +3788,7 @@ export class CadCanvas {
     pointer: ResolvedPointer,
   ): void {
     const entity = this.getEntityById(gesture.entityId)
-    if (entity === undefined || !this.canDragEntity(entity)) {
+    if (entity === undefined || !this.canApplyEntityDrag(entity, gesture)) {
       this.endPendingGesture(gesture, true)
       return
     }
@@ -3603,7 +3814,7 @@ export class CadCanvas {
     gesture.appliedDelta = [0, 0]
     this.draggingIds = new Set(gesture.affectedIds)
 
-    if (this.interaction.click) {
+    if (this.interaction.click && gesture.interaction.click) {
       const toggle =
         originalEvent.shiftKey || originalEvent.ctrlKey || originalEvent.metaKey
       const next = selectionAfterDragStartUnits(
@@ -3613,7 +3824,9 @@ export class CadCanvas {
       )
       this.updateSelection(new Set(next), originalEvent)
     }
-    if (this.interaction.hover) {
+    if (this.interaction.hover && gesture.interaction.hover) {
+      this.pointerEntityId = entity.id
+      this.pointerInteraction = gesture.interaction
       this.setHoveredEntity(entity, pointer, originalEvent)
     }
     this.refreshCursor()
@@ -3626,7 +3839,7 @@ export class CadCanvas {
     pointer: ResolvedPointer,
   ): void {
     const entity = this.getEntityById(gesture.entityId)
-    if (entity === undefined || !this.canDragEntity(entity)) {
+    if (entity === undefined || !this.canApplyEntityDrag(entity, gesture)) {
       this.cancelActiveGesture(gesture, originalEvent, pointer)
       return
     }
@@ -3777,8 +3990,39 @@ export class CadCanvas {
     this.host.addEventListener('click', this.onClick, options)
     this.host.addEventListener('dblclick', this.onDoubleClick, options)
     this.host.addEventListener('contextmenu', this.onContextMenu, options)
+    this.host.addEventListener(
+      'pointerdown',
+      this.onViewportPointerDownCapture,
+      { ...options, capture: true },
+    )
+    this.host.addEventListener('wheel', this.onViewportWheelCapture, {
+      ...options,
+      capture: true,
+      passive: false,
+    })
     window.addEventListener('keydown', this.onKeyDown, options)
     window.addEventListener('blur', this.onWindowBlur, options)
+  }
+
+  private readonly onViewportPointerDownCapture = (
+    event: PointerEvent,
+  ): void => {
+    if (event.button !== 1) return
+    const pointer = this.pointerInfo(event.clientX, event.clientY)
+    const hit = this.findHitTarget(pointer.point)
+    if (hit === null || hit.interaction.pan) return
+    // Native middle-button panning is captured by Leafer on the target phase.
+    // Stopping it here also prevents a blocked target from falling through.
+    event.preventDefault()
+    event.stopImmediatePropagation()
+  }
+
+  private readonly onViewportWheelCapture = (event: WheelEvent): void => {
+    const pointer = this.pointerInfo(event.clientX, event.clientY)
+    const hit = this.findHitTarget(pointer.point)
+    if (hit === null || hit.interaction.zoom) return
+    event.preventDefault()
+    event.stopImmediatePropagation()
   }
 
   private readonly onPointerDown = (event: PointerEvent): void => {
@@ -3789,17 +4033,20 @@ export class CadCanvas {
     this.lastPointerScreen = pointer.screenPoint
 
     this.updateHoverFromPointer(pointer, event)
-    const hit = this.findHitEntity(pointer.point)
+    const hit = this.findHitTarget(pointer.point)
     let gesture: PointerGesture
     if (hit !== null) {
-      if (!this.interaction.drag || !this.canDragEntity(hit)) return
-      const unitIds = this.getUnitIds(hit)
+      if (!this.canDragEntity(hit.entity, hit.interaction)) {
+        return
+      }
+      const unitIds = this.getUnitIds(hit.entity)
       gesture = {
         kind: 'entity',
         pointerId: event.pointerId,
-        entityId: hit.id,
+        entityId: hit.entity.id,
         unitIds,
         affectedIds: [...unitIds],
+        interaction: hit.interaction,
         startScreen: pointer.screenPoint,
         startPoint: pointer.point,
         lastPoint: pointer.point,
@@ -3814,6 +4061,7 @@ export class CadCanvas {
       gesture = {
         kind: 'marquee',
         pointerId: event.pointerId,
+        dragThreshold: this.interaction.dragThreshold,
         startScreen: pointer.screenPoint,
         startPoint: pointer.point,
         lastPointer: pointer,
@@ -3850,7 +4098,7 @@ export class CadCanvas {
           this.dragGestureByPointer(gesture, event, pointer)
           return
         }
-        if (travel >= this.interaction.dragThreshold) {
+        if (travel >= gesture.interaction.dragThreshold) {
           this.tryBeginDrag(gesture, event, pointer)
         }
         if (
@@ -3864,7 +4112,7 @@ export class CadCanvas {
       }
 
       if (!gesture.active) {
-        if (travel < this.interaction.dragThreshold) return
+        if (travel < gesture.dragThreshold) return
         gesture.active = true
         this.setHoveredEntity(null, pointer, event)
         this.refreshCursor()
@@ -3994,9 +4242,9 @@ export class CadCanvas {
     if (busy) return
     const pointer = this.pointerInfo(event.clientX, event.clientY)
     this.lastPointerScreen = null
-    if (this.interaction.hover) {
-      this.setHoveredEntity(null, pointer, event)
-    }
+    this.pointerInteraction = undefined
+    this.pointerEntityId = null
+    this.setHoveredEntity(null, pointer, event)
   }
 
   private readonly onClick = (event: MouseEvent): void => {
@@ -4007,11 +4255,13 @@ export class CadCanvas {
     if (!this.interaction.click) return
 
     const pointer = this.pointerInfo(event.clientX, event.clientY)
-    const hit = this.findHitEntity(pointer.point)
-    if (hit === null) {
+    const target = this.findHitTarget(pointer.point)
+    if (target === null) {
       if (this.selection.size > 0) this.updateSelection(new Set(), event)
       return
     }
+    if (!target.interaction.click) return
+    const hit = target.entity
 
     const unitIds = this.getUnitIds(hit)
     const clickEvent = this.dispatchEntityEvent('click', hit, event, pointer, {
@@ -4026,8 +4276,9 @@ export class CadCanvas {
   private readonly onDoubleClick = (event: MouseEvent): void => {
     if (!this.interaction.doubleClick) return
     const pointer = this.pointerInfo(event.clientX, event.clientY)
-    const hit = this.findHitEntity(pointer.point)
-    if (hit === null) return
+    const target = this.findHitTarget(pointer.point)
+    if (target === null || !target.interaction.doubleClick) return
+    const hit = target.entity
     this.dispatchEntityEvent('doubleClick', hit, event, pointer, {
       affectedIds: this.getUnitIds(hit),
     })
@@ -4036,7 +4287,9 @@ export class CadCanvas {
   private readonly onContextMenu = (event: MouseEvent): void => {
     if (!this.interaction.contextMenu) return
     const pointer = this.pointerInfo(event.clientX, event.clientY)
-    const hit = this.findHitEntity(pointer.point)
+    const target = this.findHitTarget(pointer.point)
+    if (target !== null && !target.interaction.contextMenu) return
+    const hit = target?.entity ?? null
     const selectedIds = this.getSelectedIds()
     const common = {
       canvas: this,

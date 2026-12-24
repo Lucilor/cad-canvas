@@ -20,7 +20,7 @@
 - **背景自适应颜色**：`autoInvertColor` 默认为 `false`（关闭），设为 `true` 或传入 `{ referenceColor?, threshold? }` 可启用并配置。最终解析出的描边/填充颜色（包括 CAD 颜色、默认样式、实体样式、状态样式以及标注文本与箭头等组件）与参考颜色的 WCAG 对比度低于阈值（默认 1.2）时，会自动翻转为 RGB 补色；若补色仍然过近（例如中灰色背景）则改用黑或白。参考颜色默认为画布背景 `background`，可用 `referenceColor` 指定其他不透明 CSS 颜色。`getAutoInvertColor()` / `setAutoInvertColor(value)` 可在运行时读取或更新。
 - **CAD 坐标系**：`[x, y]` 为 CAD 单位，Y 轴向上；屏幕 Y 轴向内翻转只发生在渲染边界。
 - **分层样式**：`defaultStyle` → 实体 `style`（若未显式给出 `style.stroke`，可用实体 `color` 解析出的颜色覆盖）→ 画布级 `stateStyles` → 实体级 `hoverStyle`/`selectedStyle`/`draggingStyle` 逐字段合并；线宽以 CSS 像素计，缩放时保持清晰。
-- **自定义实体渲染**：`entityRenderer` 回调可基于实体几何和 `properties` 返回自己的 Leafer UI 节点，例如在每根线上方绘制 `properties.name`。回调会取得已经过默认样式、CAD 颜色、状态样式和背景自适应处理的 `style`；返回 `undefined`/`null` 保留内置视图，返回节点或节点数组则替换显示。自定义装饰不改变命中、框选和适应视图所用的 CAD 几何，并可通过 `setEntityRenderer()` 在运行时替换或恢复内置渲染。
+- **自定义实体渲染**：`entityRenderer` 回调可基于实体几何和 `properties` 返回自己的 Leafer UI 节点，例如在每根线上方绘制 `properties.name`。回调会取得已经过默认样式、CAD 颜色、状态样式和背景自适应处理的 `style`；返回 `undefined`/`null` 保留内置视图，返回节点或节点数组则替换显示。还可将节点包装为 `{ node, interaction? }`，按实际绘制区域登记自定义命中并配置悬停、点击、拖动等能力：例如线条轮廓不可拖，但线上文字可以拖动对应的 CAD 实体。自定义装饰不改变框选和适应视图所用的 CAD 几何，并可通过 `setEntityRenderer()` 在运行时替换或恢复内置渲染。
 - **类型化事件与自定义派发**：通过构造选项 `on` 或 `canvas.on()` / `once()` 订阅指针交互、选择、实体变更、视口、文档、图层、块、剪贴板、样式、交互设置、动作、自定义按钮变化和右键菜单请求；`off()` 移除监听器，`emit()` 可派发应用自定义事件。所有内置操作完成后都会派发对应事件，拖动事件的 `affectedIds` 会列出一起移动的全部成员。
 - **性能测试页**：访问 `/perf.html`（演示页顶栏有入口），新增与删除的批量数量可分别设置为 1–50,000，并提供 1k、5k、10k、25k、50k 快捷预设；悬停、单击、双击、拖动、框选和右键交互可逐项开启，实时显示实体总数、`CadCanvas.render()` 耗时与生成/采样耗时。
 - **视口操作**：滚轮以光标为中心缩放，按住鼠标中键拖拽平移；`interaction.zoom` 和 `interaction.pan` 可分别关闭缩放与平移（默认均开启），缩放范围 1%–25600%。
@@ -191,8 +191,7 @@ abstract class CadEntity {
   layer: string
   color?: CadColor
   style?: CadStyle
-  interactive: boolean
-  draggable: boolean
+  interaction?: CadInteractionConfig
   hoverStyle?: CadStyle
   selectedStyle?: CadStyle
   draggingStyle?: CadStyle
@@ -235,7 +234,7 @@ abstract class CadEntity {
 - `element` 是表示该实体几何的原生 Leafer `Line`、`Path`、`Ellipse`、`Text` 或 `Group` 元素，几何字段与它保持同步；`CadSpline` 使用包含三次贝塞尔路径的 `Path`，`CadDimension` 使用包含尺寸线、尺寸界线、箭头和文字的 `Group`。`getTransform`、`getBounds`、`getLayoutBounds`、`getLayoutPoints` 直接转发给 `element`，签名、默认值与语义和 Leafer UI 相同：边界查询默认 `type = 'box'`、`relative = 'world'`；`relative` 除 Leafer 的 `ILocationType | ILeaf` 外也可传另一个 `CadEntity`。`setTransform`、`transform` 保留相同的参数签名，但会校验矩阵并立即写回几何字段，结果可随 `toObject()` 导出并随 `clone()` 保留；详见[变形操作](#变形操作)。
 - `clone(options?)` 返回同类型类实例的深拷贝，默认保留原 `id`；传 `{ resetId: true }` 时只为副本生成新 UUID，源对象不变。`resetIds()` 原地替换当前实例的 UUID 并返回 `this`；画布事件给出的活实体也可直接重置，画布会同步块成员引用、选择、悬停和拖动所用的 id，而 `getEntities()` 的副本重置后不会影响画布。`toObject()` 返回包含当前 `id` 和自定义属性的普通 `CadEntityData` 对象，适合序列化或传给几何辅助函数。
 - `properties` 是独立的普通 JSON 对象，可修改其中的业务数据；空对象在 `toObject()` / JSON 输出中省略，读取实例时始终为对象。传入、克隆、读取和导出都会深拷贝并校验其内容，非法运行期值会在下一次需要验证的操作中抛错。
-- `interactive` 默认为 `true`；设为 `false` 后实体忽略指针命中（不参与悬停、点击、双击、右键或拖动）。`draggable` 默认为 `true`；设为 `false` 后仍可被选择，但不能拖动。
+- `interaction` 默认开启全部交互；可传 `false` 整体关闭，或传 `CadInteractionOptions` 精细配置。`interaction: false` 的实体不参与悬停、点击、双击、右键、拖动和框选；`interaction: { drag: false }` 的实体仍可被点击选择，只是不能拖动。能力开关、阈值及冲突优先级见[交互与事件](#交互与事件)。
 - `layer` 默认为 `'0'`，必须是已存在的图层名；`color` 是可选 CAD 颜色，省略时不参与 CAD 颜色解析（继续使用样式中的 `stroke`）。
 - `groupId`、`blockInstanceId`、`blockName` 是编组/块归属元数据，由 `group()`、`insertBlock()` 等画布方法维护，也会随 `clone()` / `createCadEntity()` 复制；块定义在存储时会扁平化组织关系，不保留这些字段。通常应通过画布 API 而不是直接修改这些字段来组织实体。
 - `visible` 默认为 `true`。隐藏实体仍可用代码选择，但不会被拾取、命中、框选或计入 `fitToView()`；它的选择/悬停/拖动样式也不会绘制。
@@ -339,15 +338,19 @@ const canvas = new CadCanvas(host, {
     const [endX, endY] = entity.end
     return [
       defaultView,
-      new Text({
-        text: String(entity.properties?.name ?? ''),
-        x: (startX + endX) / 2,
-        y: (startY + endY) / 2 + 12,
-        // CAD 的 Y 向上，Leafer Text 的局部 Y 向下；翻转后文字保持正立
-        scaleY: -1,
-        around: 'center',
-        fill: style.stroke,
-      }),
+      {
+        node: new Text({
+          text: String(entity.properties?.name ?? ''),
+          x: (startX + endX) / 2,
+          y: (startY + endY) / 2 + 12,
+          // CAD 的 Y 向上，Leafer Text 的局部 Y 向下；翻转后文字保持正立
+          scaleY: -1,
+          around: 'center',
+          fill: style.stroke,
+        }),
+        // 只有这个文字区域显式加入拖拽命中；拖动仍移动 CAD 线实体
+        interaction: { drag: true },
+      },
     ]
   },
 })
@@ -361,15 +364,26 @@ interface CadEntityRenderContext {
   canvas: CadCanvas // 当前画布
 }
 
-type CadEntityRenderResult = IUI | readonly IUI[] | null | undefined | void
+interface CadEntityRenderPart {
+  readonly node: IUI
+  readonly interaction?: CadInteractionConfig // 省略时仅显示；false 仍会阻挡下层命中
+}
+type CadEntityRenderEntry = IUI | CadEntityRenderPart
+type CadEntityRenderResult =
+  | CadEntityRenderEntry
+  | readonly CadEntityRenderEntry[]
+  | null
+  | undefined
+  | void
 type CadEntityRenderer = (context: CadEntityRenderContext) => CadEntityRenderResult
 ```
 
-- **返回值**：返回 `IUI` 节点时会替换内置视图；返回多个节点时，它们会被放进一个以实体 `id` 命名的组。返回 `undefined` 或 `null` 保留 `defaultView`；返回空数组 `[]` 表示只绘制几何参考、不显示任何节点。单节点、数组中的每个节点以及包装组都会被设为 `hittable: false`。
+- **返回值**：返回 `IUI` 节点时会替换内置视图；返回多个节点时，它们会被放进一个以实体 `id` 命名的组。数组可以混用裸 `IUI` 与 `{ node, interaction? }`。返回 `undefined` 或 `null` 保留 `defaultView`；返回空数组 `[]` 表示只绘制几何参考、不显示任何节点。所有顶层节点以及包装组仍会设为 `hittable: false`，画布不会把指针事件交给 Leafer 的默认交互系统。
 - **节点所有权与重绘**：每次回调都应创建新节点，或直接返回本次的 `defaultView`；不要把同一个 Leafer 节点实例缓存后反复返回或跨实体复用。回调会在构造、`render()`、增删改实体、样式或选择状态变化等需要重建实体显示时再次调用。隐藏实体和隐藏图层不调用渲染器；克隆画布会保留渲染器函数。
 - **样式**：`style` 已经合并默认样式、实体样式、CAD 颜色、状态样式和 `autoInvertColor`。例如选中实体时，渲染器会收到 `stateStyles.selected` / `selectedStyle` 覆盖后的颜色与线宽，可据此重绘标签或装饰。
-- **交互与几何**：自定义节点只负责显示，指针命中、填充拾取、框选和 `fitToView()` 仍使用原 CAD 几何；标签等装饰不会改变命中区域。即使渲染器返回 `[]`，该实体仍按原几何可被选中。需要让自定义闭合形状在内部可拾取时，请设置实际生效的 `style.fill`（或状态样式填充）。
-- **运行时切换**：`canvas.getEntityRenderer()` 返回当前函数（未设置时为 `undefined`）；`canvas.setEntityRenderer(renderer)` 替换并立即重绘，`canvas.setEntityRenderer(undefined)` 恢复全部内置视图。传入非函数会抛 `TypeError`；回调抛出错误或返回非 Leafer UI 节点时会抛 `TypeError`，并保留上一个完成渲染的场景（在 `setEntityRenderer()` 中还会保留原渲染器）。构造阶段的回调错误会清理已创建的宿主 DOM 后再抛出。
+- **交互与几何**：裸 `IUI` 仍是纯显示节点，不登记自定义命中区域；CAD 几何的拾取、填充拾取、框选和 `fitToView()` 规则不变。只有 `{ node, interaction }` 中显式提供了 `interaction`（包括空对象 `{}`）的节点，才会把该 `node`（及其子节点）实际可被 Leafer 命中的路径/字形登记为自定义命中目标。命中按实际绘制区域而不是整个包围盒扩大；透明间隙不会被视为命中了该节点。即使渲染器返回 `[]`，实体仍按原 CAD 几何可被选中；需要让自定义闭合形状在内部可拾取时，请设置实际生效的 `style.fill`（或状态样式填充）。
+- **自定义命中与能力**：自定义部件使用与画布、实体相同的 `CadInteractionOptions`。`{ node, interaction: {} }` 或 `{ node, interaction: true }` 会登记命中并按省略字段启用各项能力；`{ node, interaction: false }` 也登记为命中阻挡层，但该部件不会悬停、点击或拖动，也不会穿透到下层实体。部件的布尔开关优先于所属实体的配置，数字阈值优先于实体，再回退到画布；画布的布尔开关仍是最高优先级主开关。例如实体 `interaction: { drag: false }` 时，线上文字部件可用 `{ drag: true }` 恢复拖动；即使实体可拖动，部件的 `{ drag: false }` 也能让该区域不可拖。自定义部件在绘制顺序中位于最上层且实际命中时，其决定优先于 CAD 几何回退。拖动仍移动原 CAD 实体，已有选择、框选和坐标换算规则不变；编组或块实例的整体拖动仍要求每个成员都允许拖动。
+- **运行时切换与校验**：`canvas.getEntityRenderer()` 返回当前函数（未设置时为 `undefined`）；`canvas.setEntityRenderer(renderer)` 替换并立即重绘，`canvas.setEntityRenderer(undefined)` 恢复全部内置视图。传入非函数会抛 `TypeError`；回调抛出错误，或返回非 Leafer UI 节点、格式错误的 `interaction`/未知配置项时也会抛 `TypeError`，并保留上一个完成渲染的场景（在 `setEntityRenderer()` 中还会保留原渲染器与命中区域）。构造阶段的回调错误会清理已创建的宿主 DOM 后再抛出。
 - **持久化**：渲染器是运行时配置，不写入 `exportDocument()` / `exportToJson()`；实体名称等业务数据仍应放在 `properties` 中，这样导入导出后配合重新传入的 `entityRenderer` 即可恢复显示。
 
 ### CAD 图层与颜色
@@ -631,22 +645,24 @@ interface CadInteractionOptions {
 }
 ```
 
-命中检测按实体列表的逆序查找最上层实体，只考虑 `visible !== false`、`interactive !== false`、所在图层可见且未锁定的实体。默认命中几何轮廓（线端与圆弧末端也计入容差），当实体的基础样式（`defaultStyle` + `style`）给出了可见 `fill` 时，闭合折线、闭合样条、圆和椭圆的内部也可以命中；样条轮廓会按当前容差自适应细分为折线后检测。容差会按当前缩放换算为 CAD 单位。标注的尺寸线/弧、尺寸界线、箭头轮廓和文字框分别参与命中与 crossing 框选，但整个标注始终作为一个选择单位。命中后，悬停、点击、拖动与框选都会通过 `groupId` / `blockInstanceId` 扩展到整个编组或块实例。
+同一套 `CadInteractionOptions` 可用于画布、实体和显式登记的自定义部件。画布对象是局部更新配置，省略字段保持默认或当前值；实体和部件的对象也是局部覆盖。对 `hover`、`click`、`doubleClick`、`drag`、`contextMenu`、`boxSelect`、`pan`、`zoom` 这些布尔能力，部件显式值优先于实体显式值，再回退到 `true`，最终与画布主开关取“且”：画布关闭的能力不能被实体或部件重新开启。`hitTolerance`、`dragThreshold` 按“部件 → 实体 → 画布”回退。实体或部件上的 `false` 会关闭该目标的全部布尔能力；数值仍回退到上一级，因此整体关闭后再次启用某项能力时可沿用原来的阈值。拖动开始后锁定的能力与阈值只影响本次手势，运行期修改从下一次手势开始生效。
+
+命中检测按实体列表的逆序查找最上层实体，只考虑 `visible !== false`、`interaction !== false`、所在图层可见且未锁定的实体。默认命中几何轮廓（线端与圆弧末端也计入容差），当实体的基础样式（`defaultStyle` + `style`）给出了可见 `fill` 时，闭合折线、闭合样条、圆和椭圆的内部也可以命中；样条轮廓会按当前容差自适应细分为折线后检测。容差会按当前缩放换算为 CAD 单位。标注的尺寸线/弧、尺寸界线、箭头轮廓和文字框分别参与命中与 crossing 框选，但整个标注始终作为一个选择单位。命中后，悬停、点击、拖动与框选都会通过 `groupId` / `blockInstanceId` 扩展到整个编组或块实例。命中列表最上面的实体或自定义部件若关闭了某项能力，该项能力不会继续穿透到下层实体；自定义部件未显式提供 `interaction` 时仍只是显示节点。
 
 - **悬停**：指针进入实体时，命中实体及其编组/块实例成员一起应用悬停样式并触发 `hover`；切换到另一个实体或离开画布时，旧实体触发 `hoverEnd`。多个成员同时悬停时只触发一次事件，`affectedIds` 会包含全部成员。
 - **单击**：先触发 `click`，未调用 `preventDefault()` 时执行默认选择：普通单击只选中命中的实体单元（编组或块实例会整体选中），`Shift`/`Ctrl`/`Cmd` + 单击切换整个单元的选中状态，点击空白处清空选择；`selectionChange` 在状态实际变化后触发。
 - **双击**：在实体上触发 `doubleClick`，不附带内置的复位行为；演示页用它把所选对象还原为初始几何，同时保留编组/块归属。
-- **拖动**：在可拖动实体上按住主键并移动超过 `dragThreshold` 后开始。`dragStart` 的 `preventDefault()` 可以取消本次拖动；否则命中实体及同组/同块实例成员一起随指针平移并触发 `drag`，`delta` 是相对拖动起点的累计 CAD 位移，`affectedIds` 是全部被移动的实体 id。普通拖动只选中当前实体的单元，带修饰键拖动会把它加入现有选择。松开后触发 `dragEnd`（`delta` 为最终位移）；按 `Escape`、触发 `pointercancel`、丢失指针捕获或窗口失焦会取消并还原本次所有几何，`canceled: true` 且 `delta: [0, 0]`。编组或块实例的所有成员都必须 `interactive` 且 `draggable` 才能整体拖动；否则命中时不会开始拖动。`draggable: false` 的独立实体仍可点击/选择，但不会开始拖动。
+- **拖动**：在允许拖动的目标上按住主键并移动超过该次命中解析出的 `dragThreshold`（CSS 像素）后开始；阈值取命中的自定义部件配置，否则取实体配置，最后回退到画布。`dragStart` 的 `preventDefault()` 可以取消本次拖动；否则命中实体及同组/同块实例成员一起随指针平移并触发 `drag`，`delta` 是相对拖动起点的累计 CAD 位移，`affectedIds` 是全部被移动的实体 id。普通拖动只选中当前实体的单元，带修饰键拖动会把它加入现有选择。松开后触发 `dragEnd`（`delta` 为最终位移）；按 `Escape`、触发 `pointercancel`、丢失指针捕获或窗口失焦会取消并还原本次所有几何，`canceled: true` 且 `delta: [0, 0]`。编组或块实例的所有成员都必须允许整体交互和拖动（未设置 `interaction: false`，且 `drag !== false`），并且画布 `drag` 开启，才能整体拖动；否则命中时不会开始拖动。独立实体可用 `interaction: { drag: false }` 保持点击与选择可用但禁止拖动。
 - **右键**：在实体上先触发 `contextMenu`，监听器 `preventDefault()` 可阻止后续菜单数据请求；否则发出 `contextMenuRequest`，其负载含完整菜单数据，外部界面据此自行渲染。在空白处右键不触发 `contextMenu`，直接发出 `contextMenuRequest`，`targetIds` 取当前选择。若 `items` 中没有非分隔线条目，画布不阻止浏览器原生菜单；只要存在可显示条目且监听器没有调用 `preventDefault()`，画布会阻止原生菜单。监听器也可主动调用 `event.preventDefault()` 以接管原生菜单。`button`/`buttons` 与修饰键状态会随事件提供，右键本身不改变当前选择。
 - **框选**：在空白处按住主键并移动超过 `dragThreshold` 后激活。指针从左向右移动是 `window`（窗口）模式，用实线矩形选中被完全包围的实体；从右向左是 `crossing`（交叉）模式，用虚线矩形选中与矩形接触（相交或位于其内）的实体。`Shift`/`Ctrl`/`Cmd` 会把匹配结果加入当前选择，`Alt` 会从中移除匹配项（`Alt` 优先）；匹配结果会自动扩展到完整编组/块实例。松开后触发 `boxSelect`；`Escape`、`pointercancel`、丢失指针捕获或窗口失焦会取消框选并保持原选择，不触发 `boxSelect`。`interaction.boxSelect: false` 可关闭此功能。
-- **`hover` 与 `click` 的关系**：关闭 `hover` 只影响悬停样式和悬停事件，不关闭命中检测，实体仍可点击。关闭 `click` 会同时关闭默认选择（包括空白处清空选择），但拖动仍可单独启用。
+- **各能力的独立性**：关闭 `hover` 只影响悬停样式和悬停事件，不关闭命中检测，实体仍可点击。关闭 `click` 会同时关闭默认选择（包括空白处清空选择），但拖动仍可单独启用。`doubleClick`、`contextMenu`、`drag`、`boxSelect` 分别控制对应事件或手势；关闭某目标的能力不会把输入转交给下层目标。`boxSelect` 在实体级控制该实体是否进入框选结果，在画布级控制是否允许从空白处开始框选；自定义部件不改变按 CAD 几何框选的规则。
 - **平移与缩放**：`pan` 默认开启，按住鼠标中键拖拽平移画布；`zoom` 默认开启，滚轮以指针为锚点缩放。关闭后对应的指针或滚轮输入不再改变视口，可用 `setInteractionOptions()` 随时切换；`setViewport()`、`fitToView()` 等编程接口不受影响。
 
 ```ts
 const options: CadInteractionOptions = {
   hitTolerance: 8,
-  dragThreshold: 4,
-  doubleClick: true,
+  dragThreshold: 6,
+  doubleClick: false,
   contextMenu: true,
 }
 
@@ -983,7 +999,7 @@ canvas.removeBlock('WIDGET') // 仅在没有任何实例引用该定义后允许
 - **`insertBlock(blockName, point, { rotation?, scale?, instanceId?, color?, layer? })` / `getBlockInstances()` / `getBlockInstance(id)` / `explodeBlock(id)`**：`insertBlock` 把定义的局部几何先平移使基点落于 `point`，再绕 `point` 逆时针旋转 `rotation` 度并按 `scale` 等比缩放（默认 `0` 度、`1` 倍），新成员实体追加到实体列表，返回 `{ id, blockName, entityIds, layer, color }`。自动实例 id 仍为 `block-1`、`block-2`……；成员实体 id 与块定义复制出的局部实体 id 默认分别为独立的新 UUID，不再由实例 id 拼接，实例的 `entityIds` 记录实际成员引用。显式传入的旧实体 id 仍可保留，插入不会自动选中新实例或改变视口。
 - **块颜色与图层**：`insertBlock(..., { color })` 设置块引用色，省略时为 ByLayer（`256`，按引用层解析）；成员可使用 ByBlock（`0`）继承该引用色。`layer` 指定插入层时，所有副本成员都迁入该层，`instance.layer` 也记录它；省略时引用层为 `'0'`，每个成员仍保留定义中的原图层。插入引用的图层必须已存在，未知图层会抛 `RangeError`。每个实例成员带有 `blockInstanceId` 与 `blockName`；`explodeBlock` 会把成员最终的 ByBlock 颜色固化为解析后的具体 RGB/ACI 颜色，再清除这些归属字段（几何与成员 id 不变）并返回成员 id，之后成员可单独选择或重新编组，外观保持不变。
 - **初始数据**：`new CadCanvas(host, { layers, entities, blocks, groups, blockInstances })` 可一次传入初始图层、定义、初始编组与初始插入实例（`blockInstances` 项同样接受 `color`/`layer`）；处理顺序为 `layers` → `blocks` → `groups` → `blockInstances`。也可以在矩形选框、选择或拖动期间调用组织 API：选择/悬停状态会同步扩展到新的单元，`selectionChange` 会在实际变化时以 `originalEvent: null` 触发。
-- 编组或块实例的所有成员必须 `interactive` 且 `draggable`、所在图层可见且未锁定，才能整体拖动；`visible: false` 的成员或位于隐藏/锁定图层的成员不会出现在命中与框选结果中，但如果所在单元被其他成员触发选择，`selectedIds` 仍保留这些 id。`render(newEntities)` 不会删除图层或块定义；只要新实体仍带相同的 `groupId` / `blockInstanceId` / `blockName`，单元归属就会继续生效。
+- 编组或块实例的所有成员必须允许整体交互和拖动（未设置 `interaction: false`，且 `drag !== false`）、所在图层可见且未锁定，才能整体拖动；`visible: false` 的成员或位于隐藏/锁定图层的成员不会出现在命中与框选结果中，但如果所在单元被其他成员触发选择，`selectedIds` 仍保留这些 id。`interaction: { boxSelect: false }` 的成员不会进入框选结果，但仍可被直接悬停或点击。`render(newEntities)` 不会删除图层或块定义；只要新实体仍带相同的 `groupId` / `blockInstanceId` / `blockName`，单元归属就会继续生效。
 
 ### 校验与错误
 

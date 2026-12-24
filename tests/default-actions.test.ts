@@ -20,7 +20,7 @@ interface FakeEntity {
   id: string
   layer: string
   visible?: boolean
-  interactive?: boolean
+  interaction?: boolean
   groupId?: string
   blockInstanceId?: string
 }
@@ -64,7 +64,7 @@ const createFakeCanvas = (
       entities.map((entity) => ({
         ...entity,
         visible: entity.visible !== false,
-        interactive: entity.interactive !== false,
+        interaction: entity.interaction,
       })),
     getLayers: () => layers.map((layer) => ({ ...layer })),
     getEntity: (id: string) => {
@@ -279,7 +279,7 @@ describe('built-in actions', () => {
       [
         { id: 'a', layer: '0' },
         { id: 'hidden', layer: '0', visible: false },
-        { id: 'inert', layer: '0', interactive: false },
+        { id: 'inert', layer: '0', interaction: false },
         { id: 'locked', layer: 'locked' },
         { id: 'invisible-layer', layer: 'hidden' },
         { id: 'b', layer: '0' },
