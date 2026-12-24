@@ -1099,7 +1099,7 @@ Windows 原生环境同样可用：需要安装 Bun for Windows 并确保 `bun` 
 
 ## 发布
 
-包名为 `@lucilor/cad-canvas`，当前版本 `0.2.0-beta.1`（beta）。推送到 npm 由 [`.github/workflows/publish.yml`](.github/workflows/publish.yml) 自动完成：推送 `v*` 标签后，workflow 会校验标签与 `package.json` 版本一致，依次运行格式化检查、类型检查、测试、lint、类库与演示构建，再用 `bun pm pack --dry-run` 检查包内容，最后通过 npm Trusted Publishing（OIDC）执行带 provenance 的 `npm publish`。工作流的 Bun 步骤使用 Bun 1.5.0；由于 `bun publish` 暂不支持 npm Trusted Publishing，只有最后一步发布保留 Node.js 24 与 `npm publish`。
+包名为 `@lucilor/cad-canvas`，当前版本 `0.2.0-beta.2`（beta）。推送到 npm 由 [`.github/workflows/publish.yml`](.github/workflows/publish.yml) 自动完成：推送 `v*` 标签后，workflow 会校验标签与 `package.json` 版本一致，依次运行格式化检查、类型检查、测试、lint、类库与演示构建，再用 `bun pm pack --dry-run` 检查包内容，最后通过 npm Trusted Publishing（OIDC）执行带 provenance 的 `npm publish`。工作流的 Bun 步骤使用 Bun 1.5.0；由于 `bun publish` 暂不支持 npm Trusted Publishing，只有最后一步发布保留 Node.js 24 与 `npm publish`。
 
 当前 beta 版本使用 `beta` dist-tag（`npm install @lucilor/cad-canvas@beta`）；正式版本自动发布到 `latest`，beta 不会覆盖 `latest`。
 
@@ -1114,7 +1114,7 @@ bun pm pack --dry-run
 ```bash
 # 1. 更新 package.json 的 version 并提交
 # 2. 创建与 version 一致的标签并推送
-git tag v0.2.0-beta.1
+git tag v0.2.0-beta.2
 git push origin main --follow-tags
 ```
 
