@@ -460,6 +460,18 @@ interface CadViewport {
   center: [x: number, y: number] // 画布中心显示的 CAD 坐标
   zoom: number // 每 CAD 单位对应的 CSS 像素
 }
+
+type CadImageType = 'image/png' | 'image/jpeg' | 'image/webp'
+
+interface CadImageExportOptions {
+  pixelRatio?: number // 每个 CSS 像素对应的输出像素，默认 1
+  background?: string | null // 不透明 CSS 颜色；null 表示透明；默认沿用画布背景
+}
+
+interface CadImageEncodeOptions extends CadImageExportOptions {
+  type?: CadImageType // 默认 'image/png'
+  quality?: number // JPEG/WebP 质量，0..1，默认使用浏览器默认值
+}
 ```
 
 - **默认视口**：省略 `viewport` 时，构造完成后会自动调用 `fitToView(32)`。
@@ -488,7 +500,34 @@ interface CadViewport {
 - **`fitToView(padding = 32)`**：按可见实体的 CAD 包围盒等比适配，`padding` 为画布边缘的内边距（CSS 像素）；没有可见实体时保持当前视口不变。
 - **`cadToScreen(point)`**：把 `[x, y]` 映射为相对画布左上角的 `{ x, y }` CSS 像素。
 - **`screenToCad(point)`**：把 `{ x, y }` CSS 像素映射为 `[x, y]` CAD 坐标。
+- **`toCanvas(options?)`**：同步将当前视口绘制到一张新的原生 `HTMLCanvasElement` 并返回，便于继续合成或自行调用浏览器编码接口。详见“图像导出”。
+- **`toDataURL(options?)`**：同步返回当前视口的 `data:<MIME>;base64,<数据>` 图像字符串，默认 PNG。详见“图像导出”。
+- **`toBase64(options?)`**：同步返回当前视口的纯 base64 数据（不含 `data:` 前缀），默认 PNG。详见“图像导出”。
 - **`destroy()`**：幂等销毁 Leafer 实例、尺寸观察者和内部 DOM；首次销毁会先同步派发一次 `destroy`，随后清空事件监听器。销毁后再调用状态或绘制方法会抛错（`off()` 仍可安全调用）。
+
+### 图像导出
+
+三个方法都同步导出**当前视口**，不读取或修改文档，也不派发文档或交互事件；输出尺寸为画布当前 CSS 宽高乘以 `pixelRatio`，包含当前平移和缩放后的可见内容。每次调用生成独立结果，互不复用；已经返回的 canvas 或字符串不会因后续导出或 `destroy()` 失效，`destroy()` 之后则不能再发起导出。
+
+```ts
+const imageCanvas = canvas.toCanvas()
+imageCanvas.width // 默认 1 倍像素，例如 800 × 600
+
+imageCanvas.getContext('2d') // 可用于继续叠图或调用 imageCanvas.toBlob()
+
+const dataUrl = canvas.toDataURL({
+  type: 'image/jpeg',
+  quality: 0.9,
+  pixelRatio: 2,
+  background: '#ffffff',
+})
+const rawBase64 = canvas.toBase64({ type: 'image/webp', background: null })
+```
+
+- **格式与尺寸**：`pixelRatio` 必须是有限且大于 `0` 的数字，默认 `1`。`type` 仅接受 `'image/png'`、`'image/jpeg'`、`'image/webp'`，默认 `'image/png'`；`quality` 必须是 `0` 到 `1` 的有限数字，只对 JPEG/WebP 有意义，省略时由浏览器决定，PNG 始终无损。格式或质量参数非法抛 `TypeError`。
+- **背景**：省略 `background` 时沿用画布自身的背景配置；传入不透明 CSS 颜色（如 `'#ffffff'`、`'rgb(255, 255, 255)'`）可仅覆盖本次导出的背景；传 `null` 则导出透明背景，透明区域在 PNG/WebP 中保留，JPEG 不支持透明。空字符串、透明色、带 alpha 的颜色及无效颜色均抛 `TypeError`。
+- **干净的绘图快照**：导出只包含绘图内容，不包含编组/块选中框、框选预览等编辑覆盖层，也不应用悬停、选中、拖动的临时状态样式或实体自身对应的临时状态样式；不会改变当前选择、悬停、手势、视口、实体或自定义渲染器。导出结束会恢复原有实时显示，包括自定义渲染器产生的节点。
+- **返回值与失败**：`toDataURL()` 返回以对应 `type` 开头的完整 data URL；`toBase64()` 去掉该前缀，只返回可交给图片数据或字节解码的负载。`toCanvas()` 返回新原生 canvas。渲染器、底层导出或浏览器编码失败会向调用方抛错，并恢复导出前的实时渲染；浏览器不支持所请求的格式时也会抛错，不会返回另一种格式。渲染期间不可重入调用其他导出方法。
 
 ### 实体增删改查与剪贴板
 
@@ -978,7 +1017,7 @@ bun run preview    # Bun.serve 预览 dist-demo/（默认 :4173）
 - 实体样式切换：`霓虹`、`蓝图`、`高对比` 三套基础样式，选中、悬停、拖动状态使用独立的强调样式；
 - 交互与变形面板：选择任意一种实体类，执行平移、旋转、放大或镜像，并可将所选对象重置为初始几何；
 - 工具栏的放大、缩小、适应视图（快捷键 `+`/`-`/`F`），以及演示动作“水平镜像”的 `Shift+H`；
-- 标题栏的“导出 JSON”“导入 JSON”：导出下载当前完整画布（含 id、业务属性、图层、块和组织结构）；导入只读取本地 `.json` 文件，先解析校验，成功后才询问是否替换。取消或失败不会调用导入，错误显示在可访问的状态区域，可重新选择同一文件；文件不会上传或写入浏览器本地存储；
+- 侧栏的“导出 JSON”“导入 JSON”“导出图片”：JSON 导出下载当前完整画布（含 id、业务属性、图层、块和组织结构）；导入只读取本地 `.json` 文件，先解析校验，成功后才询问是否替换。取消或失败不会调用导入，错误显示在可访问的状态区域，可重新选择同一文件；文件不会上传或写入浏览器本地存储。“导出图片”按当前视口下载 2× 像素密度的 PNG，不包含选框、悬停高亮等交互覆盖层，也不会改变画布内容、选择或实时样式；
 - 光标下的实时 CAD 坐标，以及当前缩放百分比；桌面、平板（820px）、手机（390px、320px）下的响应式布局。
 
 画布底部的交互提示条会显示最近的悬停、单击、选择、框选、编组、块与拖动状态；按住鼠标中键在实体上拖拽同样只平移视图，不会拖动实体或开始框选。
@@ -1117,7 +1156,7 @@ src/
     LayerPanel.tsx    # 图层列表
     TransformPanel.tsx # 变形、样式与对象选择
     OrganizationPanel.tsx # 框选、编组与块
-    DataPanel.tsx     # JSON 导入导出
+    DataPanel.tsx     # JSON 导入导出与 PNG 图片导出
     Snippet.tsx       # 用法示例
     Stage.tsx         # 画布宿主、工具栏与状态提示
     model.ts          # 纯函数展示模型
@@ -1137,4 +1176,4 @@ tests/
 
 ## 当前范围
 
-CadCanvas 聚焦于二维 CAD 实体的矢量渲染、几何变形、指针交互与视口内核，不解析 DXF/DWG，也不包含实体捕捉。交互能力覆盖轮廓/填充拾取、窗口/交叉框选、编组、CAD 块的保存/插入/分解、图层显示/锁定、ACI 颜色与 ByLayer/ByBlock 继承、悬停/选中/拖动样式、平面拖动及取消、实体增删改查与内部剪贴板、可扩展的多级右键菜单数据与带快捷键的动作配置、版本化 JSON 文档导入导出与自定义业务属性；暂不包含嵌套块、块属性、块内编辑、控制点或旋转手柄、吸附、键盘微移和撤销栈。`getEntities()` 只返回实体列表；需要持久化图层表、块定义、块实例和文档属性时应使用 `exportToJson()` / `exportDocument()`，演示页顶部提供“导出 JSON”和“导入 JSON”按钮。`render()` 不会隐式创建图层，图层表通过 `layers` / `addLayer()` 或完整文档导入维护。图层状态目前提供 `visible` 与 `locked`（业务数据可放入 `properties`），不包含冻结、线型、打印样式等扩展 CAD 属性。内部剪贴板不跨画布持久化；右键菜单数据的内置文案为中文，界面由外部实现。性能测试页的随机增删计时用于观察当前浏览器与设备上的渲染表现，不代表跨设备的吞吐承诺。
+CadCanvas 聚焦于二维 CAD 实体的矢量渲染、几何变形、指针交互与视口内核，不解析 DXF/DWG，也不包含实体捕捉。交互能力覆盖轮廓/填充拾取、窗口/交叉框选、编组、CAD 块的保存/插入/分解、图层显示/锁定、ACI 颜色与 ByLayer/ByBlock 继承、悬停/选中/拖动样式、平面拖动及取消、实体增删改查与内部剪贴板、可扩展的多级右键菜单数据与带快捷键的动作配置、版本化 JSON 文档导入导出、当前视口的 PNG/JPEG/WebP 图片导出与自定义业务属性；暂不包含嵌套块、块属性、块内编辑、控制点或旋转手柄、吸附、键盘微移和撤销栈。`getEntities()` 只返回实体列表；需要持久化图层表、块定义、块实例和文档属性时应使用 `exportToJson()` / `exportDocument()`，演示页侧栏提供“导出 JSON”“导入 JSON”和“导出图片”按钮。`render()` 不会隐式创建图层，图层表通过 `layers` / `addLayer()` 或完整文档导入维护。图层状态目前提供 `visible` 与 `locked`（业务数据可放入 `properties`），不包含冻结、线型、打印样式等扩展 CAD 属性。内部剪贴板不跨画布持久化；右键菜单数据的内置文案为中文，界面由外部实现。性能测试页的随机增删计时用于观察当前浏览器与设备上的渲染表现，不代表跨设备的吞吐承诺。

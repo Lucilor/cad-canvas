@@ -1,4 +1,5 @@
 import { Group, Leafer, Path, UI, type IUI } from 'leafer-ui'
+import '@leafer-in/export'
 import '@leafer-in/scale-fixed'
 import '@leafer-in/viewport'
 
@@ -97,6 +98,9 @@ import type {
   CadGroupInput,
   CadGroupOptions,
   CadImportOptions,
+  CadImageEncodeOptions,
+  CadImageExportOptions,
+  CadImageType,
   CadInteractionEventType,
   CadInteractionOptions,
   CadLayerData,
@@ -132,6 +136,22 @@ interface CadClipboardSnapshot {
   anchor: CadPoint
   entities: CadEntityData[]
   instances: CadBlockInstance[]
+}
+
+const CAD_IMAGE_TYPES: readonly CadImageType[] = [
+  'image/png',
+  'image/jpeg',
+  'image/webp',
+]
+
+interface ValidatedImageExportOptions {
+  pixelRatio: number
+  background?: string | null
+}
+
+interface ValidatedImageEncodeOptions extends ValidatedImageExportOptions {
+  type: CadImageType
+  quality?: number
 }
 
 interface EntityDragGesture {
@@ -269,6 +289,66 @@ function validateEntityRenderer(value: unknown): CadEntityRenderer | undefined {
     throw new TypeError('CadCanvas entityRenderer must be a function')
   }
   return value as CadEntityRenderer | undefined
+}
+
+function validateImageExportOptions(
+  value: unknown,
+  label: string,
+): ValidatedImageExportOptions {
+  if (value === undefined) return { pixelRatio: 1 }
+  if (!isRecord(value)) {
+    throw new TypeError(`${label} options must be an object`)
+  }
+  const pixelRatio = value.pixelRatio === undefined ? 1 : value.pixelRatio
+  if (
+    typeof pixelRatio !== 'number' ||
+    !Number.isFinite(pixelRatio) ||
+    pixelRatio <= 0
+  ) {
+    throw new TypeError(`${label} pixelRatio must be a finite number above 0`)
+  }
+  const background = value.background
+  if (background === undefined) return { pixelRatio }
+  if (background === null) return { pixelRatio, background: null }
+  if (
+    typeof background !== 'string' ||
+    background.trim() === '' ||
+    parseCssColor(background) === undefined
+  ) {
+    throw new TypeError(
+      `${label} background must be an opaque CSS color or null`,
+    )
+  }
+  return { pixelRatio, background: background.trim() }
+}
+
+function validateImageEncodeOptions(
+  value: unknown,
+  label: string,
+): ValidatedImageEncodeOptions {
+  const options = validateImageExportOptions(value, label)
+  if (!isRecord(value)) return { ...options, type: 'image/png' }
+  const type = value.type === undefined ? 'image/png' : value.type
+  if (!CAD_IMAGE_TYPES.includes(type as CadImageType)) {
+    throw new TypeError(
+      `${label} type must be "image/png", "image/jpeg", or "image/webp"`,
+    )
+  }
+  const quality = value.quality
+  if (
+    quality !== undefined &&
+    (typeof quality !== 'number' ||
+      !Number.isFinite(quality) ||
+      quality < 0 ||
+      quality > 1)
+  ) {
+    throw new TypeError(`${label} quality must be a finite number from 0 to 1`)
+  }
+  return {
+    ...options,
+    type: type as CadImageType,
+    ...(quality === undefined ? {} : { quality }),
+  }
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -674,6 +754,7 @@ export class CadCanvas {
   private viewportHeight: number
   private lastViewport: CadViewport = { center: [0, 0], zoom: 1 }
   private destroyed = false
+  private exporting = false
   private nextGroupNumber = 1
   private nextBlockInstanceNumber = 1
 
@@ -2467,6 +2548,39 @@ export class CadCanvas {
     ]
   }
 
+  /**
+   * Captures the current viewport as a new native canvas. Editing overlays and
+   * transient interaction styles are omitted; the live scene is left intact.
+   */
+  toCanvas(options?: CadImageExportOptions): HTMLCanvasElement {
+    this.assertAlive()
+    return this.captureImage(
+      validateImageExportOptions(options, 'CadCanvas toCanvas'),
+    )
+  }
+
+  /**
+   * Captures the current viewport as a base64 image data URL. The default
+   * format is PNG; editing overlays and interaction styles are omitted.
+   */
+  toDataURL(options?: CadImageEncodeOptions): string {
+    this.assertAlive()
+    return this.encodeImage(
+      validateImageEncodeOptions(options, 'CadCanvas toDataURL'),
+    ).dataUrl
+  }
+
+  /**
+   * Captures the current viewport as raw base64 image data without a data URL
+   * prefix. The default format is PNG.
+   */
+  toBase64(options?: CadImageEncodeOptions): string {
+    this.assertAlive()
+    return this.encodeImage(
+      validateImageEncodeOptions(options, 'CadCanvas toBase64'),
+    ).base64
+  }
+
   /** Destroys the Leafer instance, removes observers, and removes the host node. */
   destroy(): void {
     if (this.destroyed) return
@@ -2491,6 +2605,82 @@ export class CadCanvas {
       this.leafer.destroy(true)
       this.host.remove()
     }
+  }
+
+  private captureImage(
+    options: ValidatedImageExportOptions,
+  ): HTMLCanvasElement {
+    if (this.exporting) {
+      throw new Error(
+        'CadCanvas image export cannot start while another export is rendering',
+      )
+    }
+    this.exporting = true
+    let output: HTMLCanvasElement | null = null
+    let failure: unknown
+    let failed = false
+    try {
+      // Rebuild normal entity views without mutating hover, selection, drag,
+      // viewport, or document state. renderOverlay clears the overlay layer in
+      // this mode, so the snapshot contains only the drawing and background.
+      this.renderEntities()
+      const fill =
+        options.background === undefined
+          ? {}
+          : { fill: options.background ?? '' }
+      const result = this.leafer.syncExport('canvas', {
+        screenshot: true,
+        pixelRatio: options.pixelRatio,
+        ...fill,
+      })
+      if (result.error !== undefined) {
+        throw new Error('CadCanvas image export failed', {
+          cause: result.error,
+        })
+      }
+      const data = result.data
+      if (
+        !isRecord(data) ||
+        !('view' in data) ||
+        !(data.view instanceof HTMLCanvasElement) ||
+        data.view.width <= 0 ||
+        data.view.height <= 0
+      ) {
+        throw new Error('CadCanvas image export did not produce a canvas')
+      }
+      output = data.view
+    } catch (error) {
+      failed = true
+      failure = error
+    }
+    this.exporting = false
+    try {
+      this.renderEntities()
+    } catch (error) {
+      // Preserve the primary export error. A failed restore is only useful as
+      // the primary error when the export itself succeeded.
+      if (!failed) throw error
+    }
+    if (failed) throw failure
+    return output!
+  }
+
+  private encodeImage(options: ValidatedImageEncodeOptions): {
+    dataUrl: string
+    base64: string
+  } {
+    const canvas = this.captureImage(options)
+    const dataUrl =
+      options.quality === undefined
+        ? canvas.toDataURL(options.type)
+        : canvas.toDataURL(options.type, options.quality)
+    const prefix = `data:${options.type};base64,`
+    if (!dataUrl.startsWith(prefix) || dataUrl.length === prefix.length) {
+      throw new Error(
+        `CadCanvas cannot encode images as ${options.type} in this browser`,
+      )
+    }
+    return { dataUrl, base64: dataUrl.slice(prefix.length) }
   }
 
   private dispatchEntityEvent(
@@ -2845,6 +3035,7 @@ export class CadCanvas {
   private getEntityStateStyleLayers(
     entity: CadEntity,
   ): Array<CadStyle | undefined> {
+    if (this.exporting) return []
     const hovered = this.hoveredIds.has(entity.id)
     const selected = this.selection.has(entity.id)
     const dragging = this.draggingIds.has(entity.id)
@@ -3144,6 +3335,7 @@ export class CadCanvas {
 
   private renderOverlay(): void {
     this.overlayLayer.clear()
+    if (this.exporting) return
     const activeGroups = new Set<string>()
     const activeBlocks = new Set<string>()
     for (const entity of this.entities) {

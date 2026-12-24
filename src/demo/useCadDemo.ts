@@ -117,6 +117,7 @@ export interface CadDemoActions {
   setSelectedBlock(name: string): void
   exportJson(): void
   importJson(file: File): void
+  exportImage(): void
   zoomIn(): void
   zoomOut(): void
   fitView(): void
@@ -953,37 +954,70 @@ export function useCadDemo(): CadDemoModel {
       showPill(`${action} · ${message}`)
     }
 
+    function createDownloadName(extension: string): string {
+      const stamp = new Date().toISOString().replace(/[:.]/g, '-')
+      const drawingNumber = canvas.getDocumentProperties().drawingNumber
+      const baseName =
+        typeof drawingNumber === 'string'
+          ? drawingNumber
+              .replace(/[^a-zA-Z0-9_-]+/g, '-')
+              .replace(/^-+|-+$/g, '')
+          : ''
+      return `${baseName || 'cad-canvas'}-${stamp}.${extension}`
+    }
+
+    function downloadBlob(blob: Blob, filename: string): void {
+      const url = URL.createObjectURL(blob)
+      const anchor = document.createElement('a')
+      anchor.href = url
+      anchor.download = filename
+      anchor.hidden = true
+      document.body.append(anchor)
+      anchor.click()
+      anchor.remove()
+      // Give the browser time to read the Blob after the anchor click; revoking
+      // too early can cancel larger image downloads before they finish.
+      window.setTimeout(() => URL.revokeObjectURL(url), 60_000)
+    }
+
     function exportJsonDocument(): void {
       try {
         const json = canvas.exportToJson()
         const blob = new Blob([json], {
           type: 'application/json;charset=utf-8',
         })
-        const url = URL.createObjectURL(blob)
-        const stamp = new Date().toISOString().replace(/[:.]/g, '-')
-        const drawingNumber = canvas.getDocumentProperties().drawingNumber
-        const baseName =
-          typeof drawingNumber === 'string'
-            ? drawingNumber
-                .replace(/[^a-zA-Z0-9_-]+/g, '-')
-                .replace(/^-+|-+$/g, '')
-            : ''
-        const anchor = document.createElement('a')
-        anchor.href = url
-        anchor.download = `${baseName || 'cad-canvas'}-${stamp}.json`
-        anchor.hidden = true
-        document.body.append(anchor)
-        anchor.click()
-        anchor.remove()
-        window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+        const filename = createDownloadName('json')
+        downloadBlob(blob, filename)
         const kilobytes = (blob.size / 1024).toFixed(1)
         setDataFeedback(
-          `已导出 ${anchor.download} · ${kilobytes} KB · 格式版本 1`,
+          `已导出 ${filename} · ${kilobytes} KB · 格式版本 1`,
           'success',
         )
         showPill('已导出 JSON')
       } catch (error) {
         reportDataError('导出失败', error)
+      }
+    }
+
+    function exportPngImage(): void {
+      try {
+        const base64 = canvas.toBase64({ type: 'image/png', pixelRatio: 2 })
+        const binary = window.atob(base64)
+        const bytes = new Uint8Array(binary.length)
+        for (let index = 0; index < binary.length; index += 1) {
+          bytes[index] = binary.charCodeAt(index)
+        }
+        const blob = new Blob([bytes], { type: 'image/png' })
+        const filename = createDownloadName('png')
+        downloadBlob(blob, filename)
+        const kilobytes = (blob.size / 1024).toFixed(1)
+        setDataFeedback(
+          `已导出 ${filename} · ${kilobytes} KB · PNG · 2×`,
+          'success',
+        )
+        showPill('已导出 PNG 图片')
+      } catch (error) {
+        reportDataError('导出图片失败', error)
       }
     }
 
@@ -1131,6 +1165,7 @@ export function useCadDemo(): CadDemoModel {
       importJson: (file) => {
         void importJsonFile(file)
       },
+      exportImage: exportPngImage,
       zoomIn: () => zoomBy(1.25),
       zoomOut: () => zoomBy(0.8),
       fitView: fitVisible,

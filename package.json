@@ -71,6 +71,7 @@
     "typescript": "~7.0.2"
   },
   "dependencies": {
+    "@leafer-in/export": "2.3.5",
     "@leafer-in/scale-fixed": "2.3.5",
     "@leafer-in/viewport": "2.3.5",
     "@leafer-ui/core": "2.3.5",

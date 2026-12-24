@@ -104,6 +104,7 @@ export function Sidebar({ demo }: { demo: CadDemoModel }) {
         importing={demo.importing}
         onExport={() => actions?.exportJson()}
         onImport={(file) => actions?.importJson(file)}
+        onExportImage={() => actions?.exportImage()}
       />
 
       <Snippet />

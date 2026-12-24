@@ -13,6 +13,7 @@ interface DataPanelProps {
   importing: boolean
   onExport(): void
   onImport(file: File): void
+  onExportImage(): void
 }
 
 const feedbackTone: Record<DataFeedback['state'], string> = {
@@ -26,6 +27,7 @@ export function DataPanel({
   importing,
   onExport,
   onImport,
+  onExportImage,
 }: DataPanelProps) {
   const fileInputRef = useRef<HTMLInputElement>(null)
 
@@ -44,14 +46,14 @@ export function DataPanel({
         <div>
           <p className={`${sectionKicker} text-[#6a89a8]`}>PORTABLE DOCUMENT</p>
           <h2 id="data-heading" className={sectionHeading}>
-            JSON 数据
+            数据与图片
           </h2>
         </div>
       </div>
 
       <div
         role="group"
-        aria-label="导入导出画布数据"
+        aria-label="导入导出画布数据与图片"
         className="grid grid-cols-2 gap-1.5"
       >
         <button
@@ -72,6 +74,15 @@ export function DataPanel({
         >
           导入 JSON
         </button>
+        <button
+          type="button"
+          title="按当前视口下载 2× 像素密度的 PNG 图片，不含选框、悬停高亮等交互样式"
+          className={`${dataButton} col-span-2`}
+          disabled={importing}
+          onClick={onExportImage}
+        >
+          导出图片
+        </button>
         <input
           ref={fileInputRef}
           type="file"
@@ -82,7 +93,10 @@ export function DataPanel({
       </div>
 
       <p className="mx-0.5 mt-1.75 mb-0 text-[10px] leading-[1.45] text-[#6c859f]">
-        保留图层、实体、块、分组、样式与自定义属性
+        JSON 保留图层、实体、块、分组、样式与自定义属性
+      </p>
+      <p className="mx-0.5 mt-0.5 mb-0 text-[10px] leading-[1.45] text-[#6c859f]">
+        PNG 导出当前视口 · 2× 像素密度 · 不含交互高亮与选框
       </p>
       <p
         role="status"

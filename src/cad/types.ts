@@ -28,6 +28,29 @@ export interface CadImportOptions {
   resetId?: boolean
 }
 
+/** MIME types supported by CadCanvas image encoding. */
+export type CadImageType = 'image/png' | 'image/jpeg' | 'image/webp'
+
+export interface CadImageExportOptions {
+  /** Output pixels per CSS pixel. Must be finite and greater than zero. Defaults to `1`. */
+  pixelRatio?: number
+  /**
+   * Opaque CSS background color. Defaults to the canvas background; `null`
+   * produces transparent pixels where the format supports alpha.
+   */
+  background?: string | null
+}
+
+export interface CadImageEncodeOptions extends CadImageExportOptions {
+  /** Encoding MIME type. Defaults to `image/png`. */
+  type?: CadImageType
+  /**
+   * JPEG/WebP encoder quality in the range 0..1. Defaults to the browser's
+   * default quality and has no effect on PNG.
+   */
+  quality?: number
+}
+
 export type CadLineCap = 'butt' | 'round' | 'square'
 export type CadLineJoin = 'miter' | 'round' | 'bevel'
 

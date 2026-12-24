@@ -54,8 +54,30 @@ class FakeHTMLElement extends FakeEventTarget {
   }
 }
 
+class FakeCanvas extends FakeHTMLElement {
+  width = 800
+  height = 600
+  toDataURLFailures: Error[] = []
+  dataURLs: string[] = []
+  encodeCalls: Array<[string, number | undefined]> = []
+  encodedDataURL: string | undefined
+  encodedPayload = 'ZmFrZS1pbWFnZQ=='
+
+  toDataURL(type = 'image/png', quality?: number): string {
+    this.encodeCalls.push([type, quality])
+    const failure = this.toDataURLFailures.shift()
+    if (failure !== undefined) throw failure
+    return this.encodedDataURL ?? `data:${type};base64,${this.encodedPayload}`
+  }
+
+  get dataURL(): string {
+    return this.encodedDataURL ?? ''
+  }
+}
+
 Object.assign(globalThis, {
   HTMLElement: FakeHTMLElement,
+  HTMLCanvasElement: FakeCanvas,
   Event: class FakeEvent {},
   window: new FakeEventTarget(),
   document: { createElement: () => new FakeHTMLElement() },
@@ -73,6 +95,12 @@ class FakeLeafer {
   on(): void {}
   resize(): void {}
   destroy(): void {}
+  syncExport(
+    _type: string,
+    _options: Record<string, unknown>,
+  ): { data?: unknown; error?: unknown } {
+    throw new Error('Unexpected export in entity renderer test')
+  }
 }
 
 const core = await import('@leafer-ui/core')
@@ -109,8 +137,17 @@ interface TestNode {
 
 interface CanvasInternals {
   worldLayer: { children: TestNode[] }
+  overlayLayer: { children: TestNode[] }
   entityViews: Map<string, TestNode>
   customEntityIds: Set<string>
+  leafer: FakeLeafer
+  exporting: boolean
+  hoveredIds: Set<string>
+  draggingIds: Set<string>
+  marqueePreview: {
+    bounds: { minX: number; minY: number; maxX: number; maxY: number }
+    mode: 'window' | 'crossing'
+  } | null
   findHitEntity(point: [number, number]): { id: string } | null
 }
 
@@ -681,5 +718,308 @@ test('renames layers across entities, blocks, references, and clipboard snapshot
   expect(reused.name).toBe('WALLS')
   expect(canvas.getLayer('STRUCTURE')?.id).toBe(wallsBefore.id)
   expect(canvas.getEntity(wallLineId)?.layer).toBe('STRUCTURE')
+  canvas.destroy()
+})
+
+test('exports a clean, independent canvas and restores the live scene', () => {
+  const line = makeLine('export-line', [-40, 0], [40, 0], '梁')
+  const observedStyles: CadResolvedStyle[] = []
+  const { canvas } = mount({
+    entities: [line],
+    viewport: { center: [10, 20], zoom: 2 },
+    stateStyles: {
+      hover: { stroke: '#16a34a', strokeWidth: 2 },
+      selected: { stroke: '#dc2626', strokeWidth: 3 },
+      dragging: { stroke: '#2563eb', strokeWidth: 4 },
+    },
+    entityRenderer: ({ style }) => {
+      observedStyles.push({ ...style })
+      return new Text({
+        text: '梁',
+        fill: style.stroke,
+        strokeWidth: style.strokeWidth,
+      })
+    },
+  })
+  const scene = internals(canvas)
+  const internal = canvas as unknown as { renderEntities(): void }
+  canvas.setSelectedIds([line.id])
+  scene.hoveredIds.add(line.id)
+  scene.draggingIds.add(line.id)
+  scene.marqueePreview = {
+    bounds: { minX: -20, minY: -10, maxX: 20, maxY: 10 },
+    mode: 'window',
+  }
+  internal.renderEntities()
+  const overlayCount = scene.overlayLayer.children.length
+  const before = {
+    document: canvas.exportDocument(),
+    viewport: canvas.getViewport(),
+    selection: canvas.getSelectedIds(),
+  }
+  expect(overlayCount).toBeGreaterThan(0)
+  expect(observedStyles.at(-1)?.stroke).toBe('#2563eb')
+  expect((scene.worldLayer.children[0] as { fill?: unknown }).fill).toBe(
+    '#2563eb',
+  )
+
+  const calls: Array<{ type: string; options: Record<string, unknown> }> = []
+  const exported: HTMLCanvasElement[] = []
+  scene.leafer.syncExport = (type, options) => {
+    calls.push({ type, options })
+    expect(scene.exporting).toBe(true)
+    expect(scene.overlayLayer.children).toHaveLength(0)
+    expect(observedStyles.at(-1)).toMatchObject({
+      stroke: '#1f2937',
+      strokeWidth: 1,
+    })
+    expect((scene.worldLayer.children[0] as { fill?: unknown }).fill).toBe(
+      '#1f2937',
+    )
+    const view = new FakeCanvas()
+    exported.push(view as unknown as HTMLCanvasElement)
+    return { data: { view } }
+  }
+
+  const first = canvas.toCanvas()
+  expect(first).toBeInstanceOf(FakeCanvas)
+  expect(first).toBe(exported[0])
+  expect(calls[0]).toEqual({
+    type: 'canvas',
+    options: { screenshot: true, pixelRatio: 1 },
+  })
+  expect(scene.exporting).toBe(false)
+  expect(observedStyles.at(-1)?.stroke).toBe('#2563eb')
+  expect(scene.overlayLayer.children).toHaveLength(overlayCount)
+
+  const second = canvas.toCanvas({
+    pixelRatio: 2.5,
+    background: ' #123456 ',
+  })
+  expect(second).not.toBe(first)
+  expect(second).toBe(exported[1])
+  expect(calls[1]).toEqual({
+    type: 'canvas',
+    options: { screenshot: true, pixelRatio: 2.5, fill: '#123456' },
+  })
+
+  const transparent = canvas.toCanvas({ background: null })
+  expect(transparent).not.toBe(first)
+  expect(calls[2]).toEqual({
+    type: 'canvas',
+    options: { screenshot: true, pixelRatio: 1, fill: '' },
+  })
+  expect(canvas.exportDocument()).toEqual(before.document)
+  expect(canvas.getViewport()).toEqual(before.viewport)
+  expect(canvas.getSelectedIds()).toEqual(before.selection)
+  expect(scene.hoveredIds.has(line.id)).toBe(true)
+  expect(scene.draggingIds.has(line.id)).toBe(true)
+
+  canvas.destroy()
+  expect(scene.exporting).toBe(false)
+  expect(first.width).toBe(800)
+  expect(first.toDataURL('image/png')).toContain('base64,')
+  expect(() => canvas.toCanvas()).toThrow('destroyed')
+  expect(() => canvas.toDataURL()).toThrow('destroyed')
+  expect(() => canvas.toBase64()).toThrow('destroyed')
+})
+
+test('maps image types, quality, pixel ratio, and data URL prefixes', () => {
+  const line = makeLine('encode-line', [0, 0], [50, 0], '轴')
+  const { canvas } = mount({ entities: [line] })
+  const scene = internals(canvas)
+  const calls: Array<{ type: string; options: Record<string, unknown> }> = []
+  const outputs: FakeCanvas[] = []
+  scene.leafer.syncExport = (type, options) => {
+    calls.push({ type, options })
+    const view = new FakeCanvas()
+    view.encodedPayload = `payload-${outputs.length}`
+    outputs.push(view)
+    return { data: { view } }
+  }
+
+  expect(canvas.toDataURL()).toBe('data:image/png;base64,payload-0')
+  expect(outputs[0].encodeCalls).toEqual([['image/png', undefined]])
+  expect(canvas.toBase64()).toBe('payload-1')
+  expect(outputs[1].encodeCalls).toEqual([['image/png', undefined]])
+
+  expect(
+    canvas.toDataURL({
+      type: 'image/jpeg',
+      quality: 0.8,
+      pixelRatio: 2,
+      background: '#ffffff',
+    }),
+  ).toBe('data:image/jpeg;base64,payload-2')
+  expect(outputs[2].encodeCalls).toEqual([['image/jpeg', 0.8]])
+  expect(calls[2]).toEqual({
+    type: 'canvas',
+    options: {
+      screenshot: true,
+      pixelRatio: 2,
+      fill: '#ffffff',
+    },
+  })
+
+  expect(canvas.toBase64({ type: 'image/webp', quality: 0 })).toBe('payload-3')
+  expect(outputs[3].encodeCalls).toEqual([['image/webp', 0]])
+  expect(canvas.toDataURL({ type: 'image/webp', quality: 1 })).toBe(
+    'data:image/webp;base64,payload-4',
+  )
+  expect(outputs[4].encodeCalls).toEqual([['image/webp', 1]])
+  expect(canvas.toBase64({ type: 'image/png', quality: 0.5 })).toBe('payload-5')
+  expect(outputs[5].encodeCalls).toEqual([['image/png', 0.5]])
+  canvas.destroy()
+})
+
+test('rejects invalid image options before rendering or encoding', () => {
+  const line = makeLine('invalid-export-line', [0, 0], [50, 0], '轴')
+  const { canvas } = mount({ entities: [line] })
+  const scene = internals(canvas)
+  const before = canvas.exportDocument()
+
+  for (const options of [null, [], 'png', 1]) {
+    expect(() => canvas.toCanvas(options as never)).toThrow(TypeError)
+    expect(() => canvas.toDataURL(options as never)).toThrow(TypeError)
+    expect(() => canvas.toBase64(options as never)).toThrow(TypeError)
+  }
+  for (const pixelRatio of [0, -1, NaN, Infinity, '1']) {
+    expect(() => canvas.toCanvas({ pixelRatio: pixelRatio as never })).toThrow(
+      /pixelRatio/,
+    )
+  }
+  for (const background of [
+    '',
+    ' ',
+    'not-a-color',
+    'transparent',
+    'rgba(0, 0, 0, 0.5)',
+    12,
+  ]) {
+    expect(() => canvas.toCanvas({ background: background as never })).toThrow(
+      /background/,
+    )
+  }
+  for (const type of ['image/gif', 'image/svg+xml', 'png', null, 1]) {
+    expect(() => canvas.toDataURL({ type: type as never })).toThrow(/type/)
+    expect(() => canvas.toBase64({ type: type as never })).toThrow(/type/)
+  }
+  for (const quality of [-0.01, 1.01, NaN, Infinity, '0.5']) {
+    expect(() => canvas.toDataURL({ quality: quality as never })).toThrow(
+      /quality/,
+    )
+    expect(() =>
+      canvas.toBase64({ type: 'image/jpeg', quality: quality as never }),
+    ).toThrow(/quality/)
+  }
+  expect(canvas.exportDocument()).toEqual(before)
+  expect(scene.exporting).toBe(false)
+  canvas.destroy()
+})
+
+test('propagates export and encoding failures and always restores rendering', () => {
+  const line = makeLine('failed-export-line', [0, 0], [50, 0], '轴')
+  const styles: CadResolvedStyle[] = []
+  let failRendererOnce = false
+  const renderer: CadEntityRenderer = ({ style }) => {
+    styles.push({ ...style })
+    if (failRendererOnce) {
+      failRendererOnce = false
+      throw new Error('renderer export failure')
+    }
+    return new Text({ text: '轴', fill: style.stroke })
+  }
+  const { canvas } = mount({
+    entities: [line],
+    entityRenderer: renderer,
+    stateStyles: { selected: { stroke: '#dc2626' } },
+  })
+  canvas.setSelectedIds([line.id])
+  const scene = internals(canvas)
+  const overlayCount = scene.overlayLayer.children.length
+  const normalStyle = styles.at(-1)?.stroke
+  expect(normalStyle).toBe('#dc2626')
+
+  const cause = new Error('native export failed')
+  scene.leafer.syncExport = () => ({ error: cause })
+  let thrown: unknown
+  try {
+    canvas.toDataURL()
+  } catch (error) {
+    thrown = error
+  }
+  expect(thrown).toBeInstanceOf(Error)
+  expect((thrown as Error).message).toBe('CadCanvas image export failed')
+  expect((thrown as Error).cause).toBe(cause)
+  expect(scene.exporting).toBe(false)
+  expect(styles.at(-1)?.stroke).toBe(normalStyle)
+  expect(scene.overlayLayer.children).toHaveLength(overlayCount)
+
+  for (const result of [
+    {},
+    { data: null },
+    { data: { view: {} } },
+    { data: { view: Object.assign(new FakeCanvas(), { width: 0 }) } },
+  ]) {
+    scene.leafer.syncExport = () => result
+    expect(() => canvas.toCanvas()).toThrow(
+      'CadCanvas image export did not produce a canvas',
+    )
+    expect(scene.exporting).toBe(false)
+    expect(styles.at(-1)?.stroke).toBe(normalStyle)
+    expect(scene.overlayLayer.children).toHaveLength(overlayCount)
+  }
+
+  failRendererOnce = true
+  scene.leafer.syncExport = () => {
+    throw new Error('must not export after renderer failure')
+  }
+  expect(() => canvas.toCanvas()).toThrow('renderer export failure')
+  expect(scene.exporting).toBe(false)
+  expect(styles.at(-1)?.stroke).toBe(normalStyle)
+  expect(scene.overlayLayer.children).toHaveLength(overlayCount)
+
+  const encodeFailure = new Error('native encoding failed')
+  const view = new FakeCanvas()
+  view.toDataURLFailures.push(encodeFailure)
+  scene.leafer.syncExport = () => ({ data: { view } })
+  expect(() => canvas.toDataURL({ type: 'image/jpeg' })).toThrow(encodeFailure)
+  expect(scene.exporting).toBe(false)
+  expect(styles.at(-1)?.stroke).toBe(normalStyle)
+  expect(scene.overlayLayer.children).toHaveLength(overlayCount)
+
+  const unsupported = new FakeCanvas()
+  unsupported.encodedDataURL = 'data:,'
+  scene.leafer.syncExport = () => ({ data: { view: unsupported } })
+  expect(() => canvas.toBase64({ type: 'image/webp' })).toThrow(
+    'CadCanvas cannot encode images as image/webp in this browser',
+  )
+  expect(scene.exporting).toBe(false)
+  expect(styles.at(-1)?.stroke).toBe(normalStyle)
+  expect(scene.overlayLayer.children).toHaveLength(overlayCount)
+  canvas.destroy()
+})
+
+test('rejects nested export without disturbing the outer render', () => {
+  const line = makeLine('nested-export-line', [0, 0], [50, 0], '轴')
+  const { canvas } = mount({ entities: [line] })
+  const scene = internals(canvas)
+  const outer = new FakeCanvas() as unknown as HTMLCanvasElement
+  let nested: unknown
+  scene.leafer.syncExport = () => {
+    try {
+      canvas.toCanvas()
+    } catch (error) {
+      nested = error
+    }
+    return { data: { view: outer } }
+  }
+  expect(canvas.toCanvas()).toBe(outer)
+  expect(nested).toBeInstanceOf(Error)
+  expect((nested as Error).message).toBe(
+    'CadCanvas image export cannot start while another export is rendering',
+  )
+  expect(scene.exporting).toBe(false)
+  expect(scene.worldLayer.children).toHaveLength(1)
   canvas.destroy()
 })
