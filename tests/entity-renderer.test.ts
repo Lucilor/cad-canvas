@@ -138,6 +138,55 @@ function mount(options: CadCanvasOptions) {
   return { canvas, container }
 }
 
+test('accepts explicit non-UUID canvas and layer ids while defaulting to UUIDs', () => {
+  const uuidV4 =
+    /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
+  const { canvas } = mount({
+    id: 'sheet:01/主视图',
+    layers: [
+      { id: 'layer-base', name: '0' },
+      { id: 'layer:walls', name: 'WALLS', color: 1 },
+    ],
+    viewport: { center: [0, 0], zoom: 1 },
+  })
+  expect(canvas.id).toBe('sheet:01/主视图')
+  expect(canvas.getLayer('0')?.id).toBe('layer-base')
+  expect(canvas.getLayer('WALLS')?.id).toBe('layer:walls')
+  expect(canvas.exportDocument()).toMatchObject({
+    canvasId: 'sheet:01/主视图',
+    layers: [{ id: 'layer-base' }, { id: 'layer:walls' }],
+  })
+  canvas.destroy()
+
+  const { canvas: automatic } = mount({ viewport: { center: [0, 0], zoom: 1 } })
+  const automaticId = automatic.id
+  const automaticLayerId = automatic.getLayer('0')!.id
+  expect(automaticId).toMatch(uuidV4)
+  expect(automaticLayerId).toMatch(uuidV4)
+  automatic.resetIds()
+  expect(automatic.id).toMatch(uuidV4)
+  expect(automatic.id).not.toBe(automaticId)
+  expect(automatic.getLayer('0')!.id).toMatch(uuidV4)
+  expect(automatic.getLayer('0')!.id).not.toBe(automaticLayerId)
+  automatic.destroy()
+
+  expect(() => mount({ id: '' })).toThrow(
+    /CadCanvas id must be a non-empty string/,
+  )
+  expect(() => mount({ id: '   ' })).toThrow(
+    /CadCanvas id must be a non-empty string/,
+  )
+  expect(() => mount({ id: 42 as never })).toThrow(
+    /CadCanvas id must be a non-empty string/,
+  )
+  expect(() =>
+    mount({
+      layers: [{ id: '  ', name: 'WALLS' }],
+      viewport: { center: [0, 0], zoom: 1 },
+    }),
+  ).toThrow(/Layer id must be a non-empty string/)
+})
+
 test('renders custom labels over lines while hit-testing the CAD geometry', () => {
   const id = testUuid('labelled-line')
   const line = makeLine('labelled-line', [-40, 0], [40, 0], '主梁')
@@ -397,4 +446,212 @@ test('clones the renderer function and cleans up after construction failures', (
     `CadCanvas entityRenderer for entity "${line.id}" must return a Leafer UI node, an array of nodes, or null/undefined`,
   )
   expect(invalidResultContainer.children).toHaveLength(0)
+})
+
+test('rejects invalid layer renames without changing the document', () => {
+  const lineId = testUuid('rename-invalid-line')
+  const { canvas } = mount({
+    layers: [
+      { name: '0', color: 7 },
+      { name: 'WALLS', color: 2 },
+      { name: 'CENTER', color: 1 },
+    ],
+    entities: [
+      {
+        id: lineId,
+        type: 'line',
+        start: [0, 0],
+        end: [20, 0],
+        layer: 'WALLS',
+      },
+    ],
+    viewport: { center: [0, 0], zoom: 1 },
+  })
+  const events: string[] = []
+  canvas.on('layersChange', (event) => events.push(event.action))
+  const before = canvas.exportDocument()
+
+  expect(() => canvas.renameLayer('WALLS', 'CENTER')).toThrow('already exists')
+  expect(() => canvas.renameLayer('WALLS', '   ')).toThrow(RangeError)
+  expect(() => canvas.renameLayer('WALLS', 5 as never)).toThrow(TypeError)
+  expect(() => canvas.renameLayer('0', 'BASE')).toThrow('Cannot rename')
+  expect(() => canvas.renameLayer('MISSING', 'OTHER')).toThrow('Unknown')
+  expect(() => canvas.updateLayer('WALLS', { name: 'CENTER' })).toThrow(
+    'already exists',
+  )
+
+  expect(canvas.exportDocument()).toEqual(before)
+  expect(canvas.getEntity(lineId)?.layer).toBe('WALLS')
+  expect(events).toHaveLength(0)
+  canvas.destroy()
+})
+
+test('renames layers across entities, blocks, references, and clipboard snapshots', () => {
+  const wallLineId = testUuid('rename-wall-line')
+  const detailCircleId = testUuid('rename-detail-circle')
+  const { canvas } = mount({
+    layers: [
+      { name: '0', color: 7 },
+      {
+        name: 'WALLS',
+        color: 2,
+        properties: { discipline: 'structural' },
+      },
+      { name: 'DETAIL', color: 3 },
+    ],
+    entities: [
+      {
+        id: wallLineId,
+        type: 'line',
+        start: [0, 0],
+        end: [20, 0],
+        layer: 'WALLS',
+        color: 'ByLayer',
+      },
+      {
+        id: detailCircleId,
+        type: 'circle',
+        center: [5, 5],
+        radius: 2,
+        layer: 'DETAIL',
+        color: 'ByLayer',
+      },
+    ],
+    viewport: { center: [0, 0], zoom: 1 },
+  })
+  const changes: Array<{
+    action: string
+    layer: string
+    previous: string | null
+    names: string[]
+  }> = []
+  canvas.on('layersChange', (event) => {
+    changes.push({
+      action: event.action,
+      layer: event.layer.name,
+      previous: event.previousLayer?.name ?? null,
+      names: event.layers.map((layer) => layer.name),
+    })
+  })
+
+  const wallLine = canvas.getEntity(wallLineId)!
+  const detailCircle = canvas.getEntity(detailCircleId)!
+  const wallsBefore = canvas.getLayer('WALLS')!
+  const wallDefinition = canvas.createBlock('WALL-SYM', [wallLine.id], [0, 0])
+  const wallInstance = canvas.insertBlock('WALL-SYM', [10, 10], {
+    layer: 'WALLS',
+  })
+  const detailDefinition = canvas.createBlock(
+    'DETAIL-SYM',
+    [detailCircle.id],
+    [5, 5],
+  )
+  const detailInstance = canvas.insertBlock('DETAIL-SYM', [20, 20])
+  expect(wallDefinition.entities.map((entity) => entity.layer)).toEqual([
+    'WALLS',
+  ])
+  expect(detailDefinition.entities.map((entity) => entity.layer)).toEqual([
+    'DETAIL',
+  ])
+  expect(detailInstance.layer).toBe('0')
+
+  const copied = canvas.copyEntities(
+    [wallLine.id, wallInstance.entityIds[0]!],
+    [0, 0],
+  )
+  expect(copied).toContain(wallLine.id)
+  expect(copied).toEqual(expect.arrayContaining(wallInstance.entityIds))
+
+  const renamed = canvas.renameLayer('WALLS', '  STRUCTURE  ')
+  expect(renamed.name).toBe('STRUCTURE')
+  expect(canvas.getLayer('WALLS')).toBeUndefined()
+  expect(canvas.getLayers().map((layer) => layer.name)).toEqual([
+    '0',
+    'STRUCTURE',
+    'DETAIL',
+  ])
+  expect(canvas.getLayer('STRUCTURE')).toMatchObject({
+    id: wallsBefore.id,
+    color: wallsBefore.color,
+    visible: wallsBefore.visible,
+    locked: wallsBefore.locked,
+    properties: wallsBefore.properties,
+  })
+  expect(changes).toEqual([
+    {
+      action: 'update',
+      layer: 'STRUCTURE',
+      previous: 'WALLS',
+      names: ['0', 'STRUCTURE', 'DETAIL'],
+    },
+  ])
+
+  const afterRename = canvas.exportDocument()
+  expect(afterRename.entities.find((e) => e.id === wallLineId)?.layer).toBe(
+    'STRUCTURE',
+  )
+  expect(
+    afterRename.blocks
+      .find((block) => block.name === 'WALL-SYM')
+      ?.entities.every((entity) => entity.layer === 'STRUCTURE'),
+  ).toBe(true)
+  expect(
+    afterRename.blockInstances.find(
+      (instance) => instance.id === wallInstance.id,
+    )?.layer,
+  ).toBe('STRUCTURE')
+
+  const pasted = canvas.pasteEntities([50, 50])
+  const pastedSet = new Set(pasted)
+  const afterPaste = canvas.exportDocument()
+  expect(
+    afterPaste.entities
+      .filter((entity) => pastedSet.has(entity.id))
+      .every((entity) => entity.layer === 'STRUCTURE'),
+  ).toBe(true)
+  const pastedInstance = canvas
+    .getBlockInstances()
+    .find(
+      (instance) =>
+        instance.id !== wallInstance.id && instance.blockName === 'WALL-SYM',
+    )
+  expect(pastedInstance?.layer).toBe('STRUCTURE')
+  expect(
+    pastedInstance?.entityIds.every(
+      (id) =>
+        afterPaste.entities.find((entity) => entity.id === id)?.layer ===
+        'STRUCTURE',
+    ),
+  ).toBe(true)
+
+  const updated = canvas.updateLayer('DETAIL', { name: '  NOTES  ' })
+  expect(updated.name).toBe('NOTES')
+  expect(changes.at(-1)).toEqual({
+    action: 'update',
+    layer: 'NOTES',
+    previous: 'DETAIL',
+    names: ['0', 'STRUCTURE', 'NOTES'],
+  })
+  const afterDetailRename = canvas.exportDocument()
+  expect(
+    afterDetailRename.entities
+      .filter((entity) => entity.id === detailCircleId)
+      .map((entity) => entity.layer),
+  ).toEqual(['NOTES'])
+  expect(
+    afterDetailRename.blocks
+      .find((block) => block.name === 'DETAIL-SYM')
+      ?.entities.every((entity) => entity.layer === 'NOTES'),
+  ).toBe(true)
+  expect(
+    afterDetailRename.blockInstances.find(
+      (instance) => instance.id === detailInstance.id,
+    )?.layer,
+  ).toBe('0')
+
+  const reused = canvas.addLayer({ name: 'WALLS', color: 5 })
+  expect(reused.name).toBe('WALLS')
+  expect(canvas.getLayer('STRUCTURE')?.id).toBe(wallsBefore.id)
+  expect(canvas.getEntity(wallLineId)?.layer).toBe('STRUCTURE')
+  canvas.destroy()
 })

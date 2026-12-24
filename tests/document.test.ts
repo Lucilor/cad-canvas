@@ -254,6 +254,55 @@ describe('CAD document normalization and serialization', () => {
     expect(parsed).toEqual(snapshot)
   })
 
+  it('round-trips detached layer properties and omits empty layer properties', () => {
+    const source = makeDocument()
+    source.layers[1]!.properties = {
+      name: '承重墙',
+      tags: ['wall'],
+      metadata: { level: 2, enabled: true, note: null },
+    }
+
+    const normalized = normalizeCadDocument(source)
+    const expected = {
+      name: '承重墙',
+      tags: ['wall'],
+      metadata: { level: 2, enabled: true, note: null },
+    }
+    expect(normalized.layers[1]!.properties).toEqual(expected)
+    expect('properties' in normalized.layers[0]!).toBe(false)
+
+    const parsed = parseCadDocument(serializeCadDocument(source))
+    expect(parsed.layers[1]!.properties).toEqual(expected)
+    expect('properties' in parsed.layers[0]!).toBe(false)
+
+    source.layers[1]!.properties!.tags = ['changed input']
+    ;(normalized.layers[1]!.properties!.tags as string[]).push('changed output')
+    expect(parsed.layers[1]!.properties).toEqual(expected)
+    expect(normalizeCadDocument(parsed)).toEqual(parsed)
+  })
+
+  it('round-trips renamed layer references in entities and block instances', () => {
+    const source = makeDocument()
+    source.layers[1]!.name = 'STRUCTURE'
+    for (const entity of source.entities) {
+      if (entity.layer === 'WALLS') entity.layer = 'STRUCTURE'
+    }
+    for (const instance of source.blockInstances) {
+      if (instance.layer === 'WALLS') instance.layer = 'STRUCTURE'
+    }
+
+    const normalized = normalizeCadDocument(source)
+    expect(normalized.layers[1]!.name).toBe('STRUCTURE')
+    expect(normalized.entities.map((entity) => entity.layer)).toEqual([
+      'STRUCTURE',
+      'STRUCTURE',
+      'STRUCTURE',
+    ])
+    expect(normalized.blockInstances[0]!.layer).toBe('STRUCTURE')
+    const parsed = parseCadDocument(serializeCadDocument(normalized))
+    expect(parsed).toEqual(normalized)
+  })
+
   it('generates UUIDs once for missing optional identities and keeps them stable', () => {
     const input = {
       format: 'cad-canvas',
@@ -275,6 +324,32 @@ describe('CAD document normalization and serialization', () => {
     expect(first.entities[0]!.id).not.toBe(second.entities[0]!.id)
     expect(normalizeCadDocument(first)).toEqual(first)
     expect(serializeCadDocument(first)).toBe(serializeCadDocument(first))
+  })
+
+  it('accepts and preserves explicit non-UUID canvas, layer, and entity ids', () => {
+    const base = makeDocument()
+    const canvasId = 'sheet:01/主视图'
+    const layerIds = ['layer:zero', 'layer/walls']
+    const firstEntityId = 'entity-walls-001'
+    const input = {
+      ...base,
+      canvasId,
+      layers: base.layers.map((layer, index) => ({
+        ...layer,
+        id: layerIds[index]!,
+      })),
+      entities: base.entities.map((entity, index) =>
+        index === 0 ? { ...entity, id: firstEntityId } : entity,
+      ),
+    }
+    const normalized = normalizeCadDocument(input)
+    expect(normalized.canvasId).toBe(canvasId)
+    expect(normalized.layers.map((layer) => layer.id)).toEqual(layerIds)
+    expect(normalized.entities[0]!.id).toBe(firstEntityId)
+    expect(normalized.blockInstances[0]!.id).toBe('insert-1')
+    expect(parseCadDocument(serializeCadDocument(normalized))).toEqual(
+      normalized,
+    )
   })
 
   it('accepts pretty or compact text and a single UTF-8 BOM', () => {
@@ -347,7 +422,9 @@ describe('CAD document validation', () => {
       [{ ...base, properties: [] }, /plain JSON object/],
       [{ ...base, properties: { n: Number.NaN } }, /numbers must be finite/],
       [{ ...base, properties: { bad: undefined } }, /expected a JSON value/],
-      [{ ...base, canvasId: 'bad' }, /UUID/],
+      [{ ...base, canvasId: '' }, /non-empty string/],
+      [{ ...base, canvasId: '   ' }, /non-empty string/],
+      [{ ...base, canvasId: 42 }, /non-empty string/],
       [{ ...base, blocks: {} }, /blocks must be an array/],
       [{ ...base, blockInstances: {} }, /blockInstances must be an array/],
     ]
@@ -356,6 +433,12 @@ describe('CAD document validation', () => {
 
   it('validates layer identity, uniqueness, default layer, and fields', () => {
     const base = makeDocument()
+    const withLayerProperties = (properties: unknown) => ({
+      ...base,
+      layers: base.layers.map((layer, index) =>
+        index === 0 ? { ...layer, properties } : layer,
+      ),
+    })
     const bad: Array<[unknown, RegExp]> = [
       [{ ...base, layers: { length: 2 } }, /layers must be an array/],
       [{ ...base, layers: [base.layers[1]] }, /default layer "0"/],
@@ -374,7 +457,18 @@ describe('CAD document validation', () => {
         { ...base, layers: [base.layers[0], { ...base.layers[1], name: '0' }] },
         /duplicate layer name/,
       ],
-      [{ ...base, layers: [{ ...base.layers[0], id: 'not-a-uuid' }] }, /UUID/],
+      [
+        { ...base, layers: [{ ...base.layers[0], id: '' }] },
+        /non-empty string/,
+      ],
+      [
+        { ...base, layers: [{ ...base.layers[0], id: '   ' }] },
+        /non-empty string/,
+      ],
+      [
+        { ...base, layers: [{ ...base.layers[0], id: 42 }] },
+        /non-empty string/,
+      ],
       [
         { ...base, layers: [{ ...base.layers[0], custom: true }] },
         /unknown field custom/,
@@ -390,6 +484,13 @@ describe('CAD document validation', () => {
         },
         /visible must be a boolean/,
       ],
+      [withLayerProperties(null), /plain JSON object/],
+      [withLayerProperties([]), /plain JSON object/],
+      [
+        withLayerProperties({ invalid: Number.POSITIVE_INFINITY }),
+        /numbers must be finite/,
+      ],
+      [withLayerProperties({ invalid: undefined }), /expected a JSON value/],
     ]
     for (const [variant, pattern] of bad) expectInvalid(variant, pattern)
   })

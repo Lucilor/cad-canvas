@@ -17,6 +17,7 @@ describe('CadLayer', () => {
     expect(layer.color).toBe(7)
     expect(layer.visible).toBe(true)
     expect(layer.locked).toBe(false)
+    expect(layer.properties).toEqual({})
     expect(layer.id).toMatch(
       /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
     )
@@ -28,6 +29,7 @@ describe('CadLayer', () => {
       visible: true,
       locked: false,
     })
+    expect('properties' in layer.toObject()).toBe(false)
   })
 
   it('accepts concrete ACI and RGB colors and validates layer options', () => {
@@ -66,6 +68,121 @@ describe('CadLayer', () => {
     expect(valid.locked).toBe(true)
     expect(valid.visible).toBe(true)
     expect(() => layer.clone({ visible: 'no' as never })).toThrow(TypeError)
+  })
+
+  it('clones with a trimmed new name while keeping the source and other fields intact', () => {
+    const layer = new CadLayer({
+      id: testUuid('rename-source'),
+      name: 'walls',
+      color: 2,
+      visible: false,
+      locked: true,
+      properties: { discipline: 'structural' },
+    })
+    const renamed = layer.clone({ name: '  structure  ' })
+    expect(renamed.name).toBe('structure')
+    expect(renamed.id).toBe(layer.id)
+    expect(renamed.color).toBe(2)
+    expect(renamed.visible).toBe(false)
+    expect(renamed.locked).toBe(true)
+    expect(renamed.properties).toEqual({ discipline: 'structural' })
+    expect(layer.name).toBe('walls')
+    expect(layer.properties).toEqual({ discipline: 'structural' })
+    expect(() => layer.clone({ name: '   ' })).toThrow(RangeError)
+    expect(() => layer.clone({ name: null as never })).toThrow(TypeError)
+  })
+
+  it('keeps validated JSON properties detached across construction, cloning, and updates', () => {
+    const input = {
+      id: testUuid('wall-layer-properties'),
+      name: 'walls',
+      properties: {
+        name: '承重墙',
+        id: 'custom-layer-id',
+        layer: 'not-the-layer-name',
+        tags: ['wall'],
+        metadata: { enabled: true, count: 2, note: null },
+      },
+    }
+    const layer = new CadLayer(input)
+    expect(layer.properties).toEqual({
+      name: '承重墙',
+      id: 'custom-layer-id',
+      layer: 'not-the-layer-name',
+      tags: ['wall'],
+      metadata: { enabled: true, count: 2, note: null },
+    })
+    expect(layer.id).toBe(testUuid('wall-layer-properties'))
+    expect(layer.name).toBe('walls')
+    expect(layer.toObject().properties).toEqual(layer.properties)
+
+    input.properties.tags.push('changed input')
+    expect(layer.properties.tags).toEqual(['wall'])
+
+    const clone = layer.clone()
+    expect(clone.properties).toEqual(layer.properties)
+    expect(clone.properties).not.toBe(layer.properties)
+    ;(clone.properties.tags as string[]).push('changed clone')
+    expect(layer.properties.tags).toEqual(['wall'])
+
+    const copy = layer.toObject()
+    ;(copy.properties!.tags as string[]).push('changed copy')
+    expect(layer.properties.tags).toEqual(['wall'])
+
+    const updated = layer.clone({ color: 2, properties: { label: 'updated' } })
+    expect(updated.color).toBe(2)
+    expect(updated.properties).toEqual({ label: 'updated' })
+    expect(layer.properties.tags).toEqual(['wall'])
+    expect(updated.clone({ locked: true }).properties).toEqual({
+      label: 'updated',
+    })
+
+    const cleared = updated.clone({ properties: {} })
+    expect(cleared.properties).toEqual({})
+    expect('properties' in cleared.toObject()).toBe(false)
+
+    const fresh = layer.clone(undefined, { resetId: true })
+    expect(fresh.id).not.toBe(layer.id)
+    expect(fresh.properties).toEqual(layer.properties)
+    expect(fresh.properties).not.toBe(layer.properties)
+  })
+
+  it('rejects layer properties that cannot round-trip as plain JSON', () => {
+    for (const properties of [null, [], 'text', 4, new Date()]) {
+      expect(
+        () =>
+          new CadLayer({
+            name: 'a',
+            properties: properties as never,
+          }),
+      ).toThrow(/Invalid layer properties/)
+    }
+
+    const cyclic: Record<string, unknown> = {}
+    cyclic.self = cyclic
+    for (const value of [
+      undefined,
+      NaN,
+      Infinity,
+      1n,
+      () => 1,
+      cyclic,
+      new Map(),
+    ]) {
+      expect(
+        () =>
+          new CadLayer({
+            name: 'a',
+            properties: { bad: value } as never,
+          }),
+      ).toThrow(/Invalid layer properties/)
+    }
+
+    const layer = new CadLayer({ name: 'a', properties: { ok: true } })
+    expect(() =>
+      layer.clone({ properties: { bad: undefined } as never }),
+    ).toThrow(/Invalid layer properties/)
+    expect(layer.properties).toEqual({ ok: true })
   })
 })
 

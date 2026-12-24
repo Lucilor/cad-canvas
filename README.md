@@ -1,6 +1,6 @@
 # CadCanvas
 
-基于 [Leafer UI](https://www.leaferjs.com/) 的 TypeScript CAD 实体渲染器。`CadCanvas` 使用 CAD 的 Y 轴向上坐标系，把二维线框实体渲染到可缩放、可平移的矢量画布中。每种实体都有独立的类，可以直接对实体执行平移、旋转、缩放和镜像，并在画布中响应悬停、选择、双击、右键、框选和拖动；还可以把多个实体组合为一个操作单元，或定义为可复用的 CAD 块并插入、变换和分解实例。画布同时提供命名 CAD 图层、图层可见/锁定状态、ACI 索引色以及 ByLayer/ByBlock 颜色继承，并支持带业务属性的版本化 JSON 文档导入导出。
+基于 [Leafer UI](https://www.leaferjs.com/) 的 TypeScript CAD 实体渲染器。`CadCanvas` 使用 CAD 的 Y 轴向上坐标系，把二维线框实体渲染到可缩放、可平移的矢量画布中。每种实体都有独立的类，可以直接对实体执行平移、旋转、缩放和镜像，并在画布中响应悬停、选择、双击、右键、框选和拖动；还可以把多个实体组合为一个操作单元，或定义为可复用的 CAD 块并插入、变换和分解实例。画布同时提供命名 CAD 图层、图层可见/锁定状态、ACI 索引色以及 ByLayer/ByBlock 颜色继承，并支持文档、图层和实体携带独立业务属性的版本化 JSON 文档导入导出。
 
 项目同时包含可发布的类库入口（`src/index.ts`）、完整的交互式演示页，以及可自定义批量数量和实体交互的性能测试页。
 
@@ -15,7 +15,7 @@
 - **数据驱动的可扩展右键菜单**：CadCanvas 不创建菜单 DOM，也不注入菜单样式；在实体或画布空白处右键时派发 `contextMenuRequest`，返回包含内置条目、自定义按钮和启用菜单的动作的完整 `{ context, items }` 数据。内置条目包含复制、粘贴、删除、组合、取消组合、选择整个组合、分解块实例、选择全部和取消选中全部，并提供标签、图标、快捷键提示、可用状态和多级子菜单；`items` 中保留顶层和子菜单的分隔线，隐藏条件与空子菜单在每次请求时求值。界面、样式、定位、焦点和键盘交互完全由外部实现；没有可见条目时返回空数组且不阻止浏览器原生菜单。`registerContextMenuButton()` / `unregisterContextMenuButton()` 或构造选项 `contextMenuButtons` 可注册自定义按钮；外部界面通过 `canvas.invokeContextMenuAction(id, context)` 或 `invokeCadContextMenuAction()` 执行动作。演示页使用 React 自绘菜单。
 - **动作配置与快捷键**：`actions` / `registerAction()` 用函数定义动作，可选开启键盘快捷键与右键菜单项；同一份动作逻辑可从快捷键和菜单两个入口触发，菜单项会自动显示规范化的快捷键（如 `Shift+H`、`Ctrl+Shift+Z`）。`contextMenu` 可传 `true` 或与注册右键菜单相同的显示配置对象（文案、图标、可用/显示条件等）。画布还自动注册六个可直接从键盘调用的内置动作：复制、粘贴、删除、组合/取消组合、选择全部和取消选中全部；其 id 与快捷键规范由包导出，可通过 `getActions()` 查询。
 - **组合与 CAD 块**：`group()` / `ungroup()` 管理轻量编组；`createBlock()` 把几何快照复制为按基点归零的命名块定义，`insertBlock()` 在插入点按旋转、缩放、颜色和图层参数实例化，支持多个独立实例；`explodeBlock()` 原地释放成员，几何不变、成员恢复单独选择，ByBlock 颜色会固化为最终颜色。
-- **CAD 图层**：实体默认属于 `'0'` 层；可通过 `layers`、`addLayer()`、`updateLayer()`、`removeLayer()` 管理命名图层。隐藏图层不绘制、不参与命中/框选/适应视图；锁定图层仍显示但不可交互；图层状态或颜色变化会重建对应渲染，且隐藏/锁定会使相关实体退出选择与悬停。
+- **CAD 图层**：实体默认属于 `'0'` 层；可通过 `layers`、`addLayer()`、`updateLayer()`、`renameLayer()`、`removeLayer()` 管理命名图层，重命名会同步迁移实体、块引用和剪贴板快照（`'0'` 层除外）。隐藏图层不绘制、不参与命中/框选/适应视图；锁定图层仍显示但不可交互；图层状态或颜色变化会重建对应渲染，且隐藏/锁定会使相关实体退出选择与悬停。图层可携带独立于内置字段的 JSON `properties` 业务属性。
 - **ACI 颜色**：实体和图层可使用 ACI 1–255、`#rgb`/`#rrggbb` 或 RGB 对象；实体额外支持 ACI `0`（ByBlock）和 `256`（ByLayer）。`aciToRgb()`、`rgbToAci()`、`resolveCadColor()` 等转换函数随包导出。
 - **背景自适应颜色**：`autoInvertColor` 默认为 `false`（关闭），设为 `true` 或传入 `{ referenceColor?, threshold? }` 可启用并配置。最终解析出的描边/填充颜色（包括 CAD 颜色、默认样式、实体样式、状态样式以及标注文本与箭头等组件）与参考颜色的 WCAG 对比度低于阈值（默认 1.2）时，会自动翻转为 RGB 补色；若补色仍然过近（例如中灰色背景）则改用黑或白。参考颜色默认为画布背景 `background`，可用 `referenceColor` 指定其他不透明 CSS 颜色。`getAutoInvertColor()` / `setAutoInvertColor(value)` 可在运行时读取或更新。
 - **CAD 坐标系**：`[x, y]` 为 CAD 单位，Y 轴向上；屏幕 Y 轴向内翻转只发生在渲染边界。
@@ -26,8 +26,8 @@
 - **视口操作**：滚轮以光标为中心缩放，按住鼠标中键拖拽平移；`interaction.zoom` 和 `interaction.pan` 可分别关闭缩放与平移（默认均开启），缩放范围 1%–25600%。
 - **响应式**：通过 `ResizeObserver` 同步容器尺寸与位图尺寸，缩放和平移后保持视口中心。
 - **数据安全**：输入实体会在构造和 `render()` 时整体校验并深拷贝；构造失败不会留下半成品，`render()` 校验失败时保留原内容，`getEntities()` 和图层查询返回深拷贝。
-- **JSON 文档与自定义属性**：`exportDocument()` / `exportToJson()` 导出格式版本、画布、图层、块定义与实例、全部实体以及独立的自定义属性；CAD 颜色统一导出为小写六位 `#rrggbb` 字符串或 ACI 索引数字。`importJson()` / `importDocument()` 先完整校验再原子替换，失败不会改动当前文档。业务属性只保存在 `properties` 中，不会混入内置 CAD 字段。
-- **UUID 标识**：`CadCanvas`、`CadLayer` 和所有 `CadEntity` 都有 `id`，缺省时自动生成 UUID v4。图层和画布显式传入的 id 必须是 UUID；实体为兼容旧图纸仍接受调用方显式给出的任意非空字符串 id。`resetIds()` 为实例重新标识，`clone(..., { resetId: true })` 让副本使用新标识，默认克隆保留原标识。
+- **JSON 文档与自定义属性**：`exportDocument()` / `exportToJson()` 导出格式版本、画布、图层、块定义与实例、全部实体以及文档、图层和实体的独立自定义属性；CAD 颜色统一导出为小写六位 `#rrggbb` 字符串或 ACI 索引数字。`importJson()` / `importDocument()` 先完整校验再原子替换，失败不会改动当前文档。业务属性只保存在 `properties` 中，不会混入内置 CAD 字段。
+- **标识**：`CadCanvas`、`CadLayer` 和所有 `CadEntity` 都有 `id`，缺省时自动生成 UUID v4。画布、图层、实体、块实例和文档中的 `canvasId` 接受调用方显式传入的任意非空字符串，并原样保留。`resetIds()` 为实例重新生成 UUID 标识，`clone(..., { resetId: true })` 让副本使用新标识，默认克隆保留原标识。
 - **按需渲染**：单个实体可通过 `visible: false` 隐藏，整个图层可通过 `visible: false` 隐藏；隐藏实体和隐藏图层都不会进入渲染、命中或 `fitToView()` 的包围盒。
 - **Bun 工具链**：开发、构建、预览、类型检查、测试、lint 和格式化全部由 Bun 1.5 驱动（`Bun.serve`、`Bun.build`、`bun check`、`bun test`、`bun lint`、`bun fmt`），无需 Vite、Vitest 或 oxlint；仅在发布到 npm 时保留官方 `npm publish` 以满足 Trusted Publishing 的 OIDC 要求。
 - **Git hooks**：`.githooks/` 中版本化的 `pre-commit`、`commit-msg`、`pre-push` 由 `bun install` 的 `prepare` 自动启用，不依赖 Husky 等额外工具。
@@ -381,7 +381,11 @@ import {
 const canvas = new CadCanvas(host, {
   layers: [
     { name: '0', color: 7 },
-    { name: 'WALLS', color: 2 },
+    {
+      name: 'WALLS',
+      color: 2,
+      properties: { discipline: 'structural' },
+    },
     { name: 'CENTER', color: '#64748b', locked: true },
   ],
   entities: [
@@ -391,14 +395,17 @@ const canvas = new CadCanvas(host, {
 })
 
 canvas.getLayer('WALLS')?.color // 2
+canvas.getLayer('WALLS')?.properties.discipline // 'structural'
+canvas.updateLayer('WALLS', { properties: { discipline: 'architecture' } })
 canvas.updateLayer('WALLS', { visible: false }) // 隐藏图层
 canvas.updateLayer('CENTER', { locked: false }) // 解除锁定
 canvas.addLayer({ name: 'DIM', color: { r: 255, g: 128, b: 0 } })
 canvas.removeLayer('DIM') // 仅在没有任何实体或块定义引用时允许
+canvas.renameLayer('WALLS', 'WALLS-STR') // 也可用 updateLayer('CENTER', { name: 'AXIS' })
 ```
 
-- `CadLayerData` 为 `{ id?, name, color?, visible?, locked? }`；省略 `id` 时自动生成 UUID v4。`CadLayer` 实例的 `name`、`color`、`visible`、`locked` 都是只读字段，`id` 可通过 `resetIds()` 替换。`clone(update?, { resetId? }?)` 默认保留 `id`，传 `{ resetId: true }` 可为副本生成新 UUID；`toObject()` 返回包含 `id` 的校验后独立副本。
-- **`getLayers()` / `getLayer(name)` / `addLayer(layer)` / `updateLayer(name, update)` / `removeLayer(name)`**：查询、添加、原子更新或删除图层。`updateLayer` 可局部更新 `color`、`visible`、`locked`；未知图层、重名图层、删除仍被实体或任何块定义引用的图层都会抛 `RangeError`。`'0'` 层不能删除。
+- `CadLayerData` 为 `{ id?, name, properties?, color?, visible?, locked? }`；省略 `id` 时自动生成 UUID v4，显式 `id` 可为任意非空字符串并原样保留。`CadLayer` 实例的 `name`、`properties`、`color`、`visible`、`locked` 都是只读字段，`id` 可通过 `resetIds()` 替换。`properties` 是缺省为 `{}` 的独立 JSON 对象；构造、克隆、`toObject()`、查询和导出都会深拷贝并校验，非法值抛 `TypeError`，空对象在 `toObject()` / JSON 输出中省略。`clone(update?, { resetId? }?)` 默认保留 `id`，传 `{ resetId: true }` 可为副本生成新 UUID；`update` 可包含 `name`（自动 trim，空名称抛 `RangeError`）；`toObject()` 返回包含 `id` 的校验后独立副本。
+- **`getLayers()` / `getLayer(name)` / `addLayer(layer)` / `updateLayer(name, update)` / `renameLayer(name, newName)` / `removeLayer(name)`**：查询、添加、原子更新、重命名或删除图层。`updateLayer` 可局部更新 `name`、`properties`、`color`、`visible`、`locked`；`properties` 按整体替换（传 `{}` 可清空，省略则保持不变），不会影响图层内置字段；未知图层、重名图层、删除仍被实体或任何块定义引用的图层都会抛 `RangeError`。重命名（`renameLayer()` 或 `updateLayer()` 的 `name` 字段）会保留图层及其定义顺序，并同步迁移已绘制实体的 `layer`、块定义中的成员图层、块实例引用及剪贴板快照；`'0'` 层不能重命名或删除。新名称为非字符串抛 `TypeError`，空白名称抛 `RangeError`。
 - **隐藏层**（`visible: false`）：图层中的实体不绘制、不参与命中、框选或 `fitToView()`。**锁定层**（`locked: true`）：实体照常绘制，但不能被悬停、点击、框选或拖动。更新图层后，位于隐藏或锁定层的实体立即退出选择与悬停（如有变化会触发 `selectionChange`）；重新显示或解锁不会自动恢复选择。
 - **图层颜色**必须是具体颜色：ACI `1..255`、`#rgb`/`#rrggbb` 字符串或 `{ r, g, b }` 对象；不能是 ByLayer/ByBlock。省略时默认 ACI 7。图层颜色变化会重建渲染；若实体自身的 `style.stroke` 或状态样式显式指定了描边色，仍然优先使用显式描边。
 - **实体 CAD 颜色** `color` 可接受 ACI `0..256` 或任意上述颜色输入（数字 `0` 为 ByBlock，`256` 为 ByLayer）。省略 `color` 表示只沿用样式链，不启用 CAD 颜色；设置后，若实体没有显式 `style.stroke`，解析出的 CAD 颜色会覆盖画布 `defaultStyle.stroke`，之后仍按状态样式顺序叠加。
@@ -412,7 +419,7 @@ canvas.removeLayer('DIM') // 仅在没有任何实体或块定义引用时允许
 new CadCanvas(container: HTMLElement, options?: CadCanvasOptions)
 
 interface CadCanvasOptions {
-  id?: string // 画布 UUID；省略时自动生成
+  id?: string // 画布 id；任意非空字符串，省略时自动生成 UUID
   documentProperties?: CadDocumentProperties // 自定义文档属性，与内置字段隔离
   entities?: readonly CadEntityInput[]
   layers?: readonly CadLayerData[] // 初始图层表；'0' 层会自动补齐
@@ -452,10 +459,10 @@ interface CadViewport {
 - **默认视口**：省略 `viewport` 时，构造完成后会自动调用 `fitToView(32)`。
 - **显式视口**：传入 `viewport` 时，缺少的字段回退到 `center: [0, 0]`、`zoom: 1`，不会自动适应。`zoom` 必须是大于 0 的有限数，超出范围时会被限制到 `[0.01, 256]`。
 - **`render(entities)`**：接受类实例、纯数据或二者混合的数组，校验并深拷贝后整体替换实体，保留当前视口与图层表。实体引用未知图层等校验失败时抛错，原有内容保持不变。
-- **`id` / `resetIds()`**：每个画布有稳定 UUID；`canvas.resetIds()` 一次更换画布自身、全部图层、全部活动实体、全部块定义内实体的 id，并同步块成员引用、选择、悬停和拖动状态。组 id、块定义名、块实例 id、图层名、属性和监听器保持不变；若原先有选择，会发出一次从旧 id 集合到新 id 集合的 `selectionChange`。`clone(container, { resetId: true })` 对新画布应用同样的整套重标识，默认则保留所有 id、属性和组织关系。
+- **`id` / `resetIds()`**：每个画布有稳定 id（省略时自动生成 UUID）；`canvas.resetIds()` 一次更换画布自身、全部图层、全部活动实体、全部块定义内实体的 id，并同步块成员引用、选择、悬停和拖动状态。组 id、块定义名、块实例 id、图层名、文档/图层/实体属性和监听器保持不变；若原先有选择，会发出一次从旧 id 集合到新 id 集合的 `selectionChange`。`clone(container, { resetId: true })` 对新画布应用同样的整套重标识，默认则保留所有 id、属性和组织关系。
 - **`getDocumentProperties()` / `setDocumentProperties(properties)`**：读取或替换文档级自定义 JSON 对象；读写都深拷贝。成功设置后派发 `documentChange`（`reason: 'properties'`）。`properties` 只接受有限数字、字符串、布尔、`null`、普通对象和数组，拒绝函数、`undefined`、`NaN`/`Infinity`、`BigInt`、循环引用和非普通对象。
-- **`exportDocument()` / `exportToJson()`**：返回完整文档的独立快照或缩进 JSON 文本，包含 `canvasId`、`properties`、完整图层表、块定义、块实例引用、全部实体（含隐藏层实体），以及实体 `properties`。快照可自由修改，不会影响画布。所有内置 CAD `color` 字段（图层、块实例、活动实体及块定义内的局部实体）在导出时统一为小写六位 `#rrggbb` 字符串（如 `#000000`）或 ACI 索引数字（`0..256`，`'ByLayer'` 转为 `256`）；内部颜色对象、三元短写、大写十六进制和颜色关键字不会出现在导出结果中。`style`/`*Style` 中的 CSS 描边与填充字符串不在此转换范围内。
-- **`importDocument(document, { resetId? })` / `importJson(text, { resetId? })`**：严格校验格式和版本后原子替换文档，拒绝旧式裸实体数组、未知字段和悬空引用。省略的可选 `canvasId`、图层 `id`、块局部实体 `id` 和实体 `id` 会各生成一次 UUID；显式 UUID 和旧实体的非空字符串 id 会保留。默认沿用文件中的 `canvasId`；`resetId: true` 会在安装前为整份文档换新身份并重映射成员引用。背景、默认样式、状态样式、交互设置、监听器和宿主元素保持不变；旧选择、悬停和手势被清除，按现约取消进行中的拖动，若此前有选择则触发一次 `selectionChange`，成功后调用 `fitToView()` 重新适配（空图或全隐藏时保留原视口）。输入解析或校验失败时，连画布 UUID、视口和选择状态在内的现有文档都不会改变。导入 `JSON` 文本允许 UTF-8 BOM。
+- **`exportDocument()` / `exportToJson()`**：返回完整文档的独立快照或缩进 JSON 文本，包含 `canvasId`、`properties`、完整图层表、块定义、块实例引用、全部实体（含隐藏层实体），以及图层和实体的 `properties`。快照可自由修改，不会影响画布。所有内置 CAD `color` 字段（图层、块实例、活动实体及块定义内的局部实体）在导出时统一为小写六位 `#rrggbb` 字符串（如 `#000000`）或 ACI 索引数字（`0..256`，`'ByLayer'` 转为 `256`）；内部颜色对象、三元短写、大写十六进制和颜色关键字不会出现在导出结果中。`style`/`*Style` 中的 CSS 描边与填充字符串不在此转换范围内。
+- **`importDocument(document, { resetId? })` / `importJson(text, { resetId? })`**：严格校验格式和版本后原子替换文档，拒绝旧式裸实体数组、未知字段和悬空引用。省略的可选 `canvasId`、图层 `id`、块局部实体 `id` 和实体 `id` 会各生成一次 UUID；显式传入的任意非空字符串 id（包括 `canvasId`、图层和实体）会原样保留。默认沿用文件中的 `canvasId`；`resetId: true` 会在安装前为整份文档换新身份并重映射成员引用。背景、默认样式、状态样式、交互设置、监听器和宿主元素保持不变；旧选择、悬停和手势被清除，按现约取消进行中的拖动，若此前有选择则触发一次 `selectionChange`，成功后调用 `fitToView()` 重新适配（空图或全隐藏时保留原视口）。输入解析或校验失败时，连画布 id、视口和选择状态在内的现有文档都不会改变。导入 `JSON` 文本允许 UTF-8 BOM。
 - **`getEntities()`**：返回当前实体类实例的深拷贝（含 `layer`、`color`），可继续调用变形方法；不会返回画布内部的实时引用。
 - **`getEntity(id)` / `addEntity(entity)` / `addEntities(entities)`**：查询单个实体（不存在返回 `undefined`），或追加一个/一批已校验的实体。入参可为实体实例或纯数据，返回值是新增实体的独立副本；查询结果修改后需通过 `updateEntity()` 写回。新增会校验唯一 id、已知图层及编组/块元数据，整批校验失败时不会改动画布。详见“实体增删改查与剪贴板”。
 - **`updateEntity(id, entity)` / `removeEntity(id)` / `removeEntities(ids)`**：按 id 原地替换完整实体数据（保留 id、列表位置与组织归属），或删除一个/一批实体。`removeEntity` 返回是否删除成功，`removeEntities` 返回实际删除的 id；批量删除中不存在的 id 会被忽略。详见“实体增删改查与剪贴板”。
@@ -464,7 +471,7 @@ interface CadViewport {
 - **`getContextMenuData(context)` / `invokeContextMenuAction(id, context)`**：读取完整可序列化右键菜单数据（含分隔线，不修改 DOM），或按 id 执行菜单中的启用动作并返回是否执行。`getContextMenuData` 的结果也包含动作配置产生的菜单项；`invokeContextMenuAction` 每次调用都按当前可见性、禁用条件和自定义按钮注册表重新求值。详见“右键菜单”。
 - **`registerAction(config)` / `unregisterAction(id)` / `getActions()`**：注册、注销或查询动作配置；`registerAction` 返回只移除本次注册的幂等函数。`action` 是动作函数，`shortcut` 和 `contextMenu: true`（或右键菜单配置对象）分别开启快捷键和右键菜单项。实际注册或注销后派发 `actionsChange`。详见“动作配置与快捷键”。
 - **内置动作与快捷键**：每个新画布会自动注册 `copy`、`paste`、`delete`、`group`、`select-all`、`clear-selection` 六个内置动作，分别对应 `Ctrl+C`、`Ctrl+V`、`Delete`、`G`、`Ctrl+A`、`Esc`。`getActions()` 会包含它们（以及自定义动作）；`unregisterAction('copy')` 等可解除内置快捷键，但不会移除右键菜单数据中的默认按钮，外部 UI 仍可通过 `invokeContextMenuAction` 执行它们。包同时导出 `CAD_BUILT_IN_ACTION_IDS`、`CAD_BUILT_IN_ACTION_SHORTCUTS` 与类型 `CadBuiltInActionId`，便于查询内置 id 和规范化的快捷键文本。
-- **`getLayers()` / `getLayer(name)` / `addLayer(layer)` / `updateLayer(name, update)` / `removeLayer(name)`**：读取或维护命名图层；详见“CAD 图层与颜色”。
+- **`getLayers()` / `getLayer(name)` / `addLayer(layer)` / `updateLayer(name, update)` / `renameLayer(name, newName)` / `removeLayer(name)`**：读取、维护或重命名图层；详见“CAD 图层与颜色”。
 - **`setDefaultStyle(style)` / `getDefaultStyle()`**：替换或读取默认样式；设置后会重新渲染当前实体并派发 `styleChange`。
 - **`setStateStyles(styles)` / `getStateStyles()`**：替换或读取画布级交互状态样式；入参与返回值都会防御性复制，设置成功后派发 `styleChange`。
 - **`getEntityRenderer()` / `setEntityRenderer(renderer?)`**：读取当前自定义实体渲染器，或在运行时替换并立即重绘；传 `undefined` 恢复内置视图，非法入参或替换失败不会丢失原渲染器与场景。详见“自定义渲染”。
@@ -514,7 +521,7 @@ const removedIds = canvas.removeEntities([line.id, 'not-exist']) // ['<line.id>'
 
 ### JSON 文档与自定义属性
 
-`properties` 是独立于 CAD 内置字段的数据层：文档的 `properties` 保存图纸级业务数据，实体（包括块定义内的局部实体）的 `properties` 保存各自的业务数据；`properties` 的键名不会成为实体或图层的 CAD 字段。内置的 `id`、`layer`、`color`、`visible`、`style`、`type`、几何字段等仍由类库校验和序列化。
+`properties` 是独立于 CAD 内置字段的数据层：文档的 `properties` 保存图纸级业务数据，图层和实体（包括块定义内的局部实体）的 `properties` 保存各自的业务数据；`properties` 的键名不会成为图层或实体的 CAD 字段。内置的 `id`、`layer`、`color`、`visible`、`style`、`type`、几何字段等仍由类库校验和序列化。文档、图层和实体的 `properties` 都只接受有限数字、字符串、布尔、`null`、普通对象和数组，并拒绝函数、`undefined`、`NaN`/`Infinity`、`BigInt`、循环引用和非普通对象。
 
 ```ts
 canvas.setDocumentProperties({
@@ -545,14 +552,14 @@ interface CadDocument {
   version: 1 // CAD_DOCUMENT_VERSION；当前只支持 1
   canvasId: string
   properties: CadDocumentProperties // 缺省为 {}
-  layers: CadLayerOutputData[] // 至少包含 '0' 层，name 和 id 均不能重复
+  layers: CadLayerOutputData[] // 至少包含 '0' 层，name 和 id 均不能重复；可带独立 properties
   blocks: CadBlockDefinition[] // 块内实体使用局部坐标；新生成的 id 为 UUID
   blockInstances: CadDocumentBlockInstance[] // color 为 ACI 数字或小写 #rrggbb；entityIds 必须与实体的块归属一致
   entities: CadEntityData[] // 全部实体，包含隐藏实体
 }
 ```
 
-`normalizeCadDocument(input)`、`parseCadDocument(text)`、`serializeCadDocument(document)`、`CAD_DOCUMENT_FORMAT`、`CAD_DOCUMENT_VERSION`、`CadDocumentError` 以及 `CadDocument`、`CadDocumentBlockInstance`、`CadDocumentProperties`、`CadJsonValue` 等类型均从包入口导出。`normalizeCadDocument` 验证不可信对象、生成缺失 UUID，并将颜色规范化为导出格式；`serializeCadDocument` 输出固定字段顺序、两空格缩进、末尾换行的 UTF-8 JSON 文本。解析和校验仍接受原有颜色输入（ACI 数字、`#rgb`/`#rrggbb`、颜色关键字及 `{ r, g, b }` 对象），规范化后的文本只包含 ACI 索引或小写 `#rrggbb`。解析、类型、版本、属性和引用校验问题统一抛 `CadDocumentError`，其 `code` 为 `INVALID_JSON`、`UNSUPPORTED_FORMAT`、`UNSUPPORTED_VERSION` 或 `INVALID_DOCUMENT`，`path` 定位出错字段，可选 `cause` 保留底层错误。JSON 文件始终只作为数据，未知字段不会被收进 `properties`。导出格式不含视口、主题样式和交互配置，也不含画布的 DOM 或监听器；这些运行环境设置由目标画布保留。块实例和编组的组织标识不是实体 UUID，重置或导入迁移时保持原值。
+`normalizeCadDocument(input)`、`parseCadDocument(text)`、`serializeCadDocument(document)`、`CAD_DOCUMENT_FORMAT`、`CAD_DOCUMENT_VERSION`、`CadDocumentError` 以及 `CadDocument`、`CadDocumentBlockInstance`、`CadDocumentProperties`、`CadJsonValue` 等类型均从包入口导出。`normalizeCadDocument` 验证不可信对象、为缺失 id 生成 UUID，并将颜色规范化为导出格式；`serializeCadDocument` 输出固定字段顺序、两空格缩进、末尾换行的 UTF-8 JSON 文本。解析和校验仍接受原有颜色输入（ACI 数字、`#rgb`/`#rrggbb`、颜色关键字及 `{ r, g, b }` 对象），规范化后的文本只包含 ACI 索引或小写 `#rrggbb`。解析、类型、版本、属性和引用校验问题统一抛 `CadDocumentError`，其 `code` 为 `INVALID_JSON`、`UNSUPPORTED_FORMAT`、`UNSUPPORTED_VERSION` 或 `INVALID_DOCUMENT`，`path` 定位出错字段，可选 `cause` 保留底层错误。JSON 文件始终只作为数据，未知字段不会被收进 `properties`。导出格式不含视口、主题样式和交互配置，也不含画布的 DOM 或监听器；这些运行环境设置由目标画布保留。块实例和编组的组织标识不是实体 id，重置或导入迁移时保持原值。
 
 视口交互说明：
 
@@ -659,7 +666,7 @@ canvas.emit('part:saved', { partId: 'P-01' })
 | -------------------------- | ---------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `viewportChange`           | `CadViewportChangeEvent`           | `setViewport` / 缩放 / 复位（`set`）、`fitToContent`（`fit`）、用户平移（`pan`）或缩放（`zoom`）、宿主尺寸变化（`resize`）后；`viewport` 与 `previousViewport` 为独立的 `{ center, zoom }` 快照，`originalEvent` 为驱动用户操作的 `WheelEvent` 或 `PointerEvent`，其余为 `null`。 |
 | `documentChange`           | `CadDocumentChangeEvent`           | `importDocument` / `importJson`（`import`）、`render`（`render`）、`resetIds`（`resetIds`）或 `setDocumentProperties`（`properties`）成功之后；`document` 是 `exportDocument()` 形状的完整快照。                                                                                  |
-| `layersChange`             | `CadLayersChangeEvent`             | `addLayer`（`add`）、`updateLayer`（`update`）、`removeLayer`（`remove`）成功后；`layer` 为变化后的图层快照，删除时为被删图层的副本，`previousLayer` 为更新前快照或 `null`，`layers` 为当前全部图层快照。                                                                         |
+| `layersChange`             | `CadLayersChangeEvent`             | `addLayer`（`add`）、`updateLayer` / `renameLayer`（`update`）、`removeLayer`（`remove`）成功后；`layer` 为变化后的图层快照，删除时为被删图层的副本，`previousLayer` 为更新前快照或 `null`，`layers` 为当前全部图层快照。重命名同样派发 `update`，`layer.name` 为新名称、`previousLayer.name` 为旧名称。 |
 | `blocksChange`             | `CadBlocksChangeEvent`             | `createBlock`（`create`）、`removeBlock`（`remove`）、`insertBlock`（`insert`）或 `explodeBlock`（`explode`）成功后；`name`、`block` 快照、`instance`（插入/分解相关时）和受影响的实体 `affectedIds`。                                                                            |
 | `clipboardChange`          | `CadClipboardChangeEvent`          | `copyEntities`（`copy`）、`clearClipboard` 且确有内容（`clear`）、导入文档（`import`）或 `resetIds` 清空剪贴板（`resetIds`）后；包含 `hasClipboard`、剪贴板内的 `entityIds` 与 CAD 坐标 `anchor`。                                                                                |
 | `styleChange`              | `CadStyleChangeEvent`              | `setDefaultStyle` 或 `setStateStyles` 成功后；包含当前的 `defaultStyle` / `stateStyles` 和变化前的 `previousDefaultStyle` / `previousStateStyles`。                                                                                                                               |
@@ -1077,7 +1084,7 @@ src/
     actions.ts        # 动作配置、快捷键解析与匹配、动作注册表
     defaultActions.ts # 自动注册的内置动作（复制/粘贴/删除/组合切换/选择全部/取消选中）
     document.ts       # 版本化文档的严格解析、校验、规范化与序列化
-    ids.ts            # UUID 校验、生成与克隆选项读取
+    ids.ts            # id 校验、UUID 生成与克隆选项读取
     json.ts           # 自定义属性 JSON 校验与防御性深拷贝
     CadLayer.ts       # CAD 图层值对象（仅 id 可通过 resetIds 更新）
     color.ts          # ACI 解析/转换、RGB、ByLayer/ByBlock 与颜色解析
@@ -1124,4 +1131,4 @@ tests/
 
 ## 当前范围
 
-CadCanvas 聚焦于二维 CAD 实体的矢量渲染、几何变形、指针交互与视口内核，不解析 DXF/DWG，也不包含实体捕捉。交互能力覆盖轮廓/填充拾取、窗口/交叉框选、编组、CAD 块的保存/插入/分解、图层显示/锁定、ACI 颜色与 ByLayer/ByBlock 继承、悬停/选中/拖动样式、平面拖动及取消、实体增删改查与内部剪贴板、可扩展的多级右键菜单数据与带快捷键的动作配置、版本化 JSON 文档导入导出与自定义业务属性；暂不包含嵌套块、块属性、块内编辑、控制点或旋转手柄、吸附、键盘微移和撤销栈。`getEntities()` 只返回实体列表；需要持久化图层表、块定义、块实例和文档属性时应使用 `exportToJson()` / `exportDocument()`，演示页顶部提供“导出 JSON”和“导入 JSON”按钮。`render()` 不会隐式创建图层，图层表通过 `layers` / `addLayer()` 或完整文档导入维护。图层状态目前提供 `visible` 与 `locked`，不包含冻结、线型、打印样式等扩展 CAD 属性。内部剪贴板不跨画布持久化；右键菜单数据的内置文案为中文，界面由外部实现。性能测试页的随机增删计时用于观察当前浏览器与设备上的渲染表现，不代表跨设备的吞吐承诺。
+CadCanvas 聚焦于二维 CAD 实体的矢量渲染、几何变形、指针交互与视口内核，不解析 DXF/DWG，也不包含实体捕捉。交互能力覆盖轮廓/填充拾取、窗口/交叉框选、编组、CAD 块的保存/插入/分解、图层显示/锁定、ACI 颜色与 ByLayer/ByBlock 继承、悬停/选中/拖动样式、平面拖动及取消、实体增删改查与内部剪贴板、可扩展的多级右键菜单数据与带快捷键的动作配置、版本化 JSON 文档导入导出与自定义业务属性；暂不包含嵌套块、块属性、块内编辑、控制点或旋转手柄、吸附、键盘微移和撤销栈。`getEntities()` 只返回实体列表；需要持久化图层表、块定义、块实例和文档属性时应使用 `exportToJson()` / `exportDocument()`，演示页顶部提供“导出 JSON”和“导入 JSON”按钮。`render()` 不会隐式创建图层，图层表通过 `layers` / `addLayer()` 或完整文档导入维护。图层状态目前提供 `visible` 与 `locked`（业务数据可放入 `properties`），不包含冻结、线型、打印样式等扩展 CAD 属性。内部剪贴板不跨画布持久化；右键菜单数据的内置文案为中文，界面由外部实现。性能测试页的随机增删计时用于观察当前浏览器与设备上的渲染表现，不代表跨设备的吞吐承诺。

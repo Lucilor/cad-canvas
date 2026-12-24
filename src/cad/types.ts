@@ -376,9 +376,11 @@ export interface CadViewport {
 
 /** A CAD layer. Layer colors are concrete: ACI `1..255` or RGB. */
 export interface CadLayerData {
-  /** UUID. Generated when omitted. */
+  /** Layer id; any non-empty string is accepted. A UUID is generated when omitted. */
   id?: string
   name: string
+  /** Opaque, JSON-only user data kept separate from built-in CAD fields. */
+  properties?: CadDocumentProperties
   /** Concrete layer color. Defaults to ACI 7 (white). */
   color?: CadColorInput
   /** Hidden layers are not rendered and do not take part in hit testing or selection. Defaults to `true`. */
@@ -393,6 +395,10 @@ export interface CadLayerOutputData extends CadLayerData {
 }
 
 export interface CadLayerUpdate {
+  /** A new unique name; surrounding whitespace is trimmed. Layer `'0'` cannot be renamed. */
+  name?: string
+  /** Replaces the layer's custom JSON data; omit to keep it unchanged. */
+  properties?: CadDocumentProperties
   color?: CadColorInput
   visible?: boolean
   locked?: boolean
@@ -773,7 +779,7 @@ export type CadEntityRenderer = (
 ) => CadEntityRenderResult
 
 export interface CadCanvasOptions {
-  /** Canvas UUID. Generated when omitted. */
+  /** Canvas id; any non-empty string is accepted. A UUID is generated when omitted. */
   id?: string
   /** JSON-only document properties, kept separate from built-in CAD fields. */
   documentProperties?: CadDocumentProperties

@@ -2,7 +2,7 @@ import { normalizeBlockDefinition, resetCadBlockDefinitionIds } from './blocks'
 import { CadLayer } from './CadLayer'
 import { CAD_DEFAULT_ACI_COLOR, serializeCadColor } from './color'
 import { CadDocumentError } from './errors'
-import { createCadUuid, readCadUuid } from './ids'
+import { createCadUuid, readCadId } from './ids'
 import { cloneCadProperties } from './json'
 import type {
   CadDocument,
@@ -67,7 +67,12 @@ function readLayers(value: unknown): CadLayer[] {
   return value.map((raw, index) => {
     const label = `layers[${index}]`
     if (!isRecord(raw)) fail(`${label} must be an object`, label)
-    assertKeys(raw, ['id', 'name', 'color', 'visible', 'locked'], label, label)
+    assertKeys(
+      raw,
+      ['id', 'name', 'properties', 'color', 'visible', 'locked'],
+      label,
+      label,
+    )
     let layer: CadLayer
     try {
       layer = new CadLayer(raw as never)
@@ -263,7 +268,7 @@ function assertOrganization(
 /**
  * Validates an untrusted version-1 document and returns a fully detached copy.
  * Missing canvas, layer, and entity ids are generated exactly once here.
- * Existing documents remain compatible even when their entity ids are not UUIDs.
+ * Caller-supplied ids may be any non-empty string.
  */
 export function normalizeCadDocument(input: unknown): CadDocument {
   if (!isRecord(input)) fail('expected an object')
@@ -301,7 +306,7 @@ export function normalizeCadDocument(input: unknown): CadDocument {
     canvasId =
       input.canvasId === undefined
         ? createCadUuid()
-        : readCadUuid(input.canvasId, 'canvasId')
+        : readCadId(input.canvasId, 'canvasId')
   } catch (error) {
     fail(
       error instanceof Error ? error.message : 'canvasId is invalid',

@@ -38,7 +38,7 @@ import {
   resetCadDocumentIds,
   serializeCadDocument,
 } from './document'
-import { createCadUuid, readCadCloneOptions, readCadUuid } from './ids'
+import { createCadUuid, readCadCloneOptions, readCadId } from './ids'
 import { CadDocumentError } from './errors'
 import { CadEventEmitter } from './events'
 import { cloneCadProperties } from './json'
@@ -708,7 +708,7 @@ export class CadCanvas {
     const id =
       options.id === undefined
         ? createCadUuid()
-        : readCadUuid(options.id, 'CadCanvas id')
+        : readCadId(options.id, 'CadCanvas id')
     const documentProperties = cloneCadProperties(
       options.documentProperties ?? {},
       'document properties',
@@ -872,7 +872,7 @@ export class CadCanvas {
     this.resizeObserver.observe(host)
   }
 
-  /** Stable UUID of this canvas document. */
+  /** Stable id of this canvas document. A UUID is generated when omitted. */
   get id(): string {
     return this._id
   }
@@ -1783,8 +1783,11 @@ export class CadCanvas {
   }
 
   /**
-   * Atomically updates a layer's color, visibility, or lock state. Entities on
-   * a newly hidden or locked layer leave the selection and hover state.
+   * Atomically updates a layer's name, color, visibility, or lock state.
+   * Renaming moves active entities, block definitions and references, and the
+   * clipboard snapshot to the new layer name. Layer `'0'` cannot be renamed.
+   * Entities on a newly hidden or locked layer leave the selection and hover
+   * state.
    */
   updateLayer(name: string, update: CadLayerUpdate): CadLayer {
     this.assertAlive()
@@ -1798,8 +1801,47 @@ export class CadCanvas {
     }
     const previousLayer = current.clone()
     const candidate = current.clone(update as CadLayerUpdate)
+    const renaming = candidate.name !== key
+    if (renaming) {
+      if (key === '0') {
+        throw new RangeError('Cannot rename the default CAD layer "0"')
+      }
+      if (this.layers.has(candidate.name)) {
+        throw new RangeError(`CAD layer "${candidate.name}" already exists`)
+      }
+    }
     this.finishGestureForRender()
-    this.layers.set(key, candidate)
+    if (renaming) {
+      const nextLayers = new Map<string, CadLayer>()
+      for (const [layerName, layer] of this.layers) {
+        nextLayers.set(
+          layerName === key ? candidate.name : layerName,
+          layerName === key ? candidate : layer,
+        )
+      }
+      this.layers = nextLayers
+      for (const entity of this.entities) {
+        if (entity.layer === key) entity.layer = candidate.name
+      }
+      for (const definition of this.blockDefinitions.values()) {
+        for (const entity of definition.entities) {
+          if (entity.layer === key) entity.layer = candidate.name
+        }
+      }
+      for (const instance of this.blockReferences.values()) {
+        if (instance.layer === key) instance.layer = candidate.name
+      }
+      if (this.clipboard !== null) {
+        for (const entity of this.clipboard.entities) {
+          if (entity.layer === key) entity.layer = candidate.name
+        }
+        for (const instance of this.clipboard.instances) {
+          if (instance.layer === key) instance.layer = candidate.name
+        }
+      }
+    } else {
+      this.layers.set(key, candidate)
+    }
     this.reconcileAfterLayerUpdate()
     this.emit('layersChange', {
       type: 'layersChange',
@@ -1809,6 +1851,18 @@ export class CadCanvas {
       layers: this.getLayers(),
     })
     return candidate.clone()
+  }
+
+  /** Atomically renames a layer and every active entity or reference using it. */
+  renameLayer(name: string, newName: string): CadLayer {
+    this.assertAlive()
+    if (typeof newName !== 'string') {
+      throw new TypeError('Layer name must be a non-empty string')
+    }
+    if (newName.trim() === '') {
+      throw new RangeError('Layer name must be a non-empty string')
+    }
+    return this.updateLayer(name, { name: newName })
   }
 
   /** Removes an unused, non-default layer. */

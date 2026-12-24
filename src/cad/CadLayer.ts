@@ -1,8 +1,10 @@
 import { CAD_DEFAULT_ACI_COLOR, parseLayerColor } from './color'
 import type { CadColor } from './color'
-import { createCadUuid, readCadCloneOptions, readCadUuid } from './ids'
+import { createCadUuid, readCadCloneOptions, readCadId } from './ids'
+import { cloneCadProperties, isEmptyCadProperties } from './json'
 import type {
   CadCloneOptions,
+  CadDocumentProperties,
   CadLayerData,
   CadLayerOutputData,
   CadLayerUpdate,
@@ -31,12 +33,15 @@ function parseBooleanOption(
 }
 
 /**
- * CAD layer value with a concrete color, visibility, lock flags, and a UUID.
- * All values except the identity managed by `resetIds()` are immutable.
+ * CAD layer value with a concrete color, visibility, lock flags, custom JSON
+ * properties, and an id. All values except the identity managed by
+ * `resetIds()` are immutable.
  */
 export class CadLayer {
   private _id: string
   readonly name: string
+  /** Opaque JSON-only data, independent from built-in CAD fields. */
+  readonly properties: CadDocumentProperties
   readonly color: CadColor
   readonly visible: boolean
   readonly locked: boolean
@@ -46,8 +51,12 @@ export class CadLayer {
       throw new TypeError('Layer must be an object with a name')
     }
     this._id =
-      data.id === undefined ? createCadUuid() : readCadUuid(data.id, 'Layer id')
+      data.id === undefined ? createCadUuid() : readCadId(data.id, 'Layer id')
     this.name = parseLayerName(data.name)
+    this.properties = cloneCadProperties(
+      data.properties === undefined ? {} : data.properties,
+      'layer properties',
+    )
     this.color = parseLayerColor(
       data.color ?? CAD_DEFAULT_ACI_COLOR,
       `Layer "${this.name}" color`,
@@ -77,6 +86,7 @@ export class CadLayer {
     let next: CadLayerData = {
       id: this.id,
       name: this.name,
+      properties: this.properties,
       color: this.color,
       visible: this.visible,
       locked: this.locked,
@@ -91,7 +101,9 @@ export class CadLayer {
       }
       next = {
         id: this.id,
-        name: this.name,
+        name: update.name === undefined ? this.name : update.name,
+        properties:
+          update.properties === undefined ? this.properties : update.properties,
         color: update.color === undefined ? this.color : update.color,
         visible: update.visible === undefined ? this.visible : update.visible,
         locked: update.locked === undefined ? this.locked : update.locked,
@@ -102,12 +114,15 @@ export class CadLayer {
   }
 
   toObject(): CadLayerOutputData {
-    return {
+    const data: CadLayerOutputData = {
       id: this.id,
       name: this.name,
       color: this.color,
       visible: this.visible,
       locked: this.locked,
     }
+    const properties = cloneCadProperties(this.properties, 'layer properties')
+    if (!isEmptyCadProperties(properties)) data.properties = properties
+    return data
   }
 }

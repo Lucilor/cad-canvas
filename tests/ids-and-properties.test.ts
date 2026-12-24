@@ -56,8 +56,8 @@ function allEntityTypes(id: string): CadEntity[] {
   ]
 }
 
-describe('UUID identities', () => {
-  it('generates UUIDv4 ids for layers and validates explicit UUIDs', () => {
+describe('CAD identities', () => {
+  it('generates UUIDv4 ids for layers and accepts explicit non-empty string ids', () => {
     const first = new CadLayer({ name: 'WALLS' })
     const second = new CadLayer({ name: 'WALLS' })
     expect(first.id).toMatch(UUID_V4)
@@ -66,19 +66,22 @@ describe('UUID identities', () => {
     expect(first.toObject().id).toBe(first.id)
     expect(new CadLayer({ id: first.id, name: 'COPY' }).id).toBe(first.id)
 
-    expect(() => new CadLayer({ id: 'walls', name: 'WALLS' })).toThrow(
-      /Layer id must be a UUID/,
+    expect(new CadLayer({ id: 'walls', name: 'WALLS' }).id).toBe('walls')
+    expect(
+      new CadLayer({
+        id: '00000000-0000-4000-7000-800000000000',
+        name: 'LEGACY',
+      }).id,
+    ).toBe('00000000-0000-4000-7000-800000000000')
+    expect(
+      new CadLayer({ id: 'layer:walls', name: 'WALLS' }).toObject().id,
+    ).toBe('layer:walls')
+    expect(() => new CadLayer({ id: '   ', name: 'WALLS' })).toThrow(
+      /Layer id must be a non-empty string/,
     )
     expect(() => new CadLayer({ id: 123 as never, name: 'WALLS' })).toThrow(
-      /Layer id must be a UUID/,
+      /Layer id must be a non-empty string/,
     )
-    expect(
-      () =>
-        new CadLayer({
-          id: '00000000-0000-4000-7000-800000000000',
-          name: 'WALLS',
-        }),
-    ).toThrow(/UUID/)
   })
 
   it('accepts legacy entity ids and generates UUIDs when omitted', () => {

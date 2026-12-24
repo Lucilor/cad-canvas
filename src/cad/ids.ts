@@ -44,10 +44,10 @@ export function createCadUuid(
   throw new Error('Unable to generate a unique CAD id')
 }
 
-/** Validates an explicitly supplied canvas or layer id. */
-export function readCadUuid(value: unknown, label: string): string {
-  if (!isCadUuid(value)) {
-    throw new TypeError(`${label} must be a UUID`)
+/** Validates an explicitly supplied id while leaving UUID generation to callers. */
+export function readCadId(value: unknown, label: string): string {
+  if (typeof value !== 'string' || value.trim() === '') {
+    throw new TypeError(`${label} must be a non-empty string`)
   }
   return value
 }
