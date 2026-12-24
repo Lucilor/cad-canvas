@@ -105,12 +105,12 @@ describe('validateStateStyles', () => {
     expect(
       validateStateStyles({
         hover: { stroke: '#ffffff', strokeWidth: 2 },
-        selected: { fill: '#123456', opacity: 0.8 },
+        selected: { color: '#123456', opacity: 0.8 },
         dragging: { lineCap: 'round', lineJoin: 'bevel' },
       }),
     ).toEqual({
       hover: { stroke: '#ffffff', strokeWidth: 2 },
-      selected: { fill: '#123456', opacity: 0.8 },
+      selected: { color: '#123456', opacity: 0.8 },
       dragging: { lineCap: 'round', lineJoin: 'bevel' },
     })
   })
@@ -124,6 +124,9 @@ describe('validateStateStyles', () => {
     )
     expect(() => validateStateStyles({ selected: { stroke: '' } })).toThrow(
       'Invalid CadCanvas stateStyles: selected.stroke must be a non-empty string',
+    )
+    expect(() => validateStateStyles({ selected: { color: ' ' } })).toThrow(
+      'Invalid CadCanvas stateStyles: selected.color must be a non-empty string',
     )
     expect(() => validateStateStyles({ dragging: { opacity: 1.2 } })).toThrow(
       'Invalid CadCanvas stateStyles: dragging.opacity must be between 0 and 1',

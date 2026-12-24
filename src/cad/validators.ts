@@ -24,6 +24,7 @@ import type {
   CadLineJoin,
   CadMTextAlign,
   CadPoint,
+  CadStateStyle,
   CadStateStyles,
   CadStyle,
 } from './types'
@@ -210,6 +211,20 @@ function readOptionalStyle(
   if (value === undefined) return undefined
   if (!isRecord(value)) return fail(`${label} must be an object`)
   return readStyle(value, fail, label)
+}
+
+function readOptionalStateStyle(
+  value: unknown,
+  fail: Fail,
+  label: string,
+): CadStateStyle | undefined {
+  if (value === undefined) return undefined
+  if (!isRecord(value)) return fail(`${label} must be an object`)
+  const style: CadStateStyle = readStyle(value, fail, label)
+  if (value.color !== undefined) {
+    style.color = readColor(value.color, fail, `${label}.color`)
+  }
+  return style
 }
 
 function readNonNegativeNumber(
@@ -454,7 +469,7 @@ export function validateStateStyles(value: unknown): CadStateStyles {
   }
 
   for (const key of ['hover', 'selected', 'dragging'] as const) {
-    const style = readOptionalStyle(value[key], fail, key)
+    const style = readOptionalStateStyle(value[key], fail, key)
     if (style !== undefined) stateStyles[key] = style
   }
   return stateStyles

@@ -283,10 +283,14 @@ interface CadStyle {
 交互状态样式分为画布级和实体级两层：
 
 ```ts
+interface CadStateStyle extends CadStyle {
+  color?: string // CSS 颜色简写，同时指定 stroke 和 fill
+}
+
 interface CadStateStyles {
-  hover?: CadStyle
-  selected?: CadStyle
-  dragging?: CadStyle
+  hover?: CadStateStyle
+  selected?: CadStateStyle
+  dragging?: CadStateStyle
 }
 
 const selectedArc = new CadArc({
@@ -309,6 +313,8 @@ const canvas = new CadCanvas(host, {
 ```
 
 完整合并顺序为：`defaultStyle` → `entity.style` → 悬停层的 `stateStyles.hover` → `entity.hoverStyle` → 选中层的 `stateStyles.selected` → `entity.selectedStyle` → 拖动层的 `stateStyles.dragging` → `entity.draggingStyle`。状态可以同时生效（例如悬停在一个已选中的实体上），后面的层按字段覆盖前面的层；因此拖动样式优先级最高。所有层都是可选的，未提供的字段沿用上一层。
+
+画布级 `stateStyles` 的每一层还可以用 `color` 作为简写，等价于同时指定 `stroke` 和 `fill`；如果同一层还显式提供了 `stroke` 或 `fill`，则以显式字段为准。
 
 ### 自定义渲染
 

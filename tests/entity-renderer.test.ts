@@ -371,6 +371,34 @@ test('gives renderers the resolved state style and re-renders on state changes',
   canvas.destroy()
 })
 
+test('expands stateStyles color to stroke and fill for built-in views', () => {
+  const circle = new CadCircle({
+    id: testUuid('state-color-circle'),
+    center: [0, 0],
+    radius: 30,
+  })
+  const { canvas } = mount({
+    entities: [circle],
+    viewport: { center: [0, 0], zoom: 1 },
+    stateStyles: {
+      selected: { color: '#10b981', strokeWidth: 3 },
+    },
+  })
+  const scene = internals(canvas)
+
+  canvas.setSelectedIds([circle.id])
+  const selected = scene.worldLayer.children[0] as {
+    stroke?: unknown
+    fill?: unknown
+    strokeWidth?: unknown
+  }
+  expect(selected.stroke).toBe('#10b981')
+  expect(selected.fill).toBe('#10b981')
+  expect(selected.strokeWidth).toBe(3)
+
+  canvas.destroy()
+})
+
 test('hit-tests custom filled shapes with their effective fill', () => {
   const outline = new CadCircle({
     id: testUuid('outline-circle'),

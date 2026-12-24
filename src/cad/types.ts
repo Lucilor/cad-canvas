@@ -44,11 +44,17 @@ export interface CadStyle {
   opacity?: number
 }
 
+/** Canvas state style with a `color` shorthand for both stroke and fill. */
+export interface CadStateStyle extends CadStyle {
+  /** CSS color shorthand that sets both `stroke` and `fill`. */
+  color?: string
+}
+
 /** Styles layered over an entity while it is hovered, selected, or dragged. */
 export interface CadStateStyles {
-  hover?: CadStyle
-  selected?: CadStyle
-  dragging?: CadStyle
+  hover?: CadStateStyle
+  selected?: CadStateStyle
+  dragging?: CadStateStyle
 }
 
 export interface CadEntityDataBase {

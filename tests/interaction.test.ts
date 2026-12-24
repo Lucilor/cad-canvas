@@ -42,6 +42,28 @@ describe('resolveCadStyle', () => {
     ).toBe('none')
   })
 
+  it('expands a state-style color into both stroke and fill', () => {
+    expect(
+      resolveCadStyle([
+        { stroke: '#111111', fill: '#222222', strokeWidth: 1 },
+        { color: '#ff0000', strokeWidth: 3 },
+      ]),
+    ).toEqual({
+      stroke: '#ff0000',
+      fill: '#ff0000',
+      strokeWidth: 3,
+      lineCap: 'butt',
+      lineJoin: 'miter',
+      opacity: 1,
+    })
+  })
+
+  it('lets explicit stroke and fill override the color shorthand in the same layer', () => {
+    expect(
+      resolveCadStyle([{ color: '#ff0000', stroke: '#00ff00', fill: 'none' }]),
+    ).toMatchObject({ stroke: '#00ff00', fill: 'none' })
+  })
+
   it('ignores undefined layers', () => {
     expect(
       resolveCadStyle([undefined, { opacity: 0.2 }, undefined]).opacity,

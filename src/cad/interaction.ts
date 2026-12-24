@@ -1,4 +1,4 @@
-import type { CadLineCap, CadLineJoin, CadStyle } from './types'
+import type { CadLineCap, CadLineJoin, CadStateStyle, CadStyle } from './types'
 
 export interface CadResolvedStyle {
   stroke: string
@@ -13,11 +13,15 @@ const DEFAULT_STROKE = '#1f2937'
 
 /** Resolves base and state style layers; later layers override earlier ones. */
 export function resolveCadStyle(
-  layers: readonly (CadStyle | undefined)[],
+  layers: readonly (CadStateStyle | undefined)[],
 ): CadResolvedStyle {
   const merged: CadStyle = {}
   for (const layer of layers) {
     if (layer === undefined) continue
+    if (layer.color !== undefined) {
+      merged.stroke = layer.color
+      merged.fill = layer.color
+    }
     if (layer.stroke !== undefined) merged.stroke = layer.stroke
     if (layer.fill !== undefined) merged.fill = layer.fill
     if (layer.strokeWidth !== undefined) merged.strokeWidth = layer.strokeWidth

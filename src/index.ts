@@ -196,6 +196,7 @@ export type {
   CadSplineInputData,
   CadScreenPoint,
   CadSelectionChangeEvent,
+  CadStateStyle,
   CadStateStyles,
   CadStyle,
   CadViewport,

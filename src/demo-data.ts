@@ -23,9 +23,9 @@ export interface DemoLayer {
 
 /** Canvas-level interaction styles; an entity can still override them per state. */
 export const demoStateStyles: CadStateStyles = {
-  hover: { stroke: '#d9f7ff', strokeWidth: 2.8, opacity: 1 },
-  selected: { stroke: '#ffffff', strokeWidth: 3.2, opacity: 1 },
-  dragging: { stroke: '#ffe08a', strokeWidth: 3.6, opacity: 1 },
+  hover: { color: '#d9f7ff', strokeWidth: 2.8, opacity: 1 },
+  selected: { color: '#ffffff', strokeWidth: 3.2, opacity: 1 },
+  dragging: { color: '#ffe08a', strokeWidth: 3.6, opacity: 1 },
 }
 
 const flangeCenter = [320, 365] as const
