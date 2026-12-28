@@ -557,6 +557,42 @@ export interface CadInteractionOptions {
  */
 export type CadInteractionConfig = boolean | CadInteractionOptions
 
+/** What a grip edits: a whole-unit translation, or a specific shape point. */
+export type CadGripKind =
+  | 'move'
+  | 'endpoint'
+  | 'vertex'
+  | 'edge'
+  | 'node'
+  | 'quadrant'
+  | 'axis-end'
+  | 'arc-start'
+  | 'arc-mid'
+  | 'arc-end'
+  | 'width'
+  | 'definition'
+  | 'offset'
+  | 'radius'
+
+/**
+ * A grip point exposed for a selected entity. `point` is in CAD coordinates
+ * and `index` identifies which vertex/point/axis a shape edit applies to.
+ */
+export interface CadEntityGrip {
+  kind: CadGripKind
+  point: CadPoint
+  index?: number
+}
+
+/**
+ * Initial drafting state. Object snap (`objectSnapEnabled`) and persistent
+ * ortho (`orthoEnabled`) both default to off.
+ */
+export interface CadDraftingOptions {
+  objectSnapEnabled?: boolean
+  orthoEnabled?: boolean
+}
+
 /**
  * Payload shared by entity interaction events.
  *
@@ -569,6 +605,8 @@ export interface CadEntityInteractionEvent {
   entityId: string
   /** All entity ids moved together for drag events, including group and block members. */
   affectedIds: string[]
+  /** The grip being dragged, when the interaction is a grip edit. */
+  grip?: CadEntityGrip
   /** Pointer position in CAD coordinates. */
   point: CadPoint
   /** Pointer position where a drag started, in CAD coordinates. */
@@ -720,6 +758,14 @@ export interface CadDestroyEvent {
   type: 'destroy'
 }
 
+export interface CadDraftingChangeEvent {
+  type: 'draftingChange'
+  objectSnapEnabled: boolean
+  /** Persistent orthographic mode; temporary Shift does not change this value. */
+  orthoEnabled: boolean
+  originalEvent: KeyboardEvent | null
+}
+
 export interface CadCanvasEventMap {
   hover: CadEntityInteractionEvent
   hoverEnd: CadEntityInteractionEvent
@@ -743,6 +789,7 @@ export interface CadCanvasEventMap {
   clipboardChange: CadClipboardChangeEvent
   styleChange: CadStyleChangeEvent
   interactionChange: CadInteractionChangeEvent
+  draftingChange: CadDraftingChangeEvent
   actionsChange: CadActionsChangeEvent
   contextMenuButtonsChange: CadContextMenuButtonsChangeEvent
   destroy: CadDestroyEvent
@@ -861,6 +908,8 @@ export interface CadCanvasOptions {
   stateStyles?: CadStateStyles
   /** Set to `false` to turn off all pointer interactions, or tune individual features. */
   interaction?: CadInteractionConfig
+  /** Initial object-snap and persistent-ortho state. Both default to off. */
+  drafting?: CadDraftingOptions
   /** Initial event handlers; equivalent to calling `canvas.on(...)` for each entry. */
   on?: CadCanvasEventHandlers
   /** Extra buttons appended after the built-in entity context menu. Nested `children` create submenus. */

@@ -4,12 +4,19 @@ import '@leafer-in/scale-fixed'
 import '@leafer-in/viewport'
 
 import { getSceneBounds, type CadBounds } from './geometry'
+import {
+  applyEntityGeometry,
+  computeEntityGrips,
+  editEntityGrip,
+  translateEntityData,
+} from './grips'
 import { createCadEntities } from './entities/factory'
 import type { CadEntity } from './entities/CadEntity'
 import { CadDimension } from './entities/CadDimension'
 import { CadPolyline } from './entities/CadPolyline'
 import { CadSpline } from './entities/CadSpline'
 import { hitTestEntity } from './hit-test'
+import { findObjectSnaps, type CadObjectSnap } from './objectSnap'
 import {
   CadContextMenuRegistry,
   invokeCadContextMenuAction,
@@ -81,7 +88,6 @@ import {
   expandSelectionUnitIds,
   matchEntitiesInBox,
   selectionAfterClickUnits,
-  selectionAfterDragStartUnits,
 } from './selection'
 import type {
   CadAutoInvertColor,
@@ -97,14 +103,17 @@ import type {
   CadCloneOptions,
   CadDocument,
   CadDocumentProperties,
+  CadDraftingOptions,
   CadEntitiesChangeEvent,
   CadEntityData,
+  CadEntityGrip,
   CadEntityRenderer,
   CadEntityRenderResult,
   CadEntityInteractionEvent,
   CadEntityInput,
   CadGroupInput,
   CadGroupOptions,
+  CadGripKind,
   CadImportOptions,
   CadImageEncodeOptions,
   CadImageExportOptions,
@@ -126,6 +135,7 @@ import type {
 import {
   validateAutoInvertColor,
   validateDefaultStyle,
+  validateEntity,
   validateInteractionOptions,
   validateStateStyles,
 } from './validators'
@@ -163,25 +173,37 @@ interface ValidatedImageEncodeOptions extends ValidatedImageExportOptions {
   quality?: number
 }
 
+interface EntityGrip {
+  point: CadPoint
+  kind: CadGripKind
+  entity: CadEntity
+  index?: number
+}
+
+const GRIP_RADIUS = 6 // Screen pixels, including a small margin around the marker.
+const SNAP_RADIUS = 10
+
 interface EntityDragGesture {
   kind: 'entity'
   pointerId: number
   entityId: string
-  /** Every member of the hit entity's group/block; used for selection. */
-  unitIds: string[]
   /** Every member moved by the drag, including group/block peers. */
   affectedIds: string[]
-  /** Resolved interaction policy for the part that initiated this gesture. */
+  grip: CadEntityGrip
+  shiftKey: boolean
+  snap: CadObjectSnap | undefined
+  /** Resolved interaction policy at the grip. */
   interaction: ResolvedCadInteraction
   startScreen: CadScreenPoint
   startPoint: CadPoint
-  lastPoint: CadPoint
   /** Live pointer info for cancellation events that lack useful coordinates. */
   lastPointer: ResolvedPointer
   lastEvent: PointerEvent
   dragging: boolean
   captured: boolean
   appliedDelta: CadPoint
+  /** Original geometry snapshot of every affected entity, keyed by id. */
+  originalData: Map<string, CadEntityData>
 }
 
 interface MarqueeGesture {
@@ -220,6 +242,7 @@ interface EntityEventDetail {
   delta?: CadPoint
   affectedIds?: string[]
   canceled?: boolean
+  grip?: CadEntityGrip
 }
 
 function sameRgbColor(
@@ -268,6 +291,7 @@ const EVENT_NAMES: readonly CadCanvasEventName[] = [
   'clipboardChange',
   'styleChange',
   'interactionChange',
+  'draftingChange',
   'actionsChange',
   'contextMenuButtonsChange',
   'destroy',
@@ -636,10 +660,16 @@ function prepareInitialOrganization(
 
 function isEditableTarget(target: EventTarget | null): boolean {
   return (
-    target instanceof HTMLInputElement ||
-    target instanceof HTMLTextAreaElement ||
-    target instanceof HTMLSelectElement ||
-    (target instanceof HTMLElement && target.isContentEditable)
+    target !== null &&
+    ((typeof HTMLInputElement !== 'undefined' &&
+      target instanceof HTMLInputElement) ||
+      (typeof HTMLTextAreaElement !== 'undefined' &&
+        target instanceof HTMLTextAreaElement) ||
+      (typeof HTMLSelectElement !== 'undefined' &&
+        target instanceof HTMLSelectElement) ||
+      (typeof HTMLElement !== 'undefined' &&
+        target instanceof HTMLElement &&
+        target.isContentEditable))
   )
 }
 
@@ -798,6 +828,8 @@ export class CadCanvas {
   private readonly contextMenuRegistry = new CadContextMenuRegistry()
   private readonly actionRegistry = new CadActionRegistry()
   private clipboard: CadClipboardSnapshot | null = null
+  private objectSnapEnabled = false
+  private orthoEnabled = false
   private gesture: PointerGesture | null = null
   private draggingIds = new Set<string>()
   private resettingIds = false
@@ -841,6 +873,25 @@ export class CadCanvas {
     )
     const eventHandlers = validateEventHandlers(options.on)
     const entityRenderer = validateEntityRenderer(options.entityRenderer)
+    if (options.drafting !== undefined) {
+      if (!isRecord(options.drafting)) {
+        throw new TypeError('CadCanvas drafting must be an object')
+      }
+      const { objectSnapEnabled, orthoEnabled } = options.drafting
+      if (
+        objectSnapEnabled !== undefined &&
+        typeof objectSnapEnabled !== 'boolean'
+      ) {
+        throw new TypeError(
+          'CadCanvas drafting.objectSnapEnabled must be boolean',
+        )
+      }
+      if (orthoEnabled !== undefined && typeof orthoEnabled !== 'boolean') {
+        throw new TypeError('CadCanvas drafting.orthoEnabled must be boolean')
+      }
+      this.objectSnapEnabled = objectSnapEnabled === true
+      this.orthoEnabled = orthoEnabled === true
+    }
     for (const action of createCadBuiltInActions()) {
       this.actionRegistry.register(action)
     }
@@ -2147,6 +2198,8 @@ export class CadCanvas {
       this.clearSelection()
     } else if (hoverChanged) {
       this.renderEntities()
+    } else {
+      this.renderOverlay()
     }
     this.refreshCursor()
     this.emit('interactionChange', {
@@ -2154,6 +2207,79 @@ export class CadCanvas {
       options: this.getInteractionOptions(),
       previousOptions,
     })
+  }
+
+  getObjectSnapEnabled(): boolean {
+    this.assertAlive()
+    return this.objectSnapEnabled
+  }
+
+  setObjectSnapEnabled(enabled: boolean): void {
+    this.setDraftingModes(enabled, this.orthoEnabled, null)
+  }
+
+  /** Returns the persistent setting, excluding the temporary Shift override. */
+  getOrthoEnabled(): boolean {
+    this.assertAlive()
+    return this.orthoEnabled
+  }
+
+  setOrthoEnabled(enabled: boolean): void {
+    this.setDraftingModes(this.objectSnapEnabled, enabled, null)
+  }
+
+  private setDraftingModes(
+    objectSnapEnabled: boolean,
+    orthoEnabled: boolean,
+    originalEvent: KeyboardEvent | null,
+  ): void {
+    this.assertAlive()
+    if (
+      typeof objectSnapEnabled !== 'boolean' ||
+      typeof orthoEnabled !== 'boolean'
+    ) {
+      throw new TypeError('CadCanvas drafting modes must be boolean')
+    }
+    if (
+      this.objectSnapEnabled === objectSnapEnabled &&
+      this.orthoEnabled === orthoEnabled
+    )
+      return
+    this.objectSnapEnabled = objectSnapEnabled
+    this.orthoEnabled = orthoEnabled
+    this.refreshGripDrag(originalEvent)
+    this.emit('draftingChange', {
+      type: 'draftingChange',
+      objectSnapEnabled,
+      orthoEnabled,
+      originalEvent,
+    })
+  }
+
+  /** Returns the current object-snap and persistent-ortho state. */
+  getDraftingOptions(): CadDraftingOptions {
+    this.assertAlive()
+    return {
+      objectSnapEnabled: this.objectSnapEnabled,
+      orthoEnabled: this.orthoEnabled,
+    }
+  }
+
+  /** Updates drafting state; omitted fields keep their current value. */
+  setDraftingOptions(options: CadDraftingOptions): void {
+    this.assertAlive()
+    if (!isRecord(options)) {
+      throw new TypeError('CadCanvas drafting options must be an object')
+    }
+    const objectSnapEnabled =
+      typeof options.objectSnapEnabled === 'boolean'
+        ? options.objectSnapEnabled
+        : this.objectSnapEnabled
+    const orthoEnabled =
+      typeof options.orthoEnabled === 'boolean'
+        ? options.orthoEnabled
+        : this.orthoEnabled
+    this.setDraftingModes(objectSnapEnabled, orthoEnabled, null)
   }
 
   /** Returns every group in entity-list order as a detached definition. */
@@ -2740,6 +2866,7 @@ export class CadCanvas {
       entityId: entity.id,
       point: [pointer.point[0], pointer.point[1]],
       affectedIds: [...(detail.affectedIds ?? [entity.id])],
+      grip: detail.grip,
       startPoint: [startPoint[0], startPoint[1]],
       delta: [delta[0], delta[1]],
       screenPoint: { ...pointer.screenPoint },
@@ -2876,9 +3003,6 @@ export class CadCanvas {
     if (this.gesture?.kind === 'entity') {
       const gesture = this.gesture
       if (gesture.entityId === previousId) gesture.entityId = nextId
-      gesture.unitIds = gesture.unitIds.map((id) =>
-        id === previousId ? nextId : id,
-      )
       gesture.affectedIds = gesture.affectedIds.map((id) =>
         id === previousId ? nextId : id,
       )
@@ -3345,6 +3469,8 @@ export class CadCanvas {
     ) {
       return false
     }
+    if (entity.groupId === undefined && entity.blockInstanceId === undefined)
+      return true
     return this.getUnitIds(entity).every((id) => {
       const member = this.getEntityById(id)
       return (
@@ -3358,6 +3484,105 @@ export class CadCanvas {
     })
   }
 
+  private *selectedGrips(): IterableIterator<
+    EntityGrip & { interaction: ResolvedCadInteraction }
+  > {
+    if (!this.interaction.drag || this.selection.size === 0) return
+    const emittedUnits = new Set<string>()
+    for (let i = this.entities.length - 1; i >= 0; i -= 1) {
+      const entity = this.entities[i]
+      const id = entity.id
+      if (
+        !this.selection.has(id) ||
+        !this.isEntityRendered(entity) ||
+        !this.isEntityInteractive(entity)
+      )
+        continue
+      // Group and block members expose a single whole-unit move grip at the
+      // merged bounding-box center; do not emit it more than once per unit.
+      const unitKey =
+        entity.groupId !== undefined
+          ? `group:${entity.groupId}`
+          : entity.blockInstanceId !== undefined
+            ? `block:${entity.blockInstanceId}`
+            : null
+      if (unitKey !== null) {
+        if (emittedUnits.has(unitKey)) continue
+        emittedUnits.add(unitKey)
+        const memberIds = this.getUnitIds(entity)
+        const members = memberIds
+          .map((memberId) => this.getEntityById(memberId))
+          .filter((member): member is CadEntity => member !== undefined)
+        if (members.some((member) => !this.canDragEntity(member))) continue
+        const bounds = getSceneBounds(
+          members.map((member) => member.toObject()),
+        )
+        if (bounds === null) continue
+        yield {
+          point: [
+            (bounds.minX + bounds.maxX) / 2,
+            (bounds.minY + bounds.maxY) / 2,
+          ],
+          kind: 'move',
+          entity,
+          interaction: resolveEntityInteraction(
+            this.interaction,
+            entity.interaction,
+          ),
+        }
+        continue
+      }
+      for (const grip of computeEntityGrips(entity.toObject())) {
+        let interaction = resolveEntityInteraction(
+          this.interaction,
+          entity.interaction,
+        )
+        for (
+          let index = this.customHitTargets.length - 1;
+          index >= 0;
+          index -= 1
+        ) {
+          const part = this.customHitTargets[index]
+          if (part.entityId !== id) continue
+          const policy = resolveTargetInteraction(
+            this.interaction,
+            entity.interaction,
+            part.interaction,
+          )
+          if (!this.pickNodeWithin(grip.point, part.node, policy.hitTolerance))
+            continue
+          interaction = policy
+          break
+        }
+        if (this.canDragEntity(entity, interaction))
+          yield {
+            point: [...grip.point],
+            kind: grip.kind,
+            entity,
+            index: grip.index,
+            interaction,
+          }
+      }
+    }
+  }
+
+  private findGrip(
+    screenPoint: CadScreenPoint,
+  ): (EntityGrip & { interaction: ResolvedCadInteraction }) | null {
+    let nearest: (EntityGrip & { interaction: ResolvedCadInteraction }) | null =
+      null
+    let distance = GRIP_RADIUS
+    for (const grip of this.selectedGrips()) {
+      const center = this.cadToScreen(grip.point)
+      const gap = Math.hypot(center.x - screenPoint.x, center.y - screenPoint.y)
+      if (gap <= distance && (nearest === null || gap < distance)) {
+        nearest = grip
+        distance = gap
+      }
+    }
+    return nearest
+  }
+
   /** Active and pending entity gestures keep their pointer-down policy. */
   private canApplyEntityDrag(
     entity: CadEntity,
@@ -3365,6 +3590,7 @@ export class CadCanvas {
   ): boolean {
     if (
       !gesture.interaction.drag ||
+      !this.selection.has(entity.id) ||
       !this.isEntityRendered(entity) ||
       !this.isEntityInteractive(entity)
     ) {
@@ -3378,37 +3604,6 @@ export class CadCanvas {
         this.isEntityInteractive(member)
       )
     })
-  }
-
-  /** Atomically translates a set of entities, rolling back on a range error. */
-  private translateEntities(
-    ids: readonly string[],
-    deltaX: number,
-    deltaY: number,
-  ): boolean {
-    if (deltaX === 0 && deltaY === 0) return true
-    let moved = 0
-    try {
-      for (const id of ids) {
-        const entity = this.getEntityById(id)
-        if (entity === undefined) continue
-        entity.translate(deltaX, deltaY)
-        moved += 1
-      }
-      return true
-    } catch (error) {
-      for (let index = moved - 1; index >= 0; index -= 1) {
-        const entity = this.getEntityById(ids[index])
-        if (entity === undefined) continue
-        try {
-          entity.translate(-deltaX, -deltaY)
-        } catch {
-          // Keep the last safe geometry if a rollback fails.
-        }
-      }
-      if (error instanceof RangeError) return false
-      throw error
-    }
   }
 
   private syncUnitsAfterOrganizationChange(): void {
@@ -3540,6 +3735,29 @@ export class CadCanvas {
           [10, 5],
         )
       }
+    }
+
+    const zoom = this.getViewport().zoom
+    for (const grip of this.selectedGrips()) {
+      const half = 4 / zoom
+      const [x, y] = grip.point
+      this.addOverlayBox(
+        { minX: x - half, maxX: x + half, minY: y - half, maxY: y + half },
+        '#eff6ff',
+        grip.kind === 'move' ? '#2563eb' : '#0891b2',
+        undefined,
+      )
+    }
+    const snap = this.gesture?.kind === 'entity' ? this.gesture.snap : undefined
+    if (snap !== undefined) {
+      const half = 6 / zoom
+      const [x, y] = snap.point
+      this.addOverlayBox(
+        { minX: x - half, maxX: x + half, minY: y - half, maxY: y + half },
+        '#4ade80',
+        undefined,
+        undefined,
+      )
     }
 
     if (this.marqueePreview !== null) {
@@ -3752,22 +3970,18 @@ export class CadCanvas {
       return
     }
     if (
-      this.pointerInteraction !== undefined &&
-      this.pointerEntityId !== null
+      this.lastPointerScreen !== null &&
+      this.findGrip(this.lastPointerScreen) !== null
     ) {
-      const entity = this.getEntityById(this.pointerEntityId)
-      if (entity !== undefined) {
-        if (this.canDragEntity(entity, this.pointerInteraction)) {
-          this.host.style.cursor = 'grab'
-        } else if (this.interaction.click && this.pointerInteraction.click) {
-          this.host.style.cursor = 'pointer'
-        } else {
-          this.host.style.cursor = ''
-        }
-        return
-      }
+      this.host.style.cursor = 'grab'
+      return
     }
-    this.host.style.cursor = ''
+    this.host.style.cursor =
+      this.pointerEntityId !== null &&
+      this.interaction.click &&
+      this.pointerInteraction?.click
+        ? 'pointer'
+        : ''
   }
 
   private releasePointerCapture(gesture: PointerGesture): void {
@@ -3802,28 +4016,18 @@ export class CadCanvas {
         startPoint: gesture.startPoint,
         delta: [0, 0],
         affectedIds: [...gesture.affectedIds],
+        grip: this.gripSnapshot(gesture),
       },
     )
-    if (event.defaultPrevented) {
+    if (this.gesture !== gesture) return
+    if (event.defaultPrevented || !this.canApplyEntityDrag(entity, gesture)) {
       this.endPendingGesture(gesture, true)
       return
     }
 
     gesture.dragging = true
-    gesture.lastPoint = [gesture.startPoint[0], gesture.startPoint[1]]
-    gesture.appliedDelta = [0, 0]
     this.draggingIds = new Set(gesture.affectedIds)
 
-    if (this.interaction.click && gesture.interaction.click) {
-      const toggle =
-        originalEvent.shiftKey || originalEvent.ctrlKey || originalEvent.metaKey
-      const next = selectionAfterDragStartUnits(
-        [...this.selection],
-        gesture.unitIds,
-        toggle,
-      )
-      this.updateSelection(new Set(next), originalEvent)
-    }
     if (this.interaction.hover && gesture.interaction.hover) {
       this.pointerEntityId = entity.id
       this.pointerInteraction = gesture.interaction
@@ -3831,11 +4035,13 @@ export class CadCanvas {
     }
     this.refreshCursor()
     this.renderEntities()
+    if (this.gesture === gesture)
+      this.dragGestureByPointer(gesture, originalEvent, pointer)
   }
 
   private dragGestureByPointer(
     gesture: EntityDragGesture,
-    originalEvent: PointerEvent,
+    originalEvent: PointerEvent | KeyboardEvent,
     pointer: ResolvedPointer,
   ): void {
     const entity = this.getEntityById(gesture.entityId)
@@ -3844,30 +4050,145 @@ export class CadCanvas {
       return
     }
 
-    const stepX = pointer.point[0] - gesture.lastPoint[0]
-    const stepY = pointer.point[1] - gesture.lastPoint[1]
-    if (stepX === 0 && stepY === 0) return
-
-    if (!this.translateEntities(gesture.affectedIds, stepX, stepY)) return
-
-    gesture.lastPoint = [pointer.point[0], pointer.point[1]]
-    gesture.appliedDelta = [
-      gesture.appliedDelta[0] + stepX,
-      gesture.appliedDelta[1] + stepY,
+    const [gripX, gripY] = gesture.grip.point
+    const raw: CadPoint = [
+      gripX + pointer.point[0] - gesture.startPoint[0],
+      gripY + pointer.point[1] - gesture.startPoint[1],
     ]
+    // Precise snap wins; otherwise constrain the drop point along the CAD
+    // X/Y axis that passes through the starting grip.
+    const snap = this.objectSnapEnabled
+      ? findObjectSnaps(
+          this.snapReferences(gesture),
+          raw,
+          SNAP_RADIUS / this.getViewport().zoom,
+        )[0]
+      : undefined
+    let point: CadPoint
+    if (snap !== undefined) {
+      point = snap.point
+    } else if (this.orthoEnabled || gesture.shiftKey) {
+      const offsetX = raw[0] - gripX
+      const offsetY = raw[1] - gripY
+      point =
+        Math.abs(offsetX) >= Math.abs(offsetY)
+          ? [raw[0], gripY]
+          : [gripX, raw[1]]
+    } else {
+      point = raw
+    }
+
+    const delta: CadPoint = [point[0] - gripX, point[1] - gripY]
+    const [previousX, previousY] = gesture.appliedDelta
+    if (delta[0] === previousX && delta[1] === previousY) {
+      const snapChanged =
+        gesture.snap?.kind !== snap?.kind ||
+        (snap !== undefined &&
+          (gesture.snap === undefined ||
+            gesture.snap.point[0] !== snap.point[0] ||
+            gesture.snap.point[1] !== snap.point[1]))
+      if (snapChanged) {
+        gesture.snap = snap
+        this.renderOverlay()
+      }
+      return
+    }
+    if (!point.every(Number.isFinite)) return
+    if (!this.applyGripPreview(gesture, point)) return
+    gesture.appliedDelta = delta
+    gesture.snap = snap
     this.renderEntities()
     this.dispatchEntityEvent('drag', entity, originalEvent, pointer, {
       startPoint: gesture.startPoint,
       delta: gesture.appliedDelta,
       affectedIds: [...gesture.affectedIds],
+      grip: this.gripSnapshot(gesture),
     })
   }
 
-  private restoreGestureTranslation(gesture: EntityDragGesture): void {
-    const [deltaX, deltaY] = gesture.appliedDelta
-    if (deltaX !== 0 || deltaY !== 0) {
-      this.translateEntities(gesture.affectedIds, -deltaX, -deltaY)
+  /** A copy of the drag grip suitable for handing to event listeners. */
+  private gripSnapshot(gesture: EntityDragGesture): CadEntityGrip {
+    return {
+      kind: gesture.grip.kind,
+      point: [...gesture.grip.point],
+      ...(gesture.grip.index === undefined
+        ? {}
+        : { index: gesture.grip.index }),
     }
+  }
+
+  /**
+   * Computes and validates the preview geometry for `point`, then commits it
+   * to the live entities. Returns `false` (keeping the last valid frame) when
+   * the edit produces invalid geometry.
+   */
+  private applyGripPreview(
+    gesture: EntityDragGesture,
+    point: CadPoint,
+  ): boolean {
+    const next = new Map<string, CadEntityData>()
+    try {
+      if (gesture.grip.kind === 'move') {
+        const deltaX = point[0] - gesture.grip.point[0]
+        const deltaY = point[1] - gesture.grip.point[1]
+        for (const id of gesture.affectedIds) {
+          const original = gesture.originalData.get(id)
+          if (original === undefined) continue
+          next.set(
+            id,
+            validateEntity(translateEntityData(original, deltaX, deltaY)),
+          )
+        }
+      } else {
+        const original = gesture.originalData.get(gesture.entityId)
+        if (original === undefined) return false
+        next.set(
+          gesture.entityId,
+          validateEntity(editEntityGrip(original, gesture.grip, point)),
+        )
+      }
+    } catch {
+      return false
+    }
+    return this.applyEntityDataSnapshot(next)
+  }
+
+  private applyEntityDataSnapshot(next: Map<string, CadEntityData>): boolean {
+    try {
+      for (const [id, data] of next) {
+        const entity = this.getEntityById(id)
+        if (entity === undefined) continue
+        applyEntityGeometry(entity, data)
+      }
+      return true
+    } catch {
+      return false
+    }
+  }
+
+  private *snapReferences(
+    gesture: EntityDragGesture,
+  ): IterableIterator<CadEntityData> {
+    const affected = new Set(gesture.affectedIds)
+    for (const entity of this.entities) {
+      if (!affected.has(entity.id) && this.isEntityRendered(entity))
+        yield entity.toObject()
+    }
+  }
+
+  private refreshGripDrag(originalEvent: KeyboardEvent | null): void {
+    const gesture = this.gesture
+    if (gesture?.kind === 'entity' && gesture.dragging) {
+      this.dragGestureByPointer(
+        gesture,
+        originalEvent ?? gesture.lastEvent,
+        gesture.lastPointer,
+      )
+    }
+  }
+
+  private restoreGripGeometry(gesture: EntityDragGesture): void {
+    this.applyEntityDataSnapshot(gesture.originalData)
     gesture.appliedDelta = [0, 0]
   }
 
@@ -3890,7 +4211,7 @@ export class CadCanvas {
     }
     if (!gesture.dragging) return
 
-    this.restoreGestureTranslation(gesture)
+    this.restoreGripGeometry(gesture)
     this.draggingIds = new Set()
     this.refreshCursor()
     this.renderEntities()
@@ -3901,6 +4222,7 @@ export class CadCanvas {
         delta: [0, 0],
         affectedIds: [...gesture.affectedIds],
         canceled: true,
+        grip: this.gripSnapshot(gesture),
       })
     }
     this.updateHoverFromPointer(gesture.lastPointer, gesture.lastEvent)
@@ -3928,7 +4250,7 @@ export class CadCanvas {
     if (!gesture.dragging) return
 
     const entity = this.getEntityById(gesture.entityId)
-    this.restoreGestureTranslation(gesture)
+    this.restoreGripGeometry(gesture)
     this.draggingIds = new Set()
     this.ignoreClick = true
     this.refreshCursor()
@@ -3943,6 +4265,7 @@ export class CadCanvas {
           delta: [0, 0],
           affectedIds: [...gesture.affectedIds],
           canceled: true,
+          grip: this.gripSnapshot(gesture),
         },
       )
     }
@@ -4001,6 +4324,7 @@ export class CadCanvas {
       passive: false,
     })
     window.addEventListener('keydown', this.onKeyDown, options)
+    window.addEventListener('keyup', this.onKeyUp, options)
     window.addEventListener('blur', this.onWindowBlur, options)
   }
 
@@ -4033,31 +4357,47 @@ export class CadCanvas {
     this.lastPointerScreen = pointer.screenPoint
 
     this.updateHoverFromPointer(pointer, event)
-    const hit = this.findHitTarget(pointer.point)
+    const grip = this.findGrip(pointer.screenPoint)
     let gesture: PointerGesture
-    if (hit !== null) {
-      if (!this.canDragEntity(hit.entity, hit.interaction)) {
-        return
+    if (grip !== null) {
+      const affectedIds =
+        grip.entity.groupId === undefined &&
+        grip.entity.blockInstanceId === undefined
+          ? [grip.entity.id]
+          : this.getUnitIds(grip.entity)
+      const originalData = new Map<string, CadEntityData>()
+      for (const memberId of affectedIds) {
+        const member = this.getEntityById(memberId)
+        if (member !== undefined) originalData.set(memberId, member.toObject())
       }
-      const unitIds = this.getUnitIds(hit.entity)
       gesture = {
         kind: 'entity',
         pointerId: event.pointerId,
-        entityId: hit.entity.id,
-        unitIds,
-        affectedIds: [...unitIds],
-        interaction: hit.interaction,
+        entityId: grip.entity.id,
+        affectedIds,
+        grip: {
+          kind: grip.kind,
+          point: [...grip.point],
+          ...(grip.index === undefined ? {} : { index: grip.index }),
+        },
+        shiftKey: event.shiftKey,
+        snap: undefined,
+        interaction: grip.interaction,
         startScreen: pointer.screenPoint,
         startPoint: pointer.point,
-        lastPoint: pointer.point,
         lastPointer: pointer,
         lastEvent: event,
         dragging: false,
         captured: false,
         appliedDelta: [0, 0],
+        originalData,
       }
     } else {
-      if (!this.interaction.boxSelect) return
+      if (
+        !this.interaction.boxSelect ||
+        this.findHitTarget(pointer.point) !== null
+      )
+        return
       gesture = {
         kind: 'marquee',
         pointerId: event.pointerId,
@@ -4094,6 +4434,7 @@ export class CadCanvas {
       )
 
       if (gesture.kind === 'entity') {
+        gesture.shiftKey = event.shiftKey
         if (gesture.dragging) {
           this.dragGestureByPointer(gesture, event, pointer)
           return
@@ -4134,9 +4475,15 @@ export class CadCanvas {
 
     if (gesture.kind === 'entity') {
       if (!gesture.dragging) {
-        this.endPendingGesture(gesture, false)
+        this.endPendingGesture(
+          gesture,
+          !(event.shiftKey || event.ctrlKey || event.metaKey),
+        )
         return
       }
+      gesture.shiftKey = event.shiftKey
+      this.dragGestureByPointer(gesture, event, pointer)
+      if (this.gesture !== gesture) return
       const entity = this.getEntityById(gesture.entityId)
       const finalDelta: CadPoint = [
         gesture.appliedDelta[0],
@@ -4153,8 +4500,11 @@ export class CadCanvas {
           startPoint: gesture.startPoint,
           delta: finalDelta,
           affectedIds: [...gesture.affectedIds],
+          grip: this.gripSnapshot(gesture),
         })
-        this.emitEntitiesChange({ updatedIds: gesture.affectedIds }, event)
+        if (finalDelta[0] !== 0 || finalDelta[1] !== 0) {
+          this.emitEntitiesChange({ updatedIds: gesture.affectedIds }, event)
+        }
       }
       return
     }
@@ -4255,7 +4605,10 @@ export class CadCanvas {
     if (!this.interaction.click) return
 
     const pointer = this.pointerInfo(event.clientX, event.clientY)
-    const target = this.findHitTarget(pointer.point)
+    const toggle = event.shiftKey || event.ctrlKey || event.metaKey
+    const target =
+      (toggle ? this.findGrip(pointer.screenPoint) : null) ??
+      this.findHitTarget(pointer.point)
     if (target === null) {
       if (this.selection.size > 0) this.updateSelection(new Set(), event)
       return
@@ -4268,7 +4621,6 @@ export class CadCanvas {
       affectedIds: [...unitIds],
     })
     if (clickEvent.defaultPrevented) return
-    const toggle = event.shiftKey || event.ctrlKey || event.metaKey
     const next = selectionAfterClickUnits([...this.selection], unitIds, toggle)
     this.updateSelection(new Set(next), event)
   }
@@ -4350,6 +4702,30 @@ export class CadCanvas {
       this.cancelActiveGesture(gesture, event, gesture.lastPointer)
       return
     }
+    if (event.key === 'Shift') {
+      this.updateGripShift(true, event)
+      return
+    }
+    if (
+      !this.destroyed &&
+      (event.key === 'F3' || event.key === 'F8') &&
+      !event.defaultPrevented &&
+      !event.isComposing &&
+      !event.ctrlKey &&
+      !event.metaKey &&
+      !event.altKey &&
+      !isEditableTarget(event.target)
+    ) {
+      event.preventDefault()
+      if (!event.repeat) {
+        this.setDraftingModes(
+          event.key === 'F3' ? !this.objectSnapEnabled : this.objectSnapEnabled,
+          event.key === 'F8' ? !this.orthoEnabled : this.orthoEnabled,
+          event,
+        )
+      }
+      return
+    }
     if (
       !this.destroyed &&
       this.gesture === null &&
@@ -4380,6 +4756,17 @@ export class CadCanvas {
         return
       }
     }
+  }
+
+  private updateGripShift(enabled: boolean, event: KeyboardEvent): void {
+    const gesture = this.gesture
+    if (gesture?.kind !== 'entity' || gesture.shiftKey === enabled) return
+    gesture.shiftKey = enabled
+    this.refreshGripDrag(event)
+  }
+
+  private readonly onKeyUp = (event: KeyboardEvent): void => {
+    if (event.key === 'Shift') this.updateGripShift(false, event)
   }
 
   private readonly onWindowBlur = (): void => {
@@ -4416,6 +4803,7 @@ export class CadCanvas {
       scaleY: -zoom,
     })
     const nextViewport = this.getViewport()
+    if (nextViewport.zoom !== previousViewport.zoom) this.renderOverlay()
     this.lastViewport = {
       center: [nextViewport.center[0], nextViewport.center[1]],
       zoom: nextViewport.zoom,
@@ -4454,6 +4842,7 @@ export class CadCanvas {
         center: [nextViewport.center[0], nextViewport.center[1]],
         zoom: nextViewport.zoom,
       }
+      if (nextViewport.zoom !== previousViewport.zoom) this.renderOverlay()
       this.emit('viewportChange', {
         type: 'viewportChange',
         viewport: {

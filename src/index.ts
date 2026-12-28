@@ -51,6 +51,17 @@ export {
   selectionAfterDragStartUnits,
   type CadUnitEntity,
 } from './cad/selection'
+export {
+  findObjectSnaps,
+  type CadObjectSnap,
+  type CadObjectSnapKind,
+} from './cad/objectSnap'
+export {
+  applyEntityGeometry,
+  computeEntityGrips,
+  editEntityGrip,
+  translateEntityData,
+} from './cad/grips'
 export type { CadBounds } from './cad/geometry'
 export type { CadResolvedStyle } from './cad/interaction'
 export {
@@ -131,6 +142,7 @@ export type {
   CadCanvasEventMap,
   CadCanvasEventName,
   CadCanvasOptions,
+  CadDraftingChangeEvent,
   CadCloneOptions,
   CadEntitiesChangeEvent,
   CadCircleData,
@@ -153,11 +165,13 @@ export type {
   CadDocument,
   CadDocumentBlockInstance,
   CadDocumentProperties,
+  CadDraftingOptions,
   CadEllipseData,
   CadEllipseEntity,
   CadEntityBase,
   CadEntityData,
   CadEntityDataBase,
+  CadEntityGrip,
   CadEntityInteractionEvent,
   CadEntityInput,
   CadEntityInputData,
@@ -170,6 +184,7 @@ export type {
   CadEllipseInputData,
   CadGroupInput,
   CadGroupOptions,
+  CadGripKind,
   CadImportOptions,
   CadImageEncodeOptions,
   CadImageExportOptions,

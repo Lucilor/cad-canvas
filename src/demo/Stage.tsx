@@ -1,4 +1,4 @@
-import type { RefObject } from 'react'
+import { useId, type RefObject } from 'react'
 import type { Coordinates, PillState } from './useCadDemo'
 import { FitIcon, ZoomInIcon, ZoomOutIcon } from './icons'
 
@@ -7,6 +7,10 @@ interface StageProps {
   pill: PillState
   coordinates: Coordinates
   zoomPercent: number
+  objectSnapEnabled: boolean
+  orthoEnabled: boolean
+  onToggleObjectSnap(): void
+  onToggleOrtho(): void
   errorMessage: string | null
   onZoomIn(): void
   onZoomOut(): void
@@ -28,11 +32,16 @@ export function Stage({
   pill,
   coordinates,
   zoomPercent,
+  objectSnapEnabled,
+  orthoEnabled,
+  onToggleObjectSnap,
+  onToggleOrtho,
   errorMessage,
   onZoomIn,
   onZoomOut,
   onFit,
 }: StageProps) {
+  const hintId = useId()
   return (
     <section
       aria-label="CadCanvas 交互演示"
@@ -41,9 +50,18 @@ export function Stage({
       <div
         ref={hostRef}
         role="group"
-        aria-label="CAD 交互图纸：悬停、框选、单击、拖动、分组与块操作"
-        className="absolute inset-0 z-0"
+        tabIndex={0}
+        aria-label="CAD 交互图纸"
+        aria-describedby={hintId}
+        className="absolute inset-0 z-0 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-sky-400"
       />
+
+      <p
+        id={hintId}
+        className="pointer-events-none absolute top-16 right-4 left-4 z-2 m-0 w-fit max-w-[calc(100%-2rem)] rounded-md bg-[#0b1725]/90 px-2 py-1 text-[11px] leading-snug text-[#b9d3ea]"
+      >
+        先选中，再拖夹点；线段端点拉伸，中点平移。拖夹点时按住 Shift 临时正交。
+      </p>
 
       <div className="pointer-events-none absolute top-3.75 right-4 left-4 z-2 flex items-start justify-between gap-3 max-[560px]:top-3 max-[560px]:right-3 max-[560px]:left-3">
         <div className="inline-flex h-7.5 max-w-full min-w-0 items-center gap-2 rounded-lg border border-[rgba(141,180,214,0.13)] bg-[rgba(8,15,24,0.7)] px-2.75 font-mono text-[9.5px] leading-none font-semibold tracking-[0.11em] whitespace-nowrap text-[#8ea5bd] backdrop-blur-[10px] max-[560px]:max-w-[calc(100%-122px)] max-[560px]:overflow-hidden max-[560px]:px-2 max-[560px]:text-[8.5px] max-[560px]:tracking-[0.07em]">
@@ -127,12 +145,33 @@ export function Stage({
         </div>
 
         <div
-          aria-hidden="true"
-          className="hidden items-center gap-4 text-[11px] whitespace-nowrap text-[#7389a0] min-[921px]:flex max-[1160px]:gap-2.5 max-[1160px]:text-[10.5px]"
+          role="group"
+          aria-label="绘图辅助"
+          className="pointer-events-auto flex flex-none items-center gap-1"
         >
-          <span className={`${hintSpan} max-[1160px]:hidden`}>
-            <kbd className={kbd}>拖动</kbd> 实体移位
-          </span>
+          {(
+            [
+              ['F3', '捕捉', objectSnapEnabled, onToggleObjectSnap],
+              ['F8', '正交', orthoEnabled, onToggleOrtho],
+            ] as const
+          ).map(([key, label, enabled, toggle]) => (
+            <button
+              key={key}
+              type="button"
+              aria-pressed={enabled}
+              aria-keyshortcuts={key}
+              onClick={toggle}
+              className={`rounded-md border px-2 py-1 text-[11px] whitespace-nowrap ${enabled ? 'border-sky-400 bg-[#12354a] text-sky-100' : 'border-slate-600 bg-[#0b1725] text-slate-300'}`}
+            >
+              <kbd>{key}</kbd> {label}
+            </button>
+          ))}
+        </div>
+
+        <div
+          aria-hidden="true"
+          className="hidden items-center gap-4 text-[11px] whitespace-nowrap text-[#7389a0] min-[1380px]:flex"
+        >
           <span className={hintSpan}>
             <kbd className={kbd}>右键</kbd> 菜单
           </span>

@@ -121,6 +121,8 @@ export interface CadDemoActions {
   zoomIn(): void
   zoomOut(): void
   fitView(): void
+  toggleObjectSnap(): void
+  toggleOrtho(): void
   invokeContextMenuAction(id: string): void
   dismissContextMenu(): void
 }
@@ -141,6 +143,8 @@ export interface CadDemoState {
   pill: PillState
   coordinates: Coordinates
   zoomPercent: number
+  objectSnapEnabled: boolean
+  orthoEnabled: boolean
   importing: boolean
   contextMenu: ContextMenuState | null
 }
@@ -179,7 +183,7 @@ export function useCadDemo(): CadDemoModel {
   const [targetGroups, setTargetGroups] = useState<TargetOptionGroup[]>([])
   const [selectedTargetId, setSelectedTargetId] = useState('')
   const [transformStatus, setTransformStatus] = useState(
-    'CadPolyline · 已选中 · 悬停高亮 / 拖动移位',
+    'CadPolyline · 已选中 · 拖动夹点编辑',
   )
   const [stylePreset, setStylePreset] = useState<StylePresetId>('neon')
   const [selection, setSelection] = useState<SelectionInfo>({
@@ -203,6 +207,8 @@ export function useCadDemo(): CadDemoModel {
     y: '—',
   })
   const [zoomPercent, setZoomPercent] = useState(100)
+  const [objectSnapEnabled, setObjectSnapEnabled] = useState(false)
+  const [orthoEnabled, setOrthoEnabled] = useState(false)
   const [importing, setImporting] = useState(false)
   const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null)
 
@@ -230,6 +236,12 @@ export function useCadDemo(): CadDemoModel {
     }
     canvasRef.current = canvas
     setErrorMessage(null)
+    setObjectSnapEnabled(canvas.getObjectSnapEnabled())
+    setOrthoEnabled(canvas.getOrthoEnabled())
+    canvas.on('draftingChange', (event) => {
+      setObjectSnapEnabled(event.objectSnapEnabled)
+      setOrthoEnabled(event.orthoEnabled)
+    })
 
     // Reset every mirror of the previous instance (React StrictMode remounts).
     activeStylePresetRef.current = 'neon'
@@ -493,7 +505,7 @@ export function useCadDemo(): CadDemoModel {
         canvas.setSelectedIds([target.id])
       }
       chooseTarget(target.id)
-      setStatus(target.entity, '已选择 · 悬停高亮 / 拖动移位')
+      setStatus(target.entity, '已选择 · 拖动夹点编辑')
       showPill(`当前对象 · ${target.label}`)
     }
 
@@ -804,7 +816,7 @@ export function useCadDemo(): CadDemoModel {
                   target.entity,
                   event.selectedIds.length > 1
                     ? `多选 ${event.selectedIds.length} 个 · 当前 ${target.label}`
-                    : '已选择 · 悬停高亮 / 拖动移位',
+                    : '已选择 · 拖动夹点编辑',
                 )
               }
             }
@@ -1169,6 +1181,9 @@ export function useCadDemo(): CadDemoModel {
       zoomIn: () => zoomBy(1.25),
       zoomOut: () => zoomBy(0.8),
       fitView: fitVisible,
+      toggleObjectSnap: () =>
+        canvas.setObjectSnapEnabled(!canvas.getObjectSnapEnabled()),
+      toggleOrtho: () => canvas.setOrthoEnabled(!canvas.getOrthoEnabled()),
       invokeContextMenuAction: (id) => {
         const menu = contextMenuRef.current
         if (!menu) return
@@ -1204,7 +1219,7 @@ export function useCadDemo(): CadDemoModel {
     refreshViewport()
     const defaultTarget = registry.targetById.get(selectedTargetIdRef.current)
     if (defaultTarget) {
-      setStatus(defaultTarget.entity, '已选中 · 悬停高亮 / 拖动移位')
+      setStatus(defaultTarget.entity, '已选中 · 拖动夹点编辑')
     }
     setActions(controller)
 
@@ -1304,6 +1319,8 @@ export function useCadDemo(): CadDemoModel {
     pill,
     coordinates,
     zoomPercent,
+    objectSnapEnabled,
+    orthoEnabled,
     importing,
     contextMenu,
   }

@@ -24,6 +24,10 @@ export function App() {
           pill={demo.pill}
           coordinates={demo.coordinates}
           zoomPercent={demo.zoomPercent}
+          objectSnapEnabled={demo.objectSnapEnabled}
+          orthoEnabled={demo.orthoEnabled}
+          onToggleObjectSnap={() => actions?.toggleObjectSnap()}
+          onToggleOrtho={() => actions?.toggleOrtho()}
           errorMessage={demo.errorMessage}
           onZoomIn={() => actions?.zoomIn()}
           onZoomOut={() => actions?.zoomOut()}

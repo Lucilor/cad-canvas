@@ -1,10 +1,15 @@
 import { afterAll, expect, mock, test } from 'bun:test'
 import type {
+  CadAlignedDimensionData,
+  CadAngularDimensionData,
   CadCanvasOptions,
+  CadEntityData,
   CadEntityRenderer,
+  CadLinearDimensionData,
   CadResolvedStyle,
 } from '../src/index'
 import type { CadCanvas } from '../src/cad/CadCanvas'
+import { getSplineBounds } from '../src/cad/geometry'
 import { testUuid } from './helpers'
 
 class FakeEventTarget {
@@ -125,6 +130,8 @@ afterAll(() => {
 const { CadCircle } = await import('../src/cad/entities/CadCircle')
 const { CadLine } = await import('../src/cad/entities/CadLine')
 const { CadCanvas: TestCanvas } = await import('../src/cad/CadCanvas')
+const { computeEntityGrips, createCadEntity, findObjectSnaps } =
+  await import('../src/index')
 const { Group, Platform, Rect, Text, UI } = await import('leafer-ui')
 
 // Text measurement reads the canvas font and uses measureText in Node.
@@ -178,6 +185,8 @@ interface CanvasInternals {
   onPointerDown(event: PointerEvent): void
   onPointerMove(event: PointerEvent): void
   onPointerUp(event: PointerEvent): void
+  onKeyDown(event: KeyboardEvent): void
+  onKeyUp(event: KeyboardEvent): void
   onClick(event: MouseEvent): void
   onDoubleClick(event: MouseEvent): void
   onContextMenu(event: MouseEvent): void
@@ -362,7 +371,7 @@ test('renders custom labels over lines while hit-testing the CAD geometry', () =
   canvas.destroy()
 })
 
-test('lets a custom part enable dragging when the entity drag option is false', () => {
+test('lets a custom part enable an overlapping grip but not body dragging', () => {
   const line = makeLine('part-drag-line', [-40, 0], [40, 0], '可拖标签')
   line.interaction = { drag: false }
   const labelRenderer: CadEntityRenderer = ({ entity, defaultView }) => {
@@ -375,7 +384,7 @@ test('lets a custom part enable dragging when the entity drag option is false', 
         node: new Text({
           text: 'MOVE',
           x: (startX + endX) / 2,
-          y: (startY + endY) / 2 + 20,
+          y: (startY + endY) / 2,
           scaleY: -1,
           around: 'center',
           fill: '#ffffff',
@@ -396,7 +405,6 @@ test('lets a custom part enable dragging when the entity drag option is false', 
   // The raw built-in view still leaves CAD geometry as the fallback, while the
   // wrapped label is hit through its native Leafer path.
   expect(hitEntity(scene, [0, 0])?.id).toBe(line.id)
-  expect(hitEntity(scene, [0, 20])?.id).toBe(line.id)
   expect(scene.customHitTargets).toEqual([
     {
       entityId: line.id,
@@ -405,21 +413,22 @@ test('lets a custom part enable dragging when the entity drag option is false', 
     },
   ])
 
-  scene.onPointerMove(pointerEvent(400, 280))
+  scene.onPointerMove(pointerEvent(400, 300))
   expect(scene.hoveredId).toBe(line.id)
   expect(scene.pointerInteraction?.drag).toBe(true)
+  expect(scene.host.style.cursor).toBe('pointer')
+  scene.onClick(mouseEvent(400, 300))
+  scene.onPointerMove(pointerEvent(400, 300))
   expect(scene.host.style.cursor).toBe('grab')
 
-  scene.onPointerDown(pointerEvent(400, 280))
+  scene.onPointerDown(pointerEvent(400, 300))
   expect(scene.draggingIds.size).toBe(0)
-  scene.onPointerMove(pointerEvent(420, 270))
+  scene.onPointerMove(pointerEvent(420, 290))
   expect(scene.draggingIds.has(line.id)).toBe(true)
-  expect(drawn.start).toEqual([-40, 0])
-  scene.onPointerMove(pointerEvent(420, 270))
   expect(drawn.start).toEqual([-20, 10])
   expect(drawn.end).toEqual([60, 10])
   expect(scene.host.style.cursor).toBe('grabbing')
-  scene.onPointerUp(pointerEvent(420, 270))
+  scene.onPointerUp(pointerEvent(420, 290))
   expect(scene.draggingIds.size).toBe(0)
   expect(scene.host.style.cursor).toBe('grab')
 
@@ -485,6 +494,7 @@ test('blocks dragging on a disabled custom shape without falling through to geom
   })
   const scene = internals(canvas)
   const drawn = scene.getEntityById(line.id)!
+  canvas.setSelectedIds([line.id])
 
   scene.onPointerMove(pointerEvent(400, 300))
   expect(scene.hoveredId).toBe(line.id)
@@ -498,15 +508,14 @@ test('blocks dragging on a disabled custom shape without falling through to geom
   expect(drawn.start).toEqual([-40, 0])
   expect(drawn.end).toEqual([40, 0])
 
-  // The same entity is still draggable when the pointer starts on its CAD line.
-  scene.onPointerMove(pointerEvent(430, 300))
+  // The endpoint grip outside the disabled part is still editable.
+  scene.onPointerMove(pointerEvent(440, 300))
   expect(scene.pointerInteraction?.drag).toBe(true)
   expect(scene.host.style.cursor).toBe('grab')
-  scene.onPointerDown(pointerEvent(430, 300))
-  scene.onPointerMove(pointerEvent(450, 300))
-  scene.onPointerMove(pointerEvent(450, 300))
-  scene.onPointerUp(pointerEvent(450, 300))
-  expect(drawn.start).toEqual([-20, 0])
+  scene.onPointerDown(pointerEvent(440, 300))
+  scene.onPointerMove(pointerEvent(460, 300))
+  scene.onPointerUp(pointerEvent(460, 300))
+  expect(drawn.start).toEqual([-40, 0])
   expect(drawn.end).toEqual([60, 0])
 
   canvas.destroy()
@@ -1379,7 +1388,7 @@ test('blocks disabled topmost switches without falling through to lower entities
   scene.onPointerMove(pointerEvent(400, 300))
   expect(scene.findHitTarget([0, 0])?.entity.id).toBe(lower.id)
   expect(scene.hoveredId).toBe(lower.id)
-  expect(scene.host.style.cursor).toBe('grab')
+  expect(scene.host.style.cursor).toBe('pointer')
   expect(hoverEvents).toBe(2)
   scene.onClick(mouseEvent(400, 300))
   expect(canvas.getSelectedIds()).toEqual([lower.id])
@@ -1469,13 +1478,14 @@ test('uses the initiating entity or part drag threshold in screen pixels', () =>
   })
   const entityScene = internals(entityMount.canvas)
   const entityDrawn = entityScene.getEntityById(entityLine.id)!
+  entityMount.canvas.setSelectedIds([entityLine.id])
   entityScene.onPointerMove(pointerEvent(400, 300))
   entityScene.onPointerDown(pointerEvent(400, 300))
   entityScene.onPointerMove(pointerEvent(415, 300))
   expect(entityScene.draggingIds.size).toBe(0)
   entityScene.onPointerMove(pointerEvent(425, 300))
   expect(entityScene.draggingIds.size).toBe(1)
-  expect(entityDrawn.start).toEqual([-40, 0])
+  expect(entityDrawn.start).toEqual([-15, 0])
   entityScene.onPointerMove(pointerEvent(430, 300))
   expect(entityDrawn.start).toEqual([-10, 0])
   entityScene.onPointerUp(pointerEvent(430, 300))
@@ -1496,25 +1506,26 @@ test('uses the initiating entity or part drag threshold in screen pixels', () =>
     entityRenderer: ({ defaultView }) => [
       { node: defaultView },
       {
-        node: new Rect({ x: -20, y: 20, width: 40, height: 20, fill: '#fff' }),
+        node: new Rect({ x: -20, y: -10, width: 40, height: 20, fill: '#fff' }),
         interaction: { drag: true, dragThreshold: 30 },
       },
     ],
   })
   const partScene = internals(partMount.canvas)
   const partDrawn = partScene.getEntityById(partLine.id)!
-  partScene.onPointerMove(pointerEvent(400, 270))
+  partMount.canvas.setSelectedIds([partLine.id])
+  partScene.onPointerMove(pointerEvent(400, 300))
   expect(partScene.pointerInteraction?.dragThreshold).toBe(30)
-  partScene.onPointerDown(pointerEvent(400, 270))
-  partScene.onPointerMove(pointerEvent(415, 270))
+  partScene.onPointerDown(pointerEvent(400, 300))
+  partScene.onPointerMove(pointerEvent(415, 300))
   expect(partScene.draggingIds.size).toBe(0)
-  partScene.onPointerMove(pointerEvent(425, 270))
+  partScene.onPointerMove(pointerEvent(425, 300))
   expect(partScene.draggingIds.size).toBe(0)
-  partScene.onPointerMove(pointerEvent(435, 270))
+  partScene.onPointerMove(pointerEvent(435, 300))
   expect(partScene.draggingIds.size).toBe(1)
-  partScene.onPointerMove(pointerEvent(440, 270))
+  partScene.onPointerMove(pointerEvent(440, 300))
   expect(partDrawn.start).toEqual([-40, 0])
-  partScene.onPointerUp(pointerEvent(440, 270))
+  partScene.onPointerUp(pointerEvent(440, 300))
   expect(partScene.draggingIds.size).toBe(0)
   partMount.canvas.destroy()
 })
@@ -1528,6 +1539,7 @@ test('keeps the resolved drag policy for the lifetime of the gesture', () => {
   })
   const scene = internals(canvas)
   const drawn = scene.getEntityById(line.id)!
+  canvas.setSelectedIds([line.id])
 
   scene.onPointerDown(pointerEvent(400, 300))
   scene.onPointerMove(pointerEvent(410, 300))
@@ -1695,4 +1707,1612 @@ test('captures middle-button pan and wheel zoom only for enabled targets', () =>
   expect((masterWheel as unknown as { stopped?: boolean }).stopped).toBe(true)
 
   canvas.destroy()
+})
+
+function draftingKey(
+  key: string,
+  init: Partial<KeyboardEvent> = {},
+): KeyboardEvent & { defaultPrevented: boolean } {
+  const event = {
+    key,
+    altKey: false,
+    ctrlKey: false,
+    metaKey: false,
+    shiftKey: false,
+    repeat: false,
+    isComposing: false,
+    defaultPrevented: false,
+    target: null,
+    ...init,
+  } as KeyboardEvent & { defaultPrevented: boolean }
+  event.preventDefault = () => {
+    event.defaultPrevented = true
+  }
+  return event
+}
+
+function draftingEntity<T extends CadEntityData['type']>(
+  id: string,
+  data: { type: T } & Record<string, unknown>,
+): Extract<CadEntityData, { type: T }>
+function draftingEntity(
+  id: string,
+  data: Record<string, unknown>,
+): CadEntityData
+function draftingEntity(
+  id: string,
+  data: Record<string, unknown>,
+): CadEntityData {
+  return createCadEntity({ ...data, id: testUuid(id) } as never).toObject()
+}
+
+test('line endpoint grips stretch one endpoint and midpoint grips translate the line', () => {
+  const line = makeLine('grip-line', [-40, 0], [40, 0], '夹点线')
+  const { canvas } = mount({
+    entities: [line],
+    viewport: { center: [0, 0], zoom: 1 },
+    entityRenderer: filledShapeRenderer,
+  })
+  const scene = internals(canvas)
+  canvas.setSelectedIds([line.id])
+
+  scene.onPointerMove(pointerEvent(400, 300))
+  expect(scene.host.style.cursor).toBe('grab')
+  scene.onPointerDown(pointerEvent(400, 300))
+  scene.onPointerMove(pointerEvent(410, 280))
+  const moved = canvas.getEntity(line.id)!.toObject() as typeof line
+  expect(moved.start).toEqual([-30, 20])
+  expect(moved.end).toEqual([50, 20])
+  scene.onPointerUp(pointerEvent(410, 280))
+  scene.onClick(mouseEvent(410, 280))
+
+  scene.onPointerMove(pointerEvent(370, 280))
+  expect(scene.host.style.cursor).toBe('grab')
+  scene.onPointerDown(pointerEvent(370, 280))
+  scene.onPointerMove(pointerEvent(380, 270))
+  const stretched = canvas.getEntity(line.id)!.toObject() as typeof line
+  expect(stretched.start).toEqual([-20, 30])
+  expect(stretched.end).toEqual([50, 20])
+  scene.onPointerUp(pointerEvent(380, 270))
+  scene.onClick(mouseEvent(380, 270))
+  expect(canvas.getSelectedIds()).toEqual([line.id])
+  canvas.destroy()
+})
+
+test('the move grip translates entities that expose a move grip', () => {
+  const cases: {
+    id: string
+    data: Record<string, unknown>
+    fields: string[]
+    expected: Record<string, unknown>
+  }[] = [
+    {
+      id: 'grip-circle',
+      data: { type: 'circle', center: [0, 0], radius: 20 },
+      fields: ['center', 'radius'],
+      expected: { center: [10, 20], radius: 20 },
+    },
+    {
+      id: 'grip-arc',
+      data: {
+        type: 'arc',
+        center: [0, 0],
+        radius: 20,
+        startAngle: 0,
+        endAngle: 90,
+      },
+      fields: ['center', 'radius', 'startAngle', 'endAngle'],
+      expected: { center: [10, 20], radius: 20, startAngle: 0, endAngle: 90 },
+    },
+    {
+      id: 'grip-ellipse',
+      data: {
+        type: 'ellipse',
+        center: [0, 0],
+        radiusX: 30,
+        radiusY: 15,
+        rotation: 25,
+      },
+      fields: ['center', 'radiusX', 'radiusY', 'rotation'],
+      expected: { center: [10, 20], radiusX: 30, radiusY: 15, rotation: 25 },
+    },
+    {
+      id: 'grip-mtext',
+      data: {
+        type: 'mtext',
+        position: [0, 0],
+        text: 'A',
+        height: 10,
+        rotation: 15,
+      },
+      fields: ['position', 'text', 'height', 'rotation'],
+      expected: { position: [10, 20], text: 'A', height: 10, rotation: 15 },
+    },
+  ]
+  for (const item of cases) {
+    const data = draftingEntity(item.id, item.data)
+    const { canvas } = mount({
+      entities: [data] as never,
+      viewport: { center: [0, 0], zoom: 1 },
+      entityRenderer: filledShapeRenderer,
+    })
+    const scene = internals(canvas)
+    canvas.setSelectedIds([data.id])
+    scene.onPointerMove(pointerEvent(400, 300))
+    scene.onPointerDown(pointerEvent(400, 300))
+    scene.onPointerMove(pointerEvent(410, 280))
+    expect(scene.draggingIds.has(data.id), item.id).toBe(true)
+    const moved = canvas.getEntity(data.id)!.toObject() as unknown as Record<
+      string,
+      unknown
+    >
+    expect(
+      Object.fromEntries(item.fields.map((field) => [field, moved[field]])),
+      item.id,
+    ).toEqual(item.expected)
+    scene.onPointerUp(pointerEvent(410, 280))
+    canvas.destroy()
+  }
+})
+
+test('grouped entities expose a single move grip at the merged bounding-box center', () => {
+  const first = makeLine('group-grip-first', [-40, 0], [40, 0], '组内一')
+  const second = makeLine('group-grip-second', [-40, 20], [40, 20], '组内二')
+  const { canvas } = mount({
+    entities: [first, second],
+    viewport: { center: [0, 0], zoom: 1 },
+    entityRenderer: filledShapeRenderer,
+  })
+  const scene = internals(canvas)
+  canvas.group([first.id, second.id])
+  canvas.setSelectedIds([first.id])
+  expect(canvas.getSelectedIds().sort()).toEqual([first.id, second.id].sort())
+
+  // The line endpoint is still pickable inside the unit, but is not a grip.
+  scene.onPointerMove(pointerEvent(360, 300))
+  expect(scene.host.style.cursor).toBe('pointer')
+  scene.onPointerDown(pointerEvent(360, 300))
+  scene.onPointerMove(pointerEvent(385, 280))
+  expect(scene.draggingIds.size).toBe(0)
+  expect(
+    (canvas.getEntity(first.id)!.toObject() as typeof first).start,
+  ).toEqual([-40, 0])
+  scene.onPointerUp(pointerEvent(385, 280))
+
+  scene.onClick(mouseEvent(360, 300))
+  // The single move grip sits at the merged bounds center [0, 10].
+  scene.onPointerMove(pointerEvent(400, 290))
+  expect(scene.host.style.cursor).toBe('grab')
+  scene.onPointerDown(pointerEvent(400, 290))
+  scene.onPointerMove(pointerEvent(410, 280))
+  expect(
+    (canvas.getEntity(first.id)!.toObject() as typeof first).start,
+  ).toEqual([-30, 10])
+  expect(
+    (canvas.getEntity(second.id)!.toObject() as typeof second).start,
+  ).toEqual([-30, 30])
+  scene.onPointerUp(pointerEvent(410, 280))
+  canvas.destroy()
+})
+
+test('orthographic dragging constrains to the dominant axis and cancels cleanly', () => {
+  const line = makeLine('ortho-line', [-40, 0], [40, 0], '正交线')
+  const { canvas } = mount({
+    entities: [line],
+    viewport: { center: [0, 0], zoom: 1 },
+    entityRenderer: filledShapeRenderer,
+  })
+  const scene = internals(canvas)
+  canvas.setSelectedIds([line.id])
+  canvas.setOrthoEnabled(true)
+  scene.onPointerMove(pointerEvent(400, 300))
+  scene.onPointerDown(pointerEvent(400, 300))
+  scene.onPointerMove(pointerEvent(413, 290))
+  let current = canvas.getEntity(line.id)!.toObject() as typeof line
+  expect(current.start).toEqual([-27, 0])
+  expect(current.end).toEqual([53, 0])
+  scene.onPointerMove(pointerEvent(403, 276))
+  current = canvas.getEntity(line.id)!.toObject() as typeof line
+  expect(current.start).toEqual([-40, 24])
+  expect(current.end).toEqual([40, 24])
+  const escaped = draftingKey('Escape')
+  scene.onKeyDown(escaped)
+  expect(escaped.defaultPrevented).toBe(true)
+  current = canvas.getEntity(line.id)!.toObject() as typeof line
+  expect(current.start).toEqual([-40, 0])
+  expect(current.end).toEqual([40, 0])
+  expect(scene.draggingIds.size).toBe(0)
+  expect(scene.host.style.cursor).not.toBe('grabbing')
+  scene.onPointerUp(pointerEvent(403, 276))
+  canvas.destroy()
+})
+
+test('orthographic line endpoint grips constrain along the starting grip axis', () => {
+  const line = makeLine('ortho-endpoint-line', [-40, 0], [40, 30], '正交端点')
+  const { canvas } = mount({
+    entities: [line],
+    viewport: { center: [0, 0], zoom: 1 },
+    entityRenderer: filledShapeRenderer,
+  })
+  const scene = internals(canvas)
+  canvas.setSelectedIds([line.id])
+  canvas.setOrthoEnabled(true)
+
+  // The pointer moves mostly down; ortho constrains through the starting grip
+  // point [40, 30], so the endpoint keeps x = 40.
+  scene.onPointerMove(pointerEvent(440, 270))
+  scene.onPointerDown(pointerEvent(440, 270))
+  scene.onPointerMove(pointerEvent(445, 290))
+  let current = canvas.getEntity(line.id)!.toObject() as typeof line
+  expect(current.start).toEqual([-40, 0])
+  expect(current.end).toEqual([40, 10])
+
+  // A mostly-horizontal move keeps the endpoint on the y = 30 axis.
+  scene.onPointerMove(pointerEvent(300, 190))
+  current = canvas.getEntity(line.id)!.toObject() as typeof line
+  expect(current.start).toEqual([-40, 0])
+  expect(current.end).toEqual([-100, 30])
+
+  scene.onKeyDown(draftingKey('Escape'))
+  current = canvas.getEntity(line.id)!.toObject() as typeof line
+  expect(current.start).toEqual([-40, 0])
+  expect(current.end).toEqual([40, 30])
+  scene.onPointerUp(pointerEvent(300, 190))
+
+  // Stretching the start endpoint is anchored to its own grip point [-40, 0].
+  scene.onPointerMove(pointerEvent(360, 300))
+  scene.onPointerDown(pointerEvent(360, 300))
+  scene.onPointerMove(pointerEvent(365, 280))
+  current = canvas.getEntity(line.id)!.toObject() as typeof line
+  expect(current.start).toEqual([-40, 20])
+  expect(current.end).toEqual([40, 30])
+  scene.onKeyDown(draftingKey('Escape'))
+  scene.onPointerUp(pointerEvent(365, 280))
+  canvas.destroy()
+})
+
+test('object snapping wins over ortho when a precise snap is within tolerance', () => {
+  const moving = makeLine(
+    'ortho-snap-endpoint',
+    [-40, 0],
+    [40, 30],
+    '正交端点捕捉',
+  )
+  const aligned = draftingEntity('ortho-snap-aligned', {
+    type: 'line',
+    start: [60, -10],
+    end: [60, 10],
+  })
+  const offAxis = draftingEntity('ortho-snap-off-axis', {
+    type: 'line',
+    start: [60, 20],
+    end: [80, 0],
+  })
+  const { canvas } = mount({
+    entities: [moving, aligned, offAxis] as never,
+    viewport: { center: [0, 0], zoom: 1 },
+    entityRenderer: filledShapeRenderer,
+  })
+  const scene = internals(canvas)
+  canvas.setSelectedIds([moving.id])
+  canvas.setObjectSnapEnabled(true)
+  canvas.setOrthoEnabled(true)
+  scene.onPointerMove(pointerEvent(440, 270))
+  scene.onPointerDown(pointerEvent(440, 270))
+
+  // The aligned line midpoint is the nearest snap, so it wins.
+  scene.onPointerMove(pointerEvent(462, 296))
+  let current = canvas.getEntity(moving.id)!.toObject() as typeof moving
+  expect(current.start).toEqual([-40, 0])
+  expect(current.end).toEqual([60, 0])
+  let gesture = (
+    scene as unknown as {
+      gesture: { snap?: { kind: string; point: number[] } } | null
+    }
+  ).gesture
+  expect(gesture?.snap).toMatchObject({ kind: 'midpoint', point: [60, 0] })
+
+  // A precise off-axis snap wins over ortho and pulls the endpoint to it.
+  scene.onPointerMove(pointerEvent(468, 288))
+  current = canvas.getEntity(moving.id)!.toObject() as typeof moving
+  expect(current.start).toEqual([-40, 0])
+  expect(current.end).toEqual([70, 10])
+  gesture = (
+    scene as unknown as {
+      gesture: { snap?: { kind: string; point: number[] } } | null
+    }
+  ).gesture
+  expect(gesture?.snap).toMatchObject({ kind: 'midpoint', point: [70, 10] })
+  scene.onPointerUp(pointerEvent(468, 288))
+  canvas.destroy()
+})
+
+test('Shift temporarily enables orthographic dragging until key release', () => {
+  const line = makeLine('shift-ortho-line', [-40, 0], [40, 0], '临时正交')
+  const { canvas } = mount({
+    entities: [line],
+    viewport: { center: [0, 0], zoom: 1 },
+    entityRenderer: filledShapeRenderer,
+  })
+  const scene = internals(canvas)
+  canvas.setSelectedIds([line.id])
+  scene.onPointerMove(pointerEvent(400, 300))
+  scene.onPointerDown(pointerEvent(400, 300))
+  scene.onPointerMove(pointerEvent(413, 290))
+  let current = canvas.getEntity(line.id)!.toObject() as typeof line
+  expect(current.start).toEqual([-27, 10])
+
+  const down = draftingKey('Shift')
+  scene.onKeyDown(down)
+  current = canvas.getEntity(line.id)!.toObject() as typeof line
+  expect(current.start).toEqual([-27, 0])
+  expect(canvas.getOrthoEnabled()).toBe(false)
+  // A repeated keydown must not toggle the override twice.
+  scene.onKeyDown(draftingKey('Shift', { repeat: true }))
+  current = canvas.getEntity(line.id)!.toObject() as typeof line
+  expect(current.start).toEqual([-27, 0])
+
+  const up = draftingKey('Shift')
+  scene.onKeyUp(up)
+  current = canvas.getEntity(line.id)!.toObject() as typeof line
+  expect(current.start).toEqual([-27, 10])
+  scene.onKeyDown(draftingKey('Escape'))
+  scene.onPointerUp(pointerEvent(413, 290))
+  canvas.setOrthoEnabled(true)
+  scene.onPointerDown(pointerEvent(400, 300))
+  scene.onPointerMove(Object.assign(pointerEvent(413, 290), { shiftKey: true }))
+  current = canvas.getEntity(line.id)!.toObject() as typeof line
+  expect(current.start).toEqual([-27, 0])
+  expect(canvas.getOrthoEnabled()).toBe(true)
+  canvas.destroy()
+})
+
+test('F3 and F8 toggle drawing aids through their window keyboard handler', () => {
+  const { canvas } = mount({
+    entities: [],
+    viewport: { center: [0, 0], zoom: 1 },
+  })
+  const scene = internals(canvas)
+  const changes: {
+    objectSnapEnabled: boolean
+    orthoEnabled: boolean
+    originalEvent: KeyboardEvent | null
+  }[] = []
+  canvas.on('draftingChange', (event) => {
+    changes.push(event)
+  })
+
+  const f3 = draftingKey('F3')
+  scene.onKeyDown(f3)
+  expect(f3.defaultPrevented).toBe(true)
+  expect(canvas.getObjectSnapEnabled()).toBe(true)
+  expect(canvas.getOrthoEnabled()).toBe(false)
+  const repeated = draftingKey('F3', { repeat: true })
+  scene.onKeyDown(repeated)
+  expect(repeated.defaultPrevented).toBe(true)
+  expect(canvas.getObjectSnapEnabled()).toBe(true)
+  scene.onKeyDown(draftingKey('F8'))
+  expect(canvas.getOrthoEnabled()).toBe(true)
+  expect(changes).toHaveLength(2)
+  expect(changes[0].originalEvent).toBe(f3)
+  expect(changes[1]).toMatchObject({
+    objectSnapEnabled: true,
+    orthoEnabled: true,
+  })
+
+  const blocked = [
+    draftingKey('F3', { ctrlKey: true }),
+    draftingKey('F3', { altKey: true }),
+    draftingKey('F3', { metaKey: true }),
+    draftingKey('F3', { isComposing: true }),
+    draftingKey('F3', { defaultPrevented: true }),
+  ]
+  for (const event of blocked) {
+    scene.onKeyDown(event)
+  }
+  expect(blocked.slice(0, 4).every((event) => !event.defaultPrevented)).toBe(
+    true,
+  )
+  expect(canvas.getObjectSnapEnabled()).toBe(true)
+  const destroyed = (() => {
+    canvas.destroy()
+    return draftingKey('F3')
+  })()
+  scene.onKeyDown(destroyed)
+  expect(destroyed.defaultPrevented).toBe(false)
+  expect(() => canvas.getOrthoEnabled()).toThrow()
+  expect(() => scene.onKeyUp(draftingKey('Shift'))).not.toThrow()
+})
+
+test('object snapping is opt-in, uses stationary geometry, and previews before release', () => {
+  const moving = makeLine('snap-moving-line', [-40, 0], [40, 0], '移动线')
+  const reference = draftingEntity('snap-reference', {
+    type: 'line',
+    start: [50, 30],
+    end: [100, 30],
+    visible: true,
+  })
+  const { canvas } = mount({
+    entities: [moving, reference] as never,
+    viewport: { center: [0, 0], zoom: 1 },
+    entityRenderer: filledShapeRenderer,
+  })
+  const scene = internals(canvas)
+  canvas.setSelectedIds([moving.id])
+  expect(canvas.getObjectSnapEnabled()).toBe(false)
+  canvas.setObjectSnapEnabled(true)
+  scene.onPointerMove(pointerEvent(400, 300))
+  scene.onPointerDown(pointerEvent(400, 300))
+  scene.onPointerMove(pointerEvent(449, 271))
+  let current = canvas.getEntity(moving.id)!.toObject() as typeof moving
+  expect(current.start).toEqual([10, 30])
+  expect(current.end).toEqual([90, 30])
+  const gesture = (
+    scene as unknown as {
+      gesture: { snap?: { kind: string; point: number[] } } | null
+    }
+  ).gesture
+  expect(gesture?.snap).toMatchObject({ kind: 'endpoint', point: [50, 30] })
+
+  // Toggling snapping mid-drag recomputes from the stored pointer position.
+  scene.onKeyDown(draftingKey('F3'))
+  current = canvas.getEntity(moving.id)!.toObject() as typeof moving
+  expect(current.start).toEqual([9, 29])
+  expect(current.end).toEqual([89, 29])
+  scene.onKeyDown(draftingKey('F3'))
+  current = canvas.getEntity(moving.id)!.toObject() as typeof moving
+  expect(current.start).toEqual([10, 30])
+  scene.onPointerUp(pointerEvent(449, 271))
+  // Object snap remains enabled for the next drag, and never references the moving unit.
+  scene.onPointerMove(pointerEvent(450, 270))
+  scene.onPointerDown(pointerEvent(450, 270))
+  scene.onPointerMove(pointerEvent(411, 269))
+  current = canvas.getEntity(moving.id)!.toObject() as typeof moving
+  expect(current.start).toEqual([-29, 31])
+  expect(current.end).toEqual([51, 31])
+  scene.onPointerUp(pointerEvent(411, 269))
+  canvas.destroy()
+})
+
+test('object snapping wins over ortho and only references visible geometry', () => {
+  const moving = makeLine('snap-types-moving', [-40, 0], [40, 0], '移动线')
+  const vertical = draftingEntity('snap-vertical', {
+    type: 'line',
+    start: [30, -20],
+    end: [30, 20],
+  })
+  const diagonal = draftingEntity('snap-diagonal', {
+    type: 'line',
+    start: [-10, 5],
+    end: [40, 14],
+  })
+  const hidden = draftingEntity('snap-hidden', {
+    type: 'circle',
+    center: [55, 0],
+    radius: 2,
+    visible: false,
+  })
+  const { canvas } = mount({
+    entities: [moving, vertical, diagonal, hidden] as never,
+    viewport: { center: [0, 0], zoom: 1 },
+    entityRenderer: filledShapeRenderer,
+  })
+  const scene = internals(canvas)
+  canvas.setSelectedIds([moving.id])
+  canvas.setObjectSnapEnabled(true)
+  canvas.setOrthoEnabled(true)
+  scene.onPointerMove(pointerEvent(400, 300))
+  scene.onPointerDown(pointerEvent(400, 300))
+
+  // The nearby vertical midpoint is the nearest snap and wins.
+  scene.onPointerMove(pointerEvent(431, 295))
+  let current = canvas.getEntity(moving.id)!.toObject() as typeof moving
+  expect(current.start).toEqual([-10, 0])
+  expect(current.end).toEqual([70, 0])
+
+  // The diagonal endpoint snaps even though it leaves the horizontal axis.
+  scene.onPointerMove(pointerEvent(381, 295))
+  current = canvas.getEntity(moving.id)!.toObject() as typeof moving
+  expect(current.start).toEqual([-50, 5])
+  expect(current.end).toEqual([30, 5])
+  // A hidden circle is not a snap reference.
+  scene.onPointerMove(pointerEvent(456, 300))
+  current = canvas.getEntity(moving.id)!.toObject() as typeof moving
+  expect(current.start).toEqual([16, 0])
+  expect(current.end).toEqual([96, 0])
+  scene.onPointerUp(pointerEvent(456, 300))
+  canvas.destroy()
+})
+
+test('object snap geometry covers endpoints, midpoints, quadrants, centers, insertions and dimensions', () => {
+  const data = (id: string, fields: Record<string, unknown>) =>
+    createCadEntity({ ...fields, id: testUuid(id) } as never).toObject()
+  const line = data('snap-kind-line', {
+    type: 'line',
+    start: [-20, 0],
+    end: [20, 0],
+  })
+  expect(findObjectSnaps([line], [-19.5, 0.2], 1)).toEqual([
+    { point: [-20, 0], kind: 'endpoint' },
+  ])
+  expect(findObjectSnaps([line], [0.5, 0.2], 1)[0]).toEqual({
+    point: [0, 0],
+    kind: 'midpoint',
+  })
+
+  const circle = data('snap-kind-circle', {
+    type: 'circle',
+    center: [5, 5],
+    radius: 10,
+  })
+  expect(findObjectSnaps([circle], [5.2, 5.2], 1)).toEqual([
+    { point: [5, 5], kind: 'center' },
+  ])
+  expect(findObjectSnaps([circle], [5.2, 15.2], 1)).toEqual([
+    { point: [5, 15], kind: 'quadrant' },
+  ])
+
+  const arc = data('snap-kind-arc', {
+    type: 'arc',
+    center: [0, 0],
+    radius: 10,
+    startAngle: 0,
+    endAngle: 90,
+  })
+  const arcMidpoints = findObjectSnaps([arc], [7.4, 6.7], 0.5)
+  expect(arcMidpoints).toHaveLength(1)
+  expect(arcMidpoints[0].kind).toBe('midpoint')
+  expect(arcMidpoints[0].point[0]).toBeCloseTo(Math.SQRT1_2 * 10, 10)
+  expect(arcMidpoints[0].point[1]).toBeCloseTo(Math.SQRT1_2 * 10, 10)
+  expect(findObjectSnaps([arc], [-9.9, 0.1], 1)).toEqual([])
+  expect(
+    findObjectSnaps([arc], [10.1, 0.2], 1).map(({ kind }) => kind),
+  ).toContain('endpoint')
+
+  const ellipse = data('snap-kind-ellipse', {
+    type: 'ellipse',
+    center: [0, 0],
+    radiusX: 20,
+    radiusY: 10,
+    rotation: 90,
+  })
+  expect(findObjectSnaps([ellipse], [0.1, 19.8], 1)).toEqual([
+    { point: [0, 20], kind: 'quadrant' },
+  ])
+
+  const polyline = data('snap-kind-polyline', {
+    type: 'polyline',
+    points: [
+      [0, 0],
+      [20, 0],
+      [20, 20],
+    ],
+    closed: true,
+  })
+  expect(
+    findObjectSnaps([polyline], [0.1, 0.1], 0.5).map(({ kind }) => kind),
+  ).toEqual(['endpoint'])
+  const spline = data('snap-kind-spline', {
+    type: 'spline',
+    points: [
+      [0, 0],
+      [10, 10],
+      [20, 0],
+    ],
+    closed: false,
+  })
+  expect(findObjectSnaps([spline], [10.2, 9.8], 1)).toEqual([
+    { point: [10, 10], kind: 'node' },
+  ])
+  const text = data('snap-kind-mtext', {
+    type: 'mtext',
+    position: [3, 4],
+    text: 'A',
+    height: 5,
+  })
+  expect(findObjectSnaps([text], [3.2, 4.1], 1)).toEqual([
+    { point: [3, 4], kind: 'insertion' },
+  ])
+  const dimension = data('snap-kind-dimension', {
+    type: 'dimension',
+    dimensionType: 'aligned',
+    start: [-10, 0],
+    end: [10, 0],
+    dimensionLinePoint: [0, 8],
+  })
+  expect(findObjectSnaps([dimension], [0.2, 7.8], 1)).toEqual([
+    { point: [0, 8], kind: 'node' },
+  ])
+})
+
+test('object snap intersections include crossing lines and arcs, without edge-join false positives', () => {
+  const first = draftingEntity('snap-cross-first', {
+    type: 'line',
+    start: [-10, -5],
+    end: [20, 10],
+  })
+  const second = draftingEntity('snap-cross-second', {
+    type: 'line',
+    start: [-5, 10],
+    end: [25, -5],
+  })
+  const crossings = findObjectSnaps([first, second], [7.5, 3.75], 1)
+  expect(crossings.filter(({ kind }) => kind === 'intersection')).toEqual([
+    { point: [7.5, 3.75], kind: 'intersection' },
+  ])
+  expect(
+    findObjectSnaps([first, second], [9.5, 3], 1).some(
+      ({ kind }) => kind === 'intersection',
+    ),
+  ).toBe(false)
+
+  const tangent = draftingEntity('snap-tangent', {
+    type: 'line',
+    start: [-10, 0],
+    end: [20, 0],
+  })
+  const circle = draftingEntity('snap-tangent-circle', {
+    type: 'circle',
+    center: [0, 5],
+    radius: 5,
+  })
+  expect(findObjectSnaps([tangent, circle], [0.2, 0.2], 1)).toContainEqual({
+    point: [0, 0],
+    kind: 'intersection',
+  })
+  const polyline = draftingEntity('snap-edge-join', {
+    type: 'polyline',
+    points: [
+      [0, 0],
+      [20, 0],
+      [20, 20],
+    ],
+    closed: true,
+  })
+  expect(
+    findObjectSnaps([polyline], [0, 0], 0.01).some(
+      ({ kind }) => kind === 'intersection',
+    ),
+  ).toBe(false)
+  const sameLines = findObjectSnaps([first, first], [-10, -5], 0.01)
+  expect(sameLines.filter(({ kind }) => kind === 'endpoint')).toHaveLength(1)
+  expect(findObjectSnaps([first], [0, 0], Number.NaN)).toEqual([])
+  expect(findObjectSnaps([first], [0, 0], -1)).toEqual([])
+})
+
+function expectPointClose(
+  actual: readonly number[],
+  expected: readonly number[],
+  digits = 9,
+) {
+  expect(actual[0]).toBeCloseTo(expected[0], digits)
+  expect(actual[1]).toBeCloseTo(expected[1], digits)
+}
+
+interface SelectedGripInfo {
+  kind: string
+  point: number[]
+  index?: number
+}
+
+function selectedGripList(canvas: CadCanvas): SelectedGripInfo[] {
+  const scene = internals(canvas)
+  const grips = (
+    scene as unknown as {
+      selectedGrips(): Iterable<SelectedGripInfo>
+    }
+  ).selectedGrips()
+  return [...grips].map((grip) => ({
+    kind: grip.kind,
+    point: [...grip.point],
+    ...(grip.index === undefined ? {} : { index: grip.index }),
+  }))
+}
+
+test('grips cover circle quadrants, arc tri-point recompute and rotated ellipse axes', () => {
+  const circle = draftingEntity('shape-grip-circle', {
+    type: 'circle',
+    center: [10, 20],
+    radius: 30,
+  })
+  const circleGrips = computeEntityGrips(circle)
+  expect(circleGrips.map((grip) => grip.kind)).toEqual([
+    'move',
+    'quadrant',
+    'quadrant',
+    'quadrant',
+    'quadrant',
+  ])
+  expect(circleGrips[0]).toEqual({ kind: 'move', point: [10, 20] })
+  expect(circleGrips.slice(1).map((grip) => grip.index)).toEqual([
+    0, 90, 180, 270,
+  ])
+  expectPointClose(circleGrips[1]!.point, [40, 20])
+  expectPointClose(circleGrips[2]!.point, [10, 50])
+  expectPointClose(circleGrips[3]!.point, [-20, 20])
+  expectPointClose(circleGrips[4]!.point, [10, -10])
+
+  const arc = draftingEntity('shape-grip-arc', {
+    type: 'arc',
+    center: [0, 0],
+    radius: 20,
+    startAngle: 30,
+    endAngle: 150,
+  })
+  const arcGrips = computeEntityGrips(arc)
+  expect(arcGrips.map((grip) => grip.kind)).toEqual([
+    'move',
+    'arc-start',
+    'arc-mid',
+    'arc-end',
+  ])
+  expect(arcGrips[0]).toEqual({ kind: 'move', point: [0, 0] })
+  expectPointClose(arcGrips[1]!.point, [20 * Math.cos(Math.PI / 6), 10])
+  expectPointClose(arcGrips[2]!.point, [0, 20])
+  expectPointClose(arcGrips[3]!.point, [-20 * Math.cos(Math.PI / 6), 10])
+
+  const fullArc = draftingEntity('shape-grip-full-arc', {
+    type: 'arc',
+    center: [0, 0],
+    radius: 20,
+    startAngle: 0,
+    endAngle: 360,
+  })
+  expect(computeEntityGrips(fullArc).map((grip) => grip.kind)).toEqual([
+    'move',
+    'quadrant',
+    'quadrant',
+    'quadrant',
+    'quadrant',
+  ])
+
+  const ellipse = draftingEntity('shape-grip-ellipse', {
+    type: 'ellipse',
+    center: [0, 0],
+    radiusX: 30,
+    radiusY: 15,
+    rotation: 90,
+  })
+  const ellipseGrips = computeEntityGrips(ellipse)
+  expect(ellipseGrips.map((grip) => grip.kind)).toEqual([
+    'move',
+    'axis-end',
+    'axis-end',
+    'axis-end',
+    'axis-end',
+  ])
+  expect(ellipseGrips.slice(1).map((grip) => grip.index)).toEqual([0, 1, 2, 3])
+  expectPointClose(ellipseGrips[1]!.point, [0, 30])
+  expectPointClose(ellipseGrips[2]!.point, [0, -30])
+  expectPointClose(ellipseGrips[3]!.point, [-15, 0])
+  expectPointClose(ellipseGrips[4]!.point, [15, 0])
+})
+
+test('circle quadrant grips resize the radius and the center grip translates', () => {
+  const circle = draftingEntity('grip-circle-quadrant', {
+    type: 'circle',
+    center: [0, 0],
+    radius: 20,
+  })
+  const { canvas } = mount({
+    entities: [circle] as never,
+    viewport: { center: [0, 0], zoom: 1 },
+    entityRenderer: filledShapeRenderer,
+  })
+  const scene = internals(canvas)
+  const dragEvents: {
+    delta: number[]
+    grip: { kind: string; point: number[] } | undefined
+  }[] = []
+  canvas.on('drag', (event) => {
+    dragEvents.push({
+      delta: [...event.delta],
+      grip: event.grip
+        ? { kind: event.grip.kind, point: [...event.grip.point] }
+        : undefined,
+    })
+  })
+  canvas.setSelectedIds([circle.id])
+  const grips = selectedGripList(canvas)
+  expect(grips.map((grip) => grip.kind)).toEqual([
+    'move',
+    'quadrant',
+    'quadrant',
+    'quadrant',
+    'quadrant',
+  ])
+  expect(grips.slice(1).map((grip) => grip.index)).toEqual([0, 90, 180, 270])
+  expectPointClose(grips[1]!.point, [20, 0])
+  expectPointClose(grips[2]!.point, [0, 20])
+  expectPointClose(grips[3]!.point, [-20, 0])
+  expectPointClose(grips[4]!.point, [0, -20])
+
+  // Right quadrant grip at CAD [20, 0] -> screen [420, 300].
+  scene.onPointerMove(pointerEvent(420, 300))
+  expect(scene.host.style.cursor).toBe('grab')
+  scene.onPointerDown(pointerEvent(420, 300))
+  scene.onPointerMove(pointerEvent(435, 300))
+  let current = canvas.getEntity(circle.id)!.toObject() as typeof circle
+  expect(current.center).toEqual([0, 0])
+  expect(current.radius).toBeCloseTo(35, 9)
+  expect(dragEvents.at(-1)).toEqual({
+    delta: [15, 0],
+    grip: { kind: 'quadrant', point: [20, 0] },
+  })
+  // Collapsing the radius onto the center is invalid: keep the last valid frame.
+  scene.onPointerMove(pointerEvent(400, 300))
+  current = canvas.getEntity(circle.id)!.toObject() as typeof circle
+  expect(current.radius).toBeCloseTo(35, 9)
+  // Previews are always recomputed from the original snapshot, not accumulated.
+  scene.onPointerMove(pointerEvent(440, 300))
+  current = canvas.getEntity(circle.id)!.toObject() as typeof circle
+  expect(current.radius).toBeCloseTo(40, 9)
+  scene.onPointerUp(pointerEvent(440, 300))
+
+  // The center grip still translates the whole circle and keeps the radius.
+  scene.onPointerMove(pointerEvent(400, 300))
+  expect(scene.host.style.cursor).toBe('grab')
+  scene.onPointerDown(pointerEvent(400, 300))
+  scene.onPointerMove(pointerEvent(410, 285))
+  current = canvas.getEntity(circle.id)!.toObject() as typeof circle
+  expect(current.center).toEqual([10, 15])
+  expect(current.radius).toBeCloseTo(40, 9)
+  scene.onPointerUp(pointerEvent(410, 285))
+  canvas.destroy()
+})
+
+test('arc grips recompute radius and angles from the three arc points', () => {
+  const arc = draftingEntity('grip-arc-three-points', {
+    type: 'arc',
+    center: [0, 0],
+    radius: 20,
+    startAngle: 0,
+    endAngle: 180,
+  })
+  const { canvas } = mount({
+    entities: [arc] as never,
+    viewport: { center: [0, 0], zoom: 1 },
+    entityRenderer: filledShapeRenderer,
+  })
+  const scene = internals(canvas)
+  canvas.setSelectedIds([arc.id])
+  const grips = selectedGripList(canvas)
+  expect(grips.map((grip) => grip.kind)).toEqual([
+    'move',
+    'arc-start',
+    'arc-mid',
+    'arc-end',
+  ])
+  expectPointClose(grips[1]!.point, [20, 0])
+  expectPointClose(grips[2]!.point, [0, 20])
+  expectPointClose(grips[3]!.point, [-20, 0])
+
+  // Drag the end grip from CAD [-20, 0] to [-20, 20]: radius and end angle follow.
+  scene.onPointerMove(pointerEvent(380, 300))
+  expect(scene.host.style.cursor).toBe('grab')
+  scene.onPointerDown(pointerEvent(380, 300))
+  scene.onPointerMove(pointerEvent(380, 280))
+  let current = canvas.getEntity(arc.id)!.toObject() as typeof arc
+  expect(current.center).toEqual([0, 0])
+  expect(current.startAngle).toBeCloseTo(0, 9)
+  expect(current.endAngle).toBeCloseTo(135, 9)
+  expect(current.radius).toBeCloseTo(Math.hypot(20, 20), 9)
+  scene.onKeyDown(draftingKey('Escape'))
+  current = canvas.getEntity(arc.id)!.toObject() as typeof arc
+  expect(current.endAngle).toBe(180)
+  expect(current.radius).toBe(20)
+  scene.onPointerUp(pointerEvent(380, 280))
+
+  // Drag the start grip outward: radius grows and the start angle is preserved.
+  scene.onPointerMove(pointerEvent(420, 300))
+  expect(scene.host.style.cursor).toBe('grab')
+  scene.onPointerDown(pointerEvent(420, 300))
+  scene.onPointerMove(pointerEvent(440, 300))
+  current = canvas.getEntity(arc.id)!.toObject() as typeof arc
+  expect(current.startAngle).toBeCloseTo(0, 9)
+  expect(current.endAngle).toBe(180)
+  expect(current.radius).toBeCloseTo(40, 9)
+  scene.onKeyDown(draftingKey('Escape'))
+  scene.onPointerUp(pointerEvent(440, 300))
+
+  // Drag the arc midpoint grip: only the radius changes, angles stay put.
+  scene.onPointerMove(pointerEvent(400, 280))
+  expect(scene.host.style.cursor).toBe('grab')
+  scene.onPointerDown(pointerEvent(400, 280))
+  scene.onPointerMove(pointerEvent(400, 290))
+  current = canvas.getEntity(arc.id)!.toObject() as typeof arc
+  expect(current.center).toEqual([0, 0])
+  expect(current.startAngle).toBeCloseTo(0, 9)
+  expect(current.endAngle).toBe(180)
+  expect(current.radius).toBeCloseTo(10, 9)
+  scene.onPointerUp(pointerEvent(400, 290))
+  canvas.destroy()
+})
+
+test('full-circle arcs expose quadrant grips that resize the radius', () => {
+  const arc = draftingEntity('grip-arc-full-circle', {
+    type: 'arc',
+    center: [0, 0],
+    radius: 20,
+    startAngle: 0,
+    endAngle: 360,
+  })
+  const { canvas } = mount({
+    entities: [arc] as never,
+    viewport: { center: [0, 0], zoom: 1 },
+    entityRenderer: filledShapeRenderer,
+  })
+  const scene = internals(canvas)
+  canvas.setSelectedIds([arc.id])
+  expect(selectedGripList(canvas).map((grip) => grip.kind)).toEqual([
+    'move',
+    'quadrant',
+    'quadrant',
+    'quadrant',
+    'quadrant',
+  ])
+  scene.onPointerMove(pointerEvent(420, 300))
+  scene.onPointerDown(pointerEvent(420, 300))
+  scene.onPointerMove(pointerEvent(425, 300))
+  const current = canvas.getEntity(arc.id)!.toObject() as typeof arc
+  expect(current.radius).toBeCloseTo(25, 9)
+  expect(current.startAngle).toBe(0)
+  expect(current.endAngle).toBe(360)
+  scene.onPointerUp(pointerEvent(425, 300))
+  canvas.destroy()
+})
+
+test('rotated ellipse axis grips edit local radii and reject a collapsed axis', () => {
+  const ellipse = draftingEntity('grip-ellipse-axes', {
+    type: 'ellipse',
+    center: [0, 0],
+    radiusX: 30,
+    radiusY: 15,
+    rotation: 90,
+  })
+  const { canvas } = mount({
+    entities: [ellipse] as never,
+    viewport: { center: [0, 0], zoom: 1 },
+    entityRenderer: filledShapeRenderer,
+  })
+  const scene = internals(canvas)
+  canvas.setSelectedIds([ellipse.id])
+  const grips = selectedGripList(canvas)
+  expect(grips.map((grip) => grip.kind)).toEqual([
+    'move',
+    'axis-end',
+    'axis-end',
+    'axis-end',
+    'axis-end',
+  ])
+  expectPointClose(grips[1]!.point, [0, 30])
+  expectPointClose(grips[2]!.point, [0, -30])
+  expectPointClose(grips[3]!.point, [-15, 0])
+  expectPointClose(grips[4]!.point, [15, 0])
+
+  // rotation 90: local +X points to world +Y. Index 0 sits at CAD [0, 30].
+  scene.onPointerMove(pointerEvent(400, 270))
+  expect(scene.host.style.cursor).toBe('grab')
+  scene.onPointerDown(pointerEvent(400, 270))
+  scene.onPointerMove(pointerEvent(400, 260))
+  let current = canvas.getEntity(ellipse.id)!.toObject() as typeof ellipse
+  expect(current.center).toEqual([0, 0])
+  expect(current.radiusX).toBeCloseTo(40, 9)
+  expect(current.radiusY).toBeCloseTo(15, 9)
+  expect(current.rotation).toBe(90)
+  // Collapsing the radius to zero is rejected; the last valid frame stays.
+  scene.onPointerMove(pointerEvent(400, 300))
+  current = canvas.getEntity(ellipse.id)!.toObject() as typeof ellipse
+  expect(current.radiusX).toBeCloseTo(40, 9)
+  scene.onKeyDown(draftingKey('Escape'))
+  current = canvas.getEntity(ellipse.id)!.toObject() as typeof ellipse
+  expect(current.radiusX).toBe(30)
+  scene.onPointerUp(pointerEvent(400, 300))
+
+  // Index 2 is the local +Y end, at CAD [-15, 0] because of the 90° rotation.
+  scene.onPointerMove(pointerEvent(385, 300))
+  expect(scene.host.style.cursor).toBe('grab')
+  scene.onPointerDown(pointerEvent(385, 300))
+  scene.onPointerMove(pointerEvent(375, 300))
+  current = canvas.getEntity(ellipse.id)!.toObject() as typeof ellipse
+  expect(current.radiusX).toBeCloseTo(30, 9)
+  expect(current.radiusY).toBeCloseTo(25, 9)
+  expect(current.center).toEqual([0, 0])
+  scene.onPointerUp(pointerEvent(375, 300))
+  canvas.destroy()
+})
+
+test('polyline vertex grips move one point and edge grips translate both edge ends', () => {
+  const polyline = draftingEntity('grip-polyline-open', {
+    type: 'polyline',
+    points: [
+      [0, 0],
+      [20, 0],
+      [20, 20],
+    ],
+    closed: false,
+  })
+  const { canvas } = mount({
+    entities: [polyline] as never,
+    viewport: { center: [0, 0], zoom: 1 },
+    entityRenderer: filledShapeRenderer,
+  })
+  const scene = internals(canvas)
+  canvas.setSelectedIds([polyline.id])
+  const grips = selectedGripList(canvas)
+  expect(grips.map((grip) => grip.kind)).toEqual([
+    'vertex',
+    'vertex',
+    'vertex',
+    'edge',
+    'edge',
+  ])
+  expect(grips.map((grip) => grip.index)).toEqual([0, 1, 2, 0, 1])
+  expect(grips.slice(0, 3).map((grip) => grip.point)).toEqual([
+    [0, 0],
+    [20, 0],
+    [20, 20],
+  ])
+  expect(grips.slice(3).map((grip) => grip.point)).toEqual([
+    [10, 0],
+    [20, 10],
+  ])
+
+  // Vertex 1 at CAD [20, 0] -> screen [420, 300]; drag to CAD [30, 15].
+  scene.onPointerMove(pointerEvent(420, 300))
+  expect(scene.host.style.cursor).toBe('grab')
+  scene.onPointerDown(pointerEvent(420, 300))
+  scene.onPointerMove(pointerEvent(430, 285))
+  let current = canvas.getEntity(polyline.id)!.toObject() as typeof polyline
+  expect(current.points).toEqual([
+    [0, 0],
+    [30, 15],
+    [20, 20],
+  ])
+  expect(current.closed).toBe(false)
+  scene.onKeyDown(draftingKey('Escape'))
+  current = canvas.getEntity(polyline.id)!.toObject() as typeof polyline
+  expect(current.points).toEqual([
+    [0, 0],
+    [20, 0],
+    [20, 20],
+  ])
+  scene.onPointerUp(pointerEvent(430, 285))
+
+  // Edge 0 midpoint at CAD [10, 0] -> screen [410, 300]; drag +10 in CAD X.
+  scene.onPointerMove(pointerEvent(410, 300))
+  expect(scene.host.style.cursor).toBe('grab')
+  scene.onPointerDown(pointerEvent(410, 300))
+  scene.onPointerMove(pointerEvent(420, 300))
+  current = canvas.getEntity(polyline.id)!.toObject() as typeof polyline
+  expect(current.points).toEqual([
+    [10, 0],
+    [30, 0],
+    [20, 20],
+  ])
+  scene.onPointerUp(pointerEvent(420, 300))
+  canvas.destroy()
+})
+
+test('closed polyline grips include the closing edge midpoint', () => {
+  const closed = draftingEntity('grip-polyline-closed', {
+    type: 'polyline',
+    points: [
+      [0, 0],
+      [20, 0],
+      [20, 20],
+      [0, 20],
+    ],
+    closed: true,
+  })
+  const grips = computeEntityGrips(closed)
+  expect(grips.map((grip) => grip.kind)).toEqual([
+    'vertex',
+    'vertex',
+    'vertex',
+    'vertex',
+    'edge',
+    'edge',
+    'edge',
+    'edge',
+  ])
+  expect(grips.slice(4).map((grip) => grip.point)).toEqual([
+    [10, 0],
+    [20, 10],
+    [10, 20],
+    [0, 10],
+  ])
+  expect(grips.slice(4).map((grip) => grip.index)).toEqual([0, 1, 2, 3])
+
+  const { canvas } = mount({
+    entities: [closed] as never,
+    viewport: { center: [0, 0], zoom: 1 },
+    entityRenderer: filledShapeRenderer,
+  })
+  const scene = internals(canvas)
+  canvas.setSelectedIds([closed.id])
+  // Closing edge midpoint at CAD [0, 10] -> screen [400, 290]; drag down to y = 0.
+  scene.onPointerMove(pointerEvent(400, 290))
+  expect(scene.host.style.cursor).toBe('grab')
+  scene.onPointerDown(pointerEvent(400, 290))
+  scene.onPointerMove(pointerEvent(400, 300))
+  const current = canvas.getEntity(closed.id)!.toObject() as typeof closed
+  expect(current.points).toEqual([
+    [0, -10],
+    [20, 0],
+    [20, 20],
+    [0, 10],
+  ])
+  expect(current.closed).toBe(true)
+  scene.onPointerUp(pointerEvent(400, 300))
+  canvas.destroy()
+})
+
+test('spline grips edit interpolation nodes and translate from the bounding-box center', () => {
+  const points: [number, number][] = [
+    [0, 0],
+    [20, 20],
+    [40, 0],
+  ]
+  const spline = draftingEntity('grip-spline', {
+    type: 'spline',
+    points,
+    closed: false,
+  })
+  const bounds = getSplineBounds(points, false)
+  const center: [number, number] = [
+    (bounds.minX + bounds.maxX) / 2,
+    (bounds.minY + bounds.maxY) / 2,
+  ]
+  const grips = computeEntityGrips(spline)
+  expect(grips.slice(0, 3)).toEqual([
+    { kind: 'node', point: [0, 0], index: 0 },
+    { kind: 'node', point: [20, 20], index: 1 },
+    { kind: 'node', point: [40, 0], index: 2 },
+  ])
+  expect(grips[3]!.kind).toBe('move')
+  expectPointClose(grips[3]!.point, center)
+
+  const { canvas } = mount({
+    entities: [spline] as never,
+    viewport: { center: [0, 0], zoom: 1 },
+    entityRenderer: filledShapeRenderer,
+  })
+  const scene = internals(canvas)
+  canvas.setSelectedIds([spline.id])
+  expect(selectedGripList(canvas).map((grip) => grip.kind)).toEqual([
+    'node',
+    'node',
+    'node',
+    'move',
+  ])
+
+  // Node 1 at CAD [20, 20] -> screen [420, 280]; drag to CAD [30, 30].
+  scene.onPointerMove(pointerEvent(420, 280))
+  expect(scene.host.style.cursor).toBe('grab')
+  scene.onPointerDown(pointerEvent(420, 280))
+  scene.onPointerMove(pointerEvent(430, 270))
+  let current = canvas.getEntity(spline.id)!.toObject() as typeof spline
+  expect(current.points).toEqual([
+    [0, 0],
+    [30, 30],
+    [40, 0],
+  ])
+  scene.onKeyDown(draftingKey('Escape'))
+  current = canvas.getEntity(spline.id)!.toObject() as typeof spline
+  expect(current.points).toEqual(points)
+  scene.onPointerUp(pointerEvent(430, 270))
+
+  // Bounding-box center grip translates every interpolation point.
+  const centerScreen: [number, number] = [400 + center[0], 300 - center[1]]
+  scene.onPointerMove(pointerEvent(centerScreen[0], centerScreen[1]))
+  expect(scene.host.style.cursor).toBe('grab')
+  scene.onPointerDown(pointerEvent(centerScreen[0], centerScreen[1]))
+  scene.onPointerMove(pointerEvent(centerScreen[0] + 10, centerScreen[1] - 20))
+  current = canvas.getEntity(spline.id)!.toObject() as typeof spline
+  expect(current.points).toEqual([
+    [10, 20],
+    [30, 40],
+    [50, 20],
+  ])
+  scene.onPointerUp(pointerEvent(centerScreen[0] + 10, centerScreen[1] - 20))
+  canvas.destroy()
+})
+
+test('mtext grips translate the insertion point and edit rotated wrap width', () => {
+  const text = draftingEntity('grip-mtext-width', {
+    type: 'mtext',
+    position: [0, 0],
+    text: 'AB',
+    height: 10,
+    width: 40,
+    rotation: 30,
+  })
+  const radians = Math.PI / 6
+  const grips = computeEntityGrips(text)
+  expect(grips.map((grip) => grip.kind)).toEqual(['move', 'width'])
+  expect(grips[0]).toEqual({ kind: 'move', point: [0, 0] })
+  expectPointClose(grips[1]!.point, [
+    40 * Math.cos(radians),
+    40 * Math.sin(radians),
+  ])
+
+  const plain = draftingEntity('grip-mtext-plain', {
+    type: 'mtext',
+    position: [5, 5],
+    text: 'X',
+    height: 8,
+  })
+  expect(computeEntityGrips(plain)).toEqual([{ kind: 'move', point: [5, 5] }])
+
+  const { canvas } = mount({
+    entities: [text] as never,
+    viewport: { center: [0, 0], zoom: 1 },
+    entityRenderer: filledShapeRenderer,
+  })
+  const scene = internals(canvas)
+  canvas.setSelectedIds([text.id])
+  const widthPoint = grips[1]!.point
+  const widthScreen: [number, number] = [
+    400 + widthPoint[0],
+    300 - widthPoint[1],
+  ]
+  // Drag 10 units along the rotated local X axis: width grows from 40 to 50.
+  const alongX = [10 * Math.cos(radians), 10 * Math.sin(radians)] as const
+  scene.onPointerMove(pointerEvent(widthScreen[0], widthScreen[1]))
+  expect(scene.host.style.cursor).toBe('grab')
+  scene.onPointerDown(pointerEvent(widthScreen[0], widthScreen[1]))
+  scene.onPointerMove(
+    pointerEvent(widthScreen[0] + alongX[0], widthScreen[1] - alongX[1]),
+  )
+  let current = canvas.getEntity(text.id)!.toObject() as typeof text
+  expect(current.width).toBeCloseTo(50, 9)
+  expect(current.position).toEqual([0, 0])
+  expect(current.rotation).toBe(30)
+  expect(current.text).toBe('AB')
+  expect(current.height).toBe(10)
+  scene.onKeyDown(draftingKey('Escape'))
+  current = canvas.getEntity(text.id)!.toObject() as typeof text
+  expect(current.width).toBe(40)
+  scene.onPointerUp(
+    pointerEvent(widthScreen[0] + alongX[0], widthScreen[1] - alongX[1]),
+  )
+
+  // Insertion grip at CAD [0, 0] -> screen [400, 300]; drag by CAD [10, 10].
+  scene.onPointerMove(pointerEvent(400, 300))
+  expect(scene.host.style.cursor).toBe('grab')
+  scene.onPointerDown(pointerEvent(400, 300))
+  scene.onPointerMove(pointerEvent(410, 290))
+  current = canvas.getEntity(text.id)!.toObject() as typeof text
+  expect(current.position).toEqual([10, 10])
+  expect(current.width).toBe(40)
+  expect(current.rotation).toBe(30)
+  scene.onPointerUp(pointerEvent(410, 290))
+  canvas.destroy()
+})
+
+test('dimension grips edit definition points, line offset and arc radius', () => {
+  const aligned = draftingEntity('grip-dim-aligned', {
+    type: 'dimension',
+    dimensionType: 'aligned',
+    start: [0, 0],
+    end: [40, 0],
+    dimensionLinePoint: [20, 15],
+  }) as CadAlignedDimensionData
+  expect(computeEntityGrips(aligned)).toEqual([
+    { kind: 'definition', point: [0, 0], index: 0 },
+    { kind: 'definition', point: [40, 0], index: 1 },
+    { kind: 'offset', point: [20, 15] },
+  ])
+  const linear = draftingEntity('grip-dim-linear', {
+    type: 'dimension',
+    dimensionType: 'linear',
+    start: [0, 0],
+    end: [40, 0],
+    dimensionLinePoint: [20, 10],
+    axis: 'horizontal',
+  }) as CadLinearDimensionData
+  expect(computeEntityGrips(linear)).toEqual([
+    { kind: 'definition', point: [0, 0], index: 0 },
+    { kind: 'definition', point: [40, 0], index: 1 },
+    { kind: 'offset', point: [20, 10] },
+  ])
+  const angular = draftingEntity('grip-dim-angular', {
+    type: 'dimension',
+    dimensionType: 'angular',
+    center: [0, 0],
+    start: [20, 0],
+    end: [0, 20],
+    radius: 20,
+  }) as CadAngularDimensionData
+  const angularGrips = computeEntityGrips(angular)
+  expect(angularGrips.map((grip) => grip.kind)).toEqual([
+    'definition',
+    'definition',
+    'definition',
+    'radius',
+  ])
+  expect(angularGrips.slice(0, 3)).toEqual([
+    { kind: 'definition', point: [0, 0], index: 0 },
+    { kind: 'definition', point: [20, 0], index: 1 },
+    { kind: 'definition', point: [0, 20], index: 2 },
+  ])
+  expectPointClose(angularGrips[3]!.point, [
+    20 * Math.cos(Math.PI / 4),
+    20 * Math.sin(Math.PI / 4),
+  ])
+
+  const { canvas } = mount({
+    entities: [aligned, linear, angular] as never,
+    viewport: { center: [0, 0], zoom: 1 },
+    entityRenderer: filledShapeRenderer,
+  })
+  const scene = internals(canvas)
+  canvas.setSelectedIds([aligned.id])
+
+  // Offset grip at CAD [20, 15] -> screen [420, 285]; drag up by CAD +20 Y.
+  scene.onPointerMove(pointerEvent(420, 285))
+  expect(scene.host.style.cursor).toBe('grab')
+  scene.onPointerDown(pointerEvent(420, 285))
+  scene.onPointerMove(pointerEvent(420, 265))
+  let current = canvas.getEntity(aligned.id)!.toObject() as typeof aligned
+  expect(current.dimensionLinePoint).toEqual([20, 35])
+  expect(current.start).toEqual([0, 0])
+  expect(current.end).toEqual([40, 0])
+  scene.onKeyDown(draftingKey('Escape'))
+  scene.onPointerUp(pointerEvent(420, 265))
+
+  // Start definition grip at CAD [0, 0] -> screen [400, 300].
+  scene.onPointerMove(pointerEvent(400, 300))
+  scene.onPointerDown(pointerEvent(400, 300))
+  scene.onPointerMove(pointerEvent(390, 310))
+  current = canvas.getEntity(aligned.id)!.toObject() as typeof aligned
+  expect(current.start).toEqual([-10, -10])
+  expect(current.end).toEqual([40, 0])
+  expect(current.dimensionLinePoint).toEqual([20, 15])
+  scene.onKeyDown(draftingKey('Escape'))
+  scene.onPointerUp(pointerEvent(390, 310))
+
+  // End definition grip at CAD [40, 0] -> screen [440, 300].
+  scene.onPointerMove(pointerEvent(440, 300))
+  scene.onPointerDown(pointerEvent(440, 300))
+  scene.onPointerMove(pointerEvent(450, 300))
+  current = canvas.getEntity(aligned.id)!.toObject() as typeof aligned
+  expect(current.end).toEqual([50, 0])
+  expect(current.start).toEqual([0, 0])
+  scene.onPointerUp(pointerEvent(450, 300))
+
+  // Linear dimensions keep their axis while their definition points move.
+  canvas.setSelectedIds([linear.id])
+  scene.onPointerMove(pointerEvent(400, 300))
+  scene.onPointerDown(pointerEvent(400, 300))
+  scene.onPointerMove(pointerEvent(410, 290))
+  const linearCurrent = canvas.getEntity(linear.id)!.toObject() as typeof linear
+  expect(linearCurrent.start).toEqual([10, 10])
+  expect(linearCurrent.axis).toBe('horizontal')
+  expect(linearCurrent.dimensionLinePoint).toEqual([20, 10])
+  scene.onPointerUp(pointerEvent(410, 290))
+
+  // Angular radius grip at the 45° arc midpoint.
+  canvas.setSelectedIds([angular.id])
+  const radiusGrip = angularGrips[3]!.point
+  const radiusScreen: [number, number] = [
+    400 + radiusGrip[0],
+    300 - radiusGrip[1],
+  ]
+  scene.onPointerMove(pointerEvent(radiusScreen[0], radiusScreen[1]))
+  expect(scene.host.style.cursor).toBe('grab')
+  scene.onPointerDown(pointerEvent(radiusScreen[0], radiusScreen[1]))
+  scene.onPointerMove(pointerEvent(radiusScreen[0], radiusScreen[1] - 10))
+  let angularCurrent = canvas
+    .getEntity(angular.id)!
+    .toObject() as typeof angular
+  expect(angularCurrent.radius).toBeCloseTo(
+    Math.hypot(radiusGrip[0], radiusGrip[1] + 10),
+    9,
+  )
+  expect(angularCurrent.center).toEqual([0, 0])
+  expect(angularCurrent.start).toEqual([20, 0])
+  expect(angularCurrent.end).toEqual([0, 20])
+  scene.onKeyDown(draftingKey('Escape'))
+  scene.onPointerUp(pointerEvent(radiusScreen[0], radiusScreen[1] - 10))
+
+  // Center definition grip at CAD [0, 0] -> screen [400, 300]; drag to CAD [10, 10].
+  scene.onPointerMove(pointerEvent(400, 300))
+  scene.onPointerDown(pointerEvent(400, 300))
+  scene.onPointerMove(pointerEvent(410, 290))
+  angularCurrent = canvas.getEntity(angular.id)!.toObject() as typeof angular
+  expect(angularCurrent.center).toEqual([10, 10])
+  expect(angularCurrent.start).toEqual([20, 0])
+  expect(angularCurrent.end).toEqual([0, 20])
+  expect(angularCurrent.radius).toBe(20)
+  scene.onKeyDown(draftingKey('Escape'))
+  scene.onPointerUp(pointerEvent(410, 290))
+
+  // End definition grip at CAD [0, 20] -> screen [400, 280].
+  scene.onPointerMove(pointerEvent(400, 280))
+  scene.onPointerDown(pointerEvent(400, 280))
+  scene.onPointerMove(pointerEvent(380, 280))
+  angularCurrent = canvas.getEntity(angular.id)!.toObject() as typeof angular
+  expect(angularCurrent.end).toEqual([-20, 20])
+  expect(angularCurrent.center).toEqual([0, 0])
+  expect(angularCurrent.start).toEqual([20, 0])
+  scene.onPointerUp(pointerEvent(380, 280))
+  canvas.destroy()
+})
+
+test('block instances expose one merged-center grip and translate atomically', () => {
+  const first = makeLine('block-grip-first', [-40, 0], [40, 0], '块线一')
+  const second = makeLine('block-grip-second', [-40, 20], [40, 20], '块线二')
+  const { canvas } = mount({
+    entities: [first, second],
+    viewport: { center: [0, 0], zoom: 1 },
+    entityRenderer: filledShapeRenderer,
+  })
+  const scene = internals(canvas)
+  canvas.createBlock('GRIP-BLOCK', [first.id, second.id], [0, 0])
+  const instance = canvas.insertBlock('GRIP-BLOCK', [100, 0])
+  const [firstId, secondId] = instance.entityIds as [string, string]
+  const dragEvents: {
+    delta: number[]
+    affectedIds: string[]
+    grip: { kind: string; point: number[] } | undefined
+  }[] = []
+  canvas.on('drag', (event) => {
+    dragEvents.push({
+      delta: [...event.delta],
+      affectedIds: [...event.affectedIds],
+      grip: event.grip
+        ? { kind: event.grip.kind, point: [...event.grip.point] }
+        : undefined,
+    })
+  })
+  canvas.setSelectedIds([firstId])
+  const grips = selectedGripList(canvas)
+  expect(grips).toHaveLength(1)
+  expect(grips[0]).toEqual({ kind: 'move', point: [100, 10] })
+
+  // Member endpoints are not grips inside a block instance.
+  scene.onPointerMove(pointerEvent(460, 300))
+  expect(scene.host.style.cursor).toBe('pointer')
+  scene.onPointerDown(pointerEvent(460, 300))
+  scene.onPointerMove(pointerEvent(470, 290))
+  expect(scene.draggingIds.size).toBe(0)
+  scene.onPointerUp(pointerEvent(470, 290))
+
+  // The single move grip sits at the merged bounds center [100, 10].
+  scene.onPointerMove(pointerEvent(500, 290))
+  expect(scene.host.style.cursor).toBe('grab')
+  scene.onPointerDown(pointerEvent(500, 290))
+  scene.onPointerMove(pointerEvent(510, 280))
+  const movedFirst = canvas.getEntity(firstId)!.toObject() as typeof first
+  const movedSecond = canvas.getEntity(secondId)!.toObject() as typeof second
+  expect(movedFirst.start).toEqual([70, 10])
+  expect(movedFirst.end).toEqual([150, 10])
+  expect(movedSecond.start).toEqual([70, 30])
+  expect(movedSecond.end).toEqual([150, 30])
+  expect(dragEvents.at(-1)).toEqual({
+    delta: [10, 10],
+    affectedIds: [firstId, secondId],
+    grip: { kind: 'move', point: [100, 10] },
+  })
+  scene.onPointerUp(pointerEvent(510, 280))
+  canvas.destroy()
+})
+
+test('a group with a non-draggable member exposes no grip', () => {
+  const first = makeLine('group-blocked-first', [-40, 0], [40, 0], '组内一')
+  const second = draftingEntity('group-blocked-second', {
+    type: 'line',
+    start: [-40, 20],
+    end: [40, 20],
+    interaction: { drag: false },
+  })
+  const { canvas } = mount({
+    entities: [first, second] as never,
+    viewport: { center: [0, 0], zoom: 1 },
+    entityRenderer: filledShapeRenderer,
+  })
+  const scene = internals(canvas)
+  canvas.group([first.id, second.id])
+  canvas.setSelectedIds([first.id])
+  expect(selectedGripList(canvas)).toHaveLength(0)
+  scene.onPointerMove(pointerEvent(400, 290))
+  scene.onPointerDown(pointerEvent(400, 290))
+  scene.onPointerMove(pointerEvent(410, 280))
+  expect(scene.draggingIds.size).toBe(0)
+  scene.onPointerUp(pointerEvent(410, 280))
+  expect(
+    (canvas.getEntity(first.id)!.toObject() as typeof first).start,
+  ).toEqual([-40, 0])
+  canvas.destroy()
+})
+
+test('drafting options API reads, updates and never persists into documents', () => {
+  const { canvas } = mount({
+    entities: [],
+    viewport: { center: [0, 0], zoom: 1 },
+    drafting: { objectSnapEnabled: true },
+  })
+  expect(canvas.getDraftingOptions()).toEqual({
+    objectSnapEnabled: true,
+    orthoEnabled: false,
+  })
+  const changes: {
+    type: string
+    objectSnapEnabled: boolean
+    orthoEnabled: boolean
+    originalEvent: KeyboardEvent | null
+  }[] = []
+  canvas.on('draftingChange', (event) => {
+    changes.push({
+      type: event.type,
+      objectSnapEnabled: event.objectSnapEnabled,
+      orthoEnabled: event.orthoEnabled,
+      originalEvent: event.originalEvent,
+    })
+  })
+  canvas.setDraftingOptions({ orthoEnabled: true })
+  expect(canvas.getDraftingOptions()).toEqual({
+    objectSnapEnabled: true,
+    orthoEnabled: true,
+  })
+  expect(changes).toEqual([
+    {
+      type: 'draftingChange',
+      objectSnapEnabled: true,
+      orthoEnabled: true,
+      originalEvent: null,
+    },
+  ])
+  // Same values or an empty patch never emit another change.
+  canvas.setDraftingOptions({ orthoEnabled: true })
+  canvas.setDraftingOptions({})
+  expect(changes).toHaveLength(1)
+  // F3/F8 keyboard toggles stay in sync with the options getter.
+  internals(canvas).onKeyDown(draftingKey('F3'))
+  expect(canvas.getDraftingOptions()).toEqual({
+    objectSnapEnabled: false,
+    orthoEnabled: true,
+  })
+  expect(changes).toHaveLength(2)
+  expect(changes[1]!.originalEvent).not.toBeNull()
+  canvas.setDraftingOptions({ objectSnapEnabled: false, orthoEnabled: false })
+  expect(canvas.getDraftingOptions()).toEqual({
+    objectSnapEnabled: false,
+    orthoEnabled: false,
+  })
+  expect(changes).toHaveLength(3)
+  expect(changes[2]!.originalEvent).toBeNull()
+
+  for (const invalid of [null, 'snap', 3, []]) {
+    expect(() => canvas.setDraftingOptions(invalid as never)).toThrow(TypeError)
+  }
+  // Drafting state is session-only: never part of documents or JSON exports.
+  canvas.setDraftingOptions({ objectSnapEnabled: true, orthoEnabled: true })
+  expect(JSON.stringify(canvas.exportDocument())).not.toContain('orthoEnabled')
+  expect(JSON.stringify(canvas.exportDocument())).not.toContain(
+    'objectSnapEnabled',
+  )
+  expect(canvas.exportToJson()).not.toContain('orthoEnabled')
+  expect(canvas.exportToJson()).not.toContain('objectSnapEnabled')
+
+  // Clones start with both drafting modes off.
+  const cloneContainer = new FakeHTMLElement()
+  const clone = canvas.clone(cloneContainer as unknown as HTMLElement)
+  expect(clone.getDraftingOptions()).toEqual({
+    objectSnapEnabled: false,
+    orthoEnabled: false,
+  })
+  clone.destroy()
+
+  canvas.destroy()
+  expect(() => canvas.getDraftingOptions()).toThrow()
+  expect(() => canvas.setDraftingOptions({})).toThrow()
+  expect(() =>
+    mount({
+      entities: [],
+      drafting: { orthoEnabled: 'yes' as never },
+    }),
+  ).toThrow(TypeError)
 })
