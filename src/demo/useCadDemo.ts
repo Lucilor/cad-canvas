@@ -8,6 +8,7 @@ import {
 } from '../demo-data'
 import {
   CAD_COLOR_BY_BLOCK,
+  CAD_WORKBENCH_MENU_IDS,
   CadCanvas,
   parseCadDocument,
   rgbToHex,
@@ -20,9 +21,12 @@ import {
   type CadEntity,
   type CadPoint,
   type CadSelectionChangeEvent,
-  type CadSelectionMode,
+  type CadWorkbenchLocale,
   isCadResolvedContextMenuSeparatorData,
 } from '../index'
+import { inspectorTitles, type InspectorPanel } from './Sidebar'
+import { demoText } from './locale'
+import type { WorkbenchModules } from './workbenchModules'
 import {
   applyEntityStylePreset,
   createRegistry,
@@ -90,11 +94,6 @@ export interface PillState {
   visible: boolean
 }
 
-export interface Coordinates {
-  x: string
-  y: string
-}
-
 export interface ContextMenuState {
   data: CadContextMenuData
   x: number
@@ -119,12 +118,8 @@ export interface CadDemoActions {
   exportJson(): void
   importJson(file: File): void
   exportImage(): void
-  zoomIn(): void
-  zoomOut(): void
-  fitView(): void
   toggleObjectSnap(): void
   toggleOrtho(): void
-  toggleSelectionMode(): void
   invokeContextMenuAction(id: string): void
   dismissContextMenu(): void
 }
@@ -143,11 +138,8 @@ export interface CadDemoState {
   selectedBlockName: string
   dataFeedback: DataFeedback
   pill: PillState
-  coordinates: Coordinates
-  zoomPercent: number
   objectSnapEnabled: boolean
   orthoEnabled: boolean
-  selectionMode: CadSelectionMode
   importing: boolean
   contextMenu: ContextMenuState | null
 }
@@ -164,7 +156,16 @@ const HIDDEN_PILL: PillState = { text: '', visible: false }
  * imperative demo actions as a stable controller. React only renders the
  * chrome; Leafer remains the single source of truth for the drawing.
  */
-export function useCadDemo(): CadDemoModel {
+export function useCadDemo(
+  modules: WorkbenchModules,
+  openPanel: (panel: InspectorPanel) => void,
+  locale: CadWorkbenchLocale,
+  onModuleVisibilityChange: (
+    id: keyof WorkbenchModules,
+    visible: boolean,
+  ) => void,
+  theme: import('./workbenchTheme').DemoWorkbenchTheme,
+): CadDemoModel {
   const hostRef = useRef<HTMLDivElement | null>(null)
   const canvasRef = useRef<CadCanvas | null>(null)
   const registryRef = useRef<TargetRegistry>(createRegistry())
@@ -205,32 +206,77 @@ export function useCadDemo(): CadDemoModel {
     state: 'idle',
   })
   const [pill, setPill] = useState<PillState>(HIDDEN_PILL)
-  const [coordinates, setCoordinates] = useState<Coordinates>({
-    x: '—',
-    y: '—',
-  })
-  const [zoomPercent, setZoomPercent] = useState(100)
   const [objectSnapEnabled, setObjectSnapEnabled] = useState(false)
   const [orthoEnabled, setOrthoEnabled] = useState(false)
-  const [selectionMode, setSelectionMode] = useState<CadSelectionMode>('single')
   const [importing, setImporting] = useState(false)
   const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null)
 
+  const initialModules = useRef(modules)
+  const initialLocale = useRef(locale)
+  const renderTypeCaptionRef = useRef<HTMLSpanElement | null>(null)
+  const openPanelRef = useRef(openPanel)
+  const onModuleVisibilityChangeRef = useRef(onModuleVisibilityChange)
   useEffect(() => {
-    const host = hostRef.current
-    if (!host) return
+    openPanelRef.current = openPanel
+  }, [openPanel])
+  useEffect(() => {
+    onModuleVisibilityChangeRef.current = onModuleVisibilityChange
+  }, [onModuleVisibilityChange])
+
+  useEffect(() => {
+    const container = hostRef.current
+    if (!container) return
 
     const registry = createRegistry()
     registryRef.current = registry
 
     let canvas: CadCanvas
     try {
-      canvas = new CadCanvas(host, {
+      canvas = new CadCanvas(container, {
         entities: demoLayers.flatMap((layer) => layer.entities),
         layers: demoCadLayers,
         documentProperties: demoDocumentProperties,
-        background: '#0b111a',
+        background: '#f7f9fb',
         stateStyles: demoStateStyles,
+        ui: {
+          locale: initialLocale.current,
+          modules: {
+            menu: initialModules.current.ribbon,
+            inspector: initialModules.current.inspector,
+            statusBar: initialModules.current.statusBar,
+          },
+          onModuleVisibilityChange: (module, visible) => {
+            onModuleVisibilityChangeRef.current(
+              module === 'menu' ? 'ribbon' : module,
+              visible,
+            )
+          },
+          menus: [
+            {
+              id: 'demo',
+              label: ({ locale }) => demoText(locale, '工具', 'Tools'),
+              items: (Object.keys(inspectorTitles) as InspectorPanel[]).map(
+                (id) => ({
+                  id: `demo.${id}`,
+                  label: ({ locale }) =>
+                    demoText(
+                      locale,
+                      inspectorTitles[id][0],
+                      inspectorTitles[id][1],
+                    ),
+                  action: () => openPanelRef.current(id),
+                }),
+              ),
+            },
+          ],
+          menuOverrides: {
+            [CAD_WORKBENCH_MENU_IDS.fit]: {
+              action: ({ canvas }) => {
+                canvas.fitToView(FIT_PADDING)
+              },
+            },
+          },
+        },
       })
       canvas.fitToView(FIT_PADDING)
       syncTargetRegistry(registry, canvas.getEntities())
@@ -239,18 +285,39 @@ export function useCadDemo(): CadDemoModel {
       return
     }
     canvasRef.current = canvas
+    const doc = container.ownerDocument
+    const renderTypeField = doc.createElement('label')
+    renderTypeField.className = 'cad-inspector-field'
+    const renderTypeCaption = doc.createElement('span')
+    const renderTypeOutput = doc.createElement('output')
+    renderTypeCaption.textContent = demoText(
+      initialLocale.current,
+      '渲染类型',
+      'Render type',
+    )
+    renderTypeField.append(renderTypeCaption, renderTypeOutput)
+    renderTypeCaptionRef.current = renderTypeCaption
+    const removeRenderType = canvas.workbench?.addInspectorForm(
+      'entity',
+      renderTypeField,
+    )
+    function syncRenderType() {
+      const ids = canvas.getSelectedIds()
+      const entity = ids.length === 1 ? canvas.getEntity(ids[0]) : undefined
+      renderTypeField.hidden = !entity
+      const value = entity ? entityClassNames[entity.type] : ''
+      if (renderTypeOutput.value !== value) renderTypeOutput.value = value
+    }
+    const stopRenderTypeSelection = canvas.on('selectionChange', syncRenderType)
+    const stopRenderTypeEntities = canvas.on('entitiesChange', syncRenderType)
+    syncRenderType()
     setErrorMessage(null)
     setObjectSnapEnabled(canvas.getObjectSnapEnabled())
     setOrthoEnabled(canvas.getOrthoEnabled())
-    setSelectionMode(canvas.getSelectionMode())
     canvas.on('draftingChange', (event) => {
       setObjectSnapEnabled(event.objectSnapEnabled)
       setOrthoEnabled(event.orthoEnabled)
     })
-    canvas.on('selectionModeChange', (event) => {
-      setSelectionMode(event.selectionMode)
-    })
-
     // Reset every mirror of the previous instance (React StrictMode remounts).
     activeStylePresetRef.current = 'neon'
     activeDragIdRef.current = null
@@ -262,7 +329,6 @@ export function useCadDemo(): CadDemoModel {
     contextMenuRef.current = null
     setContextMenu(null)
 
-    let pendingViewportFrame: number | null = null
     let disposed = false
 
     function chooseTarget(id: string): void {
@@ -320,10 +386,6 @@ export function useCadDemo(): CadDemoModel {
     function closeContextMenu(): void {
       contextMenuRef.current = null
       setContextMenu(null)
-    }
-
-    function refreshViewport(): void {
-      setZoomPercent(Math.round(canvas.getViewport().zoom * 100))
     }
 
     function setStatus(entity: CadEntity, detail: string): void {
@@ -438,12 +500,10 @@ export function useCadDemo(): CadDemoModel {
         center: viewport.center,
         zoom: viewport.zoom * factor,
       })
-      refreshViewport()
     }
 
     function fitVisible(): void {
       canvas.fitToView(FIT_PADDING)
-      refreshViewport()
     }
 
     function getTransformTarget(): TransformTarget {
@@ -1186,16 +1246,9 @@ export function useCadDemo(): CadDemoModel {
         void importJsonFile(file)
       },
       exportImage: exportPngImage,
-      zoomIn: () => zoomBy(1.25),
-      zoomOut: () => zoomBy(0.8),
-      fitView: fitVisible,
       toggleObjectSnap: () =>
         canvas.setObjectSnapEnabled(!canvas.getObjectSnapEnabled()),
       toggleOrtho: () => canvas.setOrthoEnabled(!canvas.getOrthoEnabled()),
-      toggleSelectionMode: () =>
-        canvas.setSelectionMode(
-          canvas.getSelectionMode() === 'multiple' ? 'single' : 'multiple',
-        ),
       invokeContextMenuAction: (id) => {
         const menu = contextMenuRef.current
         if (!menu) return
@@ -1228,38 +1281,11 @@ export function useCadDemo(): CadDemoModel {
     })
     bindCanvasEvents()
     syncLayers()
-    refreshViewport()
     const defaultTarget = registry.targetById.get(selectedTargetIdRef.current)
     if (defaultTarget) {
       setStatus(defaultTarget.entity, '已选中 · 拖动夹点编辑')
     }
     setActions(controller)
-
-    const onWheel = (): void => {
-      if (pendingViewportFrame !== null) return
-      pendingViewportFrame = requestAnimationFrame(() => {
-        pendingViewportFrame = null
-        if (!disposed) refreshViewport()
-      })
-    }
-    host.addEventListener('wheel', onWheel, { passive: true, capture: true })
-    window.addEventListener('pointerup', refreshViewport, { passive: true })
-    const onPointerMove = (event: PointerEvent): void => {
-      const rect = host.getBoundingClientRect()
-      const cadPoint = canvas.screenToCad({
-        x: event.clientX - rect.left,
-        y: event.clientY - rect.top,
-      })
-      setCoordinates({
-        x: formatCoordinate(cadPoint[0]),
-        y: formatCoordinate(cadPoint[1]),
-      })
-    }
-    const onPointerLeave = (): void => {
-      setCoordinates({ x: '—', y: '—' })
-    }
-    host.addEventListener('pointermove', onPointerMove)
-    host.addEventListener('pointerleave', onPointerLeave)
 
     const onKeyDown = (event: KeyboardEvent): void => {
       if (
@@ -1275,6 +1301,8 @@ export function useCadDemo(): CadDemoModel {
         target instanceof HTMLInputElement ||
         target instanceof HTMLTextAreaElement ||
         target instanceof HTMLSelectElement ||
+        (target instanceof Element &&
+          target.closest('.cad-workbench-chrome')) ||
         (target instanceof HTMLElement && target.isContentEditable)
       ) {
         return
@@ -1294,24 +1322,50 @@ export function useCadDemo(): CadDemoModel {
 
     return () => {
       disposed = true
-      host.removeEventListener('wheel', onWheel, true)
-      window.removeEventListener('pointerup', refreshViewport)
-      host.removeEventListener('pointermove', onPointerMove)
-      host.removeEventListener('pointerleave', onPointerLeave)
       window.removeEventListener('keydown', onKeyDown)
-      if (pendingViewportFrame !== null) {
-        cancelAnimationFrame(pendingViewportFrame)
-        pendingViewportFrame = null
-      }
       if (pillTimerRef.current !== null) {
         window.clearTimeout(pillTimerRef.current)
         pillTimerRef.current = null
       }
+      stopRenderTypeSelection()
+      stopRenderTypeEntities()
+      removeRenderType?.()
+      renderTypeCaptionRef.current = null
       canvasRef.current = null
       contextMenuRef.current = null
       canvas.destroy()
     }
   }, [])
+
+  useEffect(() => {
+    canvasRef.current?.workbench?.setModuleVisible('menu', modules.ribbon)
+    canvasRef.current?.workbench?.setModuleVisible(
+      'inspector',
+      modules.inspector,
+    )
+    canvasRef.current?.workbench?.setModuleVisible(
+      'statusBar',
+      modules.statusBar,
+    )
+  }, [modules.ribbon, modules.inspector, modules.statusBar])
+
+  useEffect(() => {
+    canvasRef.current?.workbench?.setLocale(locale)
+    if (renderTypeCaptionRef.current) {
+      renderTypeCaptionRef.current.textContent = demoText(
+        locale,
+        '渲染类型',
+        'Render type',
+      )
+    }
+  }, [locale])
+
+  useEffect(() => {
+    canvasRef.current?.workbench?.setTheme({
+      colorScheme: theme.colorScheme,
+      colors: theme.accent ? { accent: theme.accent } : {},
+    })
+  }, [theme])
 
   return {
     hostRef,
@@ -1329,11 +1383,8 @@ export function useCadDemo(): CadDemoModel {
     selectedBlockName,
     dataFeedback,
     pill,
-    coordinates,
-    zoomPercent,
     objectSnapEnabled,
     orthoEnabled,
-    selectionMode,
     importing,
     contextMenu,
   }

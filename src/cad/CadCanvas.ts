@@ -49,6 +49,7 @@ import {
 import { createCadUuid, readCadCloneOptions, readCadId } from './ids'
 import { CadDocumentError } from './errors'
 import { CadEventEmitter } from './events'
+import { mountCadWorkbench, type CadWorkbench } from './workbench'
 import {
   cloneInteractionConfig,
   isEntityInteractionEnabled,
@@ -786,6 +787,8 @@ interface CadEntityView {
  */
 export class CadCanvas {
   private readonly host: HTMLDivElement
+  private readonly root: HTMLDivElement
+  private readonly workbenchMount?: ReturnType<typeof mountCadWorkbench>
   private readonly leafer: Leafer
   private readonly viewportLayer: Group
   private readonly worldLayer: Group
@@ -849,6 +852,10 @@ export class CadCanvas {
     }
     if (!isRecord(options)) {
       throw new TypeError('CadCanvas options must be an object')
+    }
+    const ui = options.ui
+    if (ui !== undefined && typeof ui !== 'boolean' && !isRecord(ui)) {
+      throw new TypeError('CadCanvas ui must be a boolean or an object')
     }
     if (
       options.background !== undefined &&
@@ -936,7 +943,15 @@ export class CadCanvas {
     host.style.touchAction = 'none'
     host.style.backgroundColor = background
 
-    container.appendChild(host)
+    const hasUi = ui === true || (ui !== undefined && ui !== false)
+    const root = hasUi ? document.createElement('div') : host
+    if (hasUi) {
+      root.className = 'cad-workbench-shell'
+      root.style.width = '100%'
+      root.style.height = '100%'
+      root.append(host)
+    }
+    container.appendChild(root)
     const size = measureHost(host)
 
     let leafer: Leafer
@@ -973,11 +988,12 @@ export class CadCanvas {
         },
       })
     } catch (error) {
-      host.remove()
+      root.remove()
       throw error
     }
 
     this.host = host
+    this.root = root
     this.leafer = leafer
     this._id = id
     this._documentProperties = documentProperties
@@ -1013,11 +1029,22 @@ export class CadCanvas {
     this.lastViewport = this.getViewport()
     try {
       this.renderEntities()
+      if (ui === true || (ui !== undefined && ui !== false)) {
+        this.workbenchMount = mountCadWorkbench(
+          root,
+          host,
+          this,
+          () => this.getVisibleSceneBounds(),
+          ui === true ? {} : ui,
+        )
+        this.handleHostResize()
+      }
     } catch (error) {
       // A custom renderer can throw or return an invalid value during the
       // first render. Do not leave an owned host behind in that case.
+      this.workbenchMount?.destroy()
       leafer.destroy(true)
-      host.remove()
+      root.remove()
       throw error
     }
 
@@ -1046,6 +1073,11 @@ export class CadCanvas {
       this.handleHostResize()
     })
     this.resizeObserver.observe(host)
+  }
+
+  /** Screen-space menus and inspector, when enabled through `options.ui`. */
+  get workbench(): CadWorkbench | undefined {
+    return this.workbenchMount
   }
 
   /** Stable id of this canvas document. A UUID is generated when omitted. */
@@ -2692,14 +2724,18 @@ export class CadCanvas {
     )
   }
 
-  /** Fits all visible entities into the canvas, preserving aspect ratio. */
-  fitToView(padding = 32): void {
-    this.assertAlive()
-    const bounds = getSceneBounds(
+  private getVisibleSceneBounds(): CadBounds | null {
+    return getSceneBounds(
       this.entities
         .filter((entity) => this.isEntityRendered(entity))
         .map((entity) => entity.toObject()),
     )
+  }
+
+  /** Fits all visible entities into the canvas, preserving aspect ratio. */
+  fitToView(padding = 32): void {
+    this.assertAlive()
+    const bounds = this.getVisibleSceneBounds()
     if (bounds === null) {
       // Nothing visible to fit: keep the current viewport instead of jumping to the origin.
       return
@@ -2801,10 +2837,11 @@ export class CadCanvas {
       this.marqueePreview = null
       this.selection.clear()
       this.clipboard = null
+      this.workbenchMount?.destroy()
       this.eventEmitter.clear()
       this.resizeObserver.disconnect()
       this.leafer.destroy(true)
-      this.host.remove()
+      this.root.remove()
     }
   }
 
@@ -4733,6 +4770,16 @@ export class CadCanvas {
   }
 
   private readonly onKeyDown = (event: KeyboardEvent): void => {
+    if (
+      event
+        .composedPath?.()
+        .some(
+          (target) =>
+            target instanceof HTMLElement &&
+            target.classList.contains('cad-workbench-chrome'),
+        )
+    )
+      return
     const gesture = this.gesture
     const active =
       gesture !== null &&

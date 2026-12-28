@@ -1,0 +1,718 @@
+import type { CadCanvas } from './CadCanvas'
+import { serializeCadColor } from './color'
+import type { CadEntity } from './entities/CadEntity'
+import type { CadEntityData, CadPoint } from './types'
+import type { CadWorkbenchLocale } from './workbenchLocale'
+
+export interface CadInspectorContext {
+  readonly canvas: CadCanvas
+  /** Detached snapshot of the selected entity. */
+  readonly entity: CadEntity
+  readonly editable: boolean
+  /** Locale of the built-in inspector; custom fields may use it for their own labels. */
+  readonly locale: CadWorkbenchLocale
+  /** Update the entity if it is still selected and its layer is unlocked. */
+  update(transform: (data: CadEntityData) => CadEntityData): boolean
+}
+
+export interface CadInspectorField {
+  id: string
+  /** Return a custom control or section, or null if it does not apply. */
+  render(context: CadInspectorContext): HTMLElement | null
+}
+
+const inspectorText = {
+  en: {
+    entities: {
+      line: 'Line',
+      polyline: 'Polyline',
+      spline: 'Spline',
+      circle: 'Circle',
+      arc: 'Arc',
+      ellipse: 'Ellipse',
+      mtext: 'Multiline text',
+      dimension: 'Dimension',
+    },
+    dimensions: { aligned: 'Aligned', linear: 'Linear', angular: 'Angular' },
+    dimensionLabel: (type: string, subtype: string) => `${type} (${subtype})`,
+    noSelection: 'Select an entity to view its details.',
+    multipleSelection: (count: number) =>
+      `${count} entities selected. Select one entity to view its details.`,
+    details: 'Entity details',
+    general: 'General',
+    type: 'Type',
+    id: 'Entity ID',
+    block: 'Block',
+    lockedLayer: (name: string) => `${name} (locked)`,
+    layer: 'Layer',
+    color: 'Color',
+    colorHint: 'Hex, ACI 0–256, ByLayer or ByBlock. Leave blank for default.',
+    visible: 'Visible',
+    strokeWidth: 'Stroke width (px)',
+    geometry: 'Geometry',
+    start: 'Start',
+    end: 'End',
+    center: 'Center',
+    radius: 'Radius',
+    startAngle: 'Start angle (°)',
+    endAngle: 'End angle (°)',
+    radiusX: 'X radius',
+    radiusY: 'Y radius',
+    rotation: 'Rotation (°)',
+    position: 'Position',
+    text: 'Text',
+    height: 'Height',
+    wrapWidth: 'Wrap width',
+    points: 'Points',
+    pointsHint: 'Enter one X, Y pair per line.',
+    closed: 'Closed',
+    dimensionLine: 'Dimension line',
+    displayText: 'Display text',
+    invalidValue: 'Enter a valid value.',
+    multilineHint: 'Press Shift+Enter to insert a line break.',
+    readOnly: 'This entity is on a locked layer. Its details are read-only.',
+    chooseUnlockedLayer: 'Choose an unlocked layer.',
+    entityTypeChanged:
+      'The entity type has changed. Reopen its details before editing.',
+    custom: 'Custom fields',
+    invalidPoint: (line: number) =>
+      `Points: enter two finite coordinates on line ${line}.`,
+  },
+  'zh-CN': {
+    entities: {
+      line: '直线',
+      polyline: '多段线',
+      spline: '样条曲线',
+      circle: '圆',
+      arc: '圆弧',
+      ellipse: '椭圆',
+      mtext: '多行文字',
+      dimension: '标注',
+    },
+    dimensions: { aligned: '对齐', linear: '线性', angular: '角度' },
+    dimensionLabel: (type: string, subtype: string) => `${type}（${subtype}）`,
+    noSelection: '请选择一个实体查看详情。',
+    multipleSelection: (count: number) =>
+      `已选择 ${count} 个实体。请选择单个实体查看详情。`,
+    details: '实体详情',
+    general: '常规',
+    type: '类型',
+    id: '实体 ID',
+    block: '块',
+    lockedLayer: (name: string) => `${name}（已锁定）`,
+    layer: '图层',
+    color: '颜色',
+    colorHint:
+      '可输入十六进制颜色、ACI 0–256、ByLayer 或 ByBlock。留空则使用默认值。',
+    visible: '可见',
+    strokeWidth: '线宽（像素）',
+    geometry: '几何',
+    start: '起点',
+    end: '终点',
+    center: '中心',
+    radius: '半径',
+    startAngle: '起始角（°）',
+    endAngle: '终止角（°）',
+    radiusX: 'X 向半径',
+    radiusY: 'Y 向半径',
+    rotation: '旋转角（°）',
+    position: '位置',
+    text: '文字',
+    height: '高度',
+    wrapWidth: '换行宽度',
+    points: '坐标点',
+    pointsHint: '每行输入一组 X、Y 坐标，并用英文逗号分隔。',
+    closed: '闭合',
+    dimensionLine: '尺寸线',
+    displayText: '显示文字',
+    invalidValue: '请输入有效值。',
+    multilineHint: '按 Shift+Enter 插入换行。',
+    readOnly: '此实体所在的图层已锁定，详情仅供查看。',
+    chooseUnlockedLayer: '请选择未锁定的图层。',
+    entityTypeChanged: '实体类型已更改，请重新打开详情后再编辑。',
+    custom: '自定义字段',
+    invalidPoint: (line: number) =>
+      `坐标点：请在第 ${line} 行输入两个有限数值。`,
+  },
+} satisfies Record<
+  CadWorkbenchLocale,
+  {
+    entities: Record<CadEntityData['type'], string>
+    dimensions: Record<
+      Extract<CadEntityData, { type: 'dimension' }>['dimensionType'],
+      string
+    >
+  } & Record<string, unknown>
+>
+
+type Control = HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement
+type ControlValue = string | boolean
+interface InspectorForm {
+  schema: string
+  node: HTMLFormElement
+  notice: HTMLParagraphElement
+  bindings: Map<
+    string,
+    { initial: ControlValue; sync(value: ControlValue): void }
+  >
+}
+const views = new WeakMap<
+  HTMLElement,
+  {
+    canvas: CadCanvas
+    prefix: string
+    signature: string
+    id: string | undefined
+    fields: readonly CadInspectorField[]
+    form?: InspectorForm
+  }
+>()
+let nextId = 0
+
+/** Render the right-hand single-entity details and extension fields. */
+export function renderCadInspector(
+  root: HTMLElement,
+  canvas: CadCanvas,
+  fields: readonly CadInspectorField[],
+  report: (error: unknown) => void,
+  force = false,
+  locale: CadWorkbenchLocale = 'en',
+): void {
+  const doc = root.ownerDocument
+  const text = inspectorText[locale]
+  const ids = canvas.getSelectedIds()
+  const entity = ids.length === 1 ? canvas.getEntity(ids[0]) : undefined
+  const data = entity?.toObject()
+  const layers = entity ? canvas.getLayers() : []
+  const signature = JSON.stringify([
+    locale,
+    ids,
+    data,
+    layers.map(({ name, locked }) => [name, locked]),
+  ])
+  const previous = views.get(root)
+  if (
+    !force &&
+    previous?.canvas === canvas &&
+    previous.signature === signature &&
+    previous.fields.length === fields.length &&
+    previous.fields.every((field, index) => field === fields[index]) &&
+    root.childElementCount > 0
+  )
+    return
+  const prefix = previous?.prefix ?? `cad-inspector-${++nextId}`
+  const view = {
+    canvas,
+    prefix,
+    signature,
+    id: entity?.id,
+    fields: [...fields],
+  } as NonNullable<ReturnType<typeof views.get>>
+  views.set(root, view)
+  root.lang = locale
+
+  if (!entity || !data) {
+    const message = doc.createElement('p')
+    message.textContent =
+      ids.length > 1 ? text.multipleSelection(ids.length) : text.noSelection
+    root.replaceChildren(message)
+    return
+  }
+
+  const editable = !layers.find((layer) => layer.name === entity.layer)?.locked
+  let form = doc.createElement('form')
+  form.setAttribute('aria-label', text.details)
+  form.autocomplete = 'off'
+  const bindings: InspectorForm['bindings'] = new Map()
+
+  function group(label: string, parent: HTMLElement | DocumentFragment) {
+    const fieldset = doc.createElement('fieldset')
+    const legend = doc.createElement('legend')
+    legend.textContent = label
+    fieldset.append(legend)
+    parent.append(fieldset)
+    return fieldset
+  }
+
+  function bind(
+    parent: HTMLElement,
+    key: string,
+    title: string,
+    control: Control,
+    hint?: string,
+    checkbox = false,
+  ) {
+    control.id = `${prefix}-${key}`
+    control.name = key
+    const row = doc.createElement('div')
+    row.className = checkbox
+      ? 'cad-inspector-field cad-inspector-check'
+      : 'cad-inspector-field'
+    const label = doc.createElement('label')
+    label.htmlFor = control.id
+    label.textContent = title
+    if (checkbox) row.append(control, label)
+    else row.append(label, control)
+    if (hint) {
+      const description = doc.createElement('small')
+      description.id = `${control.id}-hint`
+      description.className = 'cad-inspector-hint'
+      description.textContent = hint
+      control.setAttribute('aria-describedby', description.id)
+      row.insertBefore(description, control)
+    }
+    parent.append(row)
+  }
+
+  function input(
+    parent: HTMLElement,
+    key: string,
+    title: string,
+    value: string,
+    readOnly = !editable,
+    hint?: string,
+  ) {
+    const control = doc.createElement('input')
+    control.readOnly = readOnly
+    control.value = value
+    bind(parent, key, title, control, hint)
+    return control
+  }
+
+  function track<T>(
+    control: Control,
+    read: () => T,
+    apply: (next: CadEntityData, value: T) => void,
+  ) {
+    const select = control.tagName === 'SELECT'
+    const multiline = control.tagName === 'TEXTAREA'
+    const check =
+      control.tagName === 'INPUT' &&
+      (control as HTMLInputElement).type === 'checkbox'
+        ? (control as HTMLInputElement)
+        : undefined
+    const raw = () => (check ? check.checked : control.value)
+    let baseline = raw()
+    let rejected: ControlValue | undefined
+    function write(value: ControlValue) {
+      if (check) check.checked = value === true
+      else control.value = String(value)
+    }
+    function commit() {
+      const current = raw()
+      if (current === rejected) return
+      if (!control.validity.valid) {
+        control.setAttribute('aria-invalid', 'true')
+        notice.textContent = control.validationMessage || text.invalidValue
+        rejected = current
+        return
+      }
+      if (current === baseline) return
+      const success = context.update((next) => {
+        if (
+          next.type !== data?.type ||
+          (next.type === 'dimension' &&
+            data.type === 'dimension' &&
+            next.dimensionType !== data.dimensionType)
+        )
+          throw new Error(text.entityTypeChanged)
+        apply(next, read())
+        return next
+      })
+      if (success) baseline = current
+      else {
+        rejected = current
+        control.setAttribute('aria-invalid', 'true')
+        if (select || check) write(baseline)
+      }
+    }
+    bindings.set(control.name, {
+      initial: baseline,
+      sync(next) {
+        if (
+          baseline === raw() &&
+          !control.validity.badInput &&
+          next !== baseline
+        )
+          write(next)
+        baseline = next
+      },
+    })
+    if (!editable) return
+    control.addEventListener('input', () => {
+      rejected = undefined
+      control.removeAttribute('aria-invalid')
+      notice.textContent = ''
+    })
+    if (select || check) control.addEventListener('change', commit)
+    else {
+      control.addEventListener('blur', commit)
+      control.addEventListener('keydown', (event) => {
+        const key = event as KeyboardEvent
+        if (
+          key.key !== 'Enter' ||
+          key.isComposing ||
+          key.keyCode === 229 ||
+          (multiline && key.shiftKey)
+        )
+          return
+        key.preventDefault()
+        commit()
+      })
+    }
+  }
+
+  function number(
+    parent: HTMLElement,
+    key: string,
+    title: string,
+    value: number | undefined,
+    apply: (next: CadEntityData, value: number | undefined) => void,
+    optional = false,
+  ) {
+    const control = doc.createElement('input')
+    control.type = 'number'
+    control.step = 'any'
+    control.required = !optional
+    control.value = value === undefined ? '' : String(value)
+    control.readOnly = !editable
+    bind(parent, key, title, control)
+    track(
+      control,
+      () => (control.value === '' ? undefined : control.valueAsNumber),
+      apply,
+    )
+  }
+
+  function checkbox(
+    parent: HTMLElement,
+    key: string,
+    title: string,
+    value: boolean,
+    apply: (next: CadEntityData, value: boolean) => void,
+  ) {
+    const control = doc.createElement('input')
+    control.type = 'checkbox'
+    control.checked = value
+    control.disabled = !editable
+    bind(parent, key, title, control, undefined, true)
+    track(control, () => control.checked, apply)
+  }
+
+  const general = group(text.general, form)
+  const typeName =
+    data.type === 'dimension'
+      ? text.dimensionLabel(
+          text.entities.dimension,
+          text.dimensions[data.dimensionType],
+        )
+      : text.entities[data.type]
+  input(general, 'type', text.type, typeName, true)
+  input(general, 'id', text.id, entity.id, true)
+  if (entity.blockName)
+    input(general, 'block', text.block, entity.blockName, true)
+  const layer = doc.createElement('select')
+  for (const item of layers) {
+    const option = doc.createElement('option')
+    option.value = item.name
+    option.textContent = item.locked ? text.lockedLayer(item.name) : item.name
+    option.disabled = item.locked && item.name !== entity.layer
+    layer.append(option)
+  }
+  layer.value = entity.layer
+  layer.disabled = !editable
+  bind(general, 'layer', text.layer, layer)
+  track(
+    layer,
+    () => layer.value,
+    (next, value) => {
+      next.layer = value
+    },
+  )
+  const initialColor =
+    entity.color === undefined ? '' : String(serializeCadColor(entity.color))
+  const color = input(
+    general,
+    'color',
+    text.color,
+    initialColor,
+    !editable,
+    text.colorHint,
+  )
+  color.spellcheck = false
+  track(
+    color,
+    () => color.value.trim(),
+    (next, value) => {
+      if (value === '') delete next.color
+      else next.color = /^\d+$/.test(value) ? Number(value) : value
+    },
+  )
+  checkbox(general, 'visible', text.visible, entity.visible, (next, value) => {
+    next.visible = value
+  })
+  number(
+    general,
+    'stroke-width',
+    text.strokeWidth,
+    data.style?.strokeWidth,
+    (next, value) => {
+      const style = { ...next.style }
+      if (value === undefined) delete style.strokeWidth
+      else style.strokeWidth = value
+      if (Object.keys(style).length === 0) delete next.style
+      else next.style = style
+    },
+    true,
+  )
+
+  const geometry = group(text.geometry, form)
+  function numeric(
+    key: string,
+    title: string,
+    value: number | undefined,
+    optional = false,
+  ) {
+    number(
+      geometry,
+      key,
+      title,
+      value,
+      (next, edited) => {
+        if (edited === undefined) Reflect.deleteProperty(next, key)
+        else Object.assign(next, { [key]: edited })
+      },
+      optional,
+    )
+  }
+  function point(key: string, title: string, value: CadPoint) {
+    for (const [index, axis] of ['X', 'Y'].entries()) {
+      number(
+        geometry,
+        `${key}-${axis.toLowerCase()}`,
+        `${title} ${axis}`,
+        value[index],
+        (next, edited) => {
+          if (edited !== undefined)
+            (Reflect.get(next, key) as CadPoint)[index] = edited
+        },
+      )
+    }
+  }
+  function textarea(
+    key: string,
+    title: string,
+    value: string,
+    apply: (next: CadEntityData, value: string) => void,
+    hint?: string,
+  ) {
+    const control = doc.createElement('textarea')
+    control.rows = hint ? 4 : 2
+    control.value = value
+    control.readOnly = !editable
+    bind(
+      geometry,
+      key,
+      title,
+      control,
+      hint ? `${hint} ${text.multilineHint}` : text.multilineHint,
+    )
+    track(control, () => control.value, apply)
+  }
+
+  switch (data.type) {
+    case 'line':
+      point('start', text.start, data.start)
+      point('end', text.end, data.end)
+      break
+    case 'arc':
+    case 'circle':
+      point('center', text.center, data.center)
+      numeric('radius', text.radius, data.radius)
+      if (data.type === 'arc') {
+        numeric('startAngle', text.startAngle, data.startAngle)
+        numeric('endAngle', text.endAngle, data.endAngle)
+      }
+      break
+    case 'ellipse':
+      point('center', text.center, data.center)
+      numeric('radiusX', text.radiusX, data.radiusX)
+      numeric('radiusY', text.radiusY, data.radiusY)
+      numeric('rotation', text.rotation, data.rotation, true)
+      break
+    case 'mtext':
+      point('position', text.position, data.position)
+      textarea('text', text.text, data.text, (next, value) => {
+        if (next.type === 'mtext') next.text = value
+      })
+      numeric('height', text.height, data.height)
+      numeric('width', text.wrapWidth, data.width, true)
+      numeric('rotation', text.rotation, data.rotation, true)
+      break
+    case 'polyline':
+    case 'spline':
+      textarea(
+        'points',
+        text.points,
+        data.points.map(([x, y]) => `${x}, ${y}`).join('\n'),
+        (next, value) => {
+          if (next.type === 'polyline' || next.type === 'spline')
+            next.points = readPoints(value, text.invalidPoint)
+        },
+        text.pointsHint,
+      )
+      checkbox(
+        geometry,
+        'closed',
+        text.closed,
+        data.closed ?? false,
+        (next, value) => {
+          if (next.type === 'polyline' || next.type === 'spline')
+            next.closed = value
+        },
+      )
+      break
+    case 'dimension':
+      point('start', text.start, data.start)
+      point('end', text.end, data.end)
+      if (data.dimensionType === 'angular') {
+        point('center', text.center, data.center)
+        numeric('radius', text.radius, data.radius)
+      } else {
+        point('dimensionLinePoint', text.dimensionLine, data.dimensionLinePoint)
+        if (data.dimensionType === 'linear')
+          numeric('rotation', text.rotation, data.rotation, true)
+      }
+      textarea(
+        'textOverride',
+        text.displayText,
+        data.textOverride ?? '',
+        (next, value) => {
+          if (next.type !== 'dimension') return
+          if (value) next.textOverride = value
+          else delete next.textOverride
+        },
+      )
+      break
+  }
+
+  let notice = doc.createElement('p')
+  notice.setAttribute('role', 'status')
+  if (!editable) notice.textContent = text.readOnly
+  form.append(notice)
+  form.addEventListener('submit', (event) => event.preventDefault())
+
+  const schema = JSON.stringify([
+    locale,
+    editable,
+    entity.blockName,
+    typeName,
+    layers.map(({ name, locked }) => [
+      name,
+      locked,
+      locked && name === entity.layer,
+    ]),
+  ])
+  const previousForm =
+    previous?.canvas === canvas && previous.id === entity.id
+      ? previous.form
+      : undefined
+  const reuseForm =
+    previousForm?.schema === schema && root.contains(previousForm.node)
+  if (reuseForm) {
+    for (const [key, binding] of bindings)
+      previousForm.bindings.get(key)?.sync(binding.initial)
+    form = previousForm.node
+    notice = previousForm.notice
+    view.form = previousForm
+  } else view.form = { schema, node: form, notice, bindings }
+
+  const context: CadInspectorContext = {
+    canvas,
+    entity,
+    editable,
+    locale,
+    update(transform) {
+      try {
+        if (!root.contains(form) || !editable) return false
+        const currentIds = canvas.getSelectedIds()
+        if (currentIds.length !== 1 || currentIds[0] !== entity.id) return false
+        const current = canvas.getEntity(entity.id)
+        if (!current || canvas.getLayer(current.layer)?.locked) return false
+        const existing = current.toObject()
+        const before = JSON.stringify(existing)
+        const next = transform(existing)
+        if (canvas.getLayer(next.layer ?? '0')?.locked)
+          throw new Error(text.chooseUnlockedLayer)
+        if (JSON.stringify(next) !== before)
+          canvas.updateEntity(current.id, next)
+        notice.textContent = ''
+        return true
+      } catch (error) {
+        notice.textContent =
+          error instanceof Error ? error.message : String(error)
+        report(error)
+        return false
+      }
+    },
+  }
+  const content = doc.createDocumentFragment()
+  if (fields.length > 0) {
+    const extensions = group(text.custom, content)
+    for (const field of fields) {
+      try {
+        const node = field.render(context)
+        if (!node) continue
+        const row = doc.createElement('div')
+        row.dataset.inspectorField = field.id
+        row.append(node)
+        extensions.append(row)
+      } catch (error) {
+        report(error)
+      }
+    }
+    if (extensions.children.length === 1) extensions.remove()
+  }
+
+  if (reuseForm) {
+    // Keep the form attached: replacing it on blur would steal focus from the next field.
+    for (const child of [...root.children]) if (child !== form) child.remove()
+    root.append(content)
+    return
+  }
+  content.prepend(form)
+
+  const active = (root.getRootNode() as Document | ShadowRoot).activeElement
+  const activeId =
+    active && root.contains(active) && active.id.startsWith(`${prefix}-`)
+      ? active.id
+      : undefined
+  root.replaceChildren(content)
+  if (previous?.id === entity.id && activeId) {
+    root
+      .querySelector<HTMLElement>(`#${activeId}`)
+      ?.focus({ preventScroll: true })
+  }
+}
+
+function readPoints(
+  value: string,
+  invalidPoint: (line: number) => string,
+): CadPoint[] {
+  return value
+    .trim()
+    .split(/\r?\n/)
+    .map((line, index) => {
+      const coordinates = line.split(',').map((part) => part.trim())
+      const [x, y] = coordinates.map(Number)
+      if (
+        coordinates.length !== 2 ||
+        coordinates.some((part) => part === '') ||
+        !Number.isFinite(x) ||
+        !Number.isFinite(y)
+      ) {
+        throw new Error(invalidPoint(index + 1))
+      }
+      return [x, y]
+    })
+}

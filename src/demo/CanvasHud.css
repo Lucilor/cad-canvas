@@ -1,0 +1,46 @@
+.canvas-hud,
+.canvas-hud__surface {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.canvas-hud {
+  z-index: 2;
+}
+
+.canvas-hud__control {
+  appearance: none;
+  position: absolute;
+  border: 0;
+  border-radius: 6px;
+  padding: 0;
+  background: transparent;
+  cursor: pointer;
+  pointer-events: auto;
+  touch-action: manipulation;
+  forced-color-adjust: none;
+}
+
+.canvas-hud__control:disabled {
+  pointer-events: none;
+}
+
+.canvas-hud__control:focus-visible {
+  outline: 2px solid #bce1ff;
+  outline-offset: -3px;
+}
+
+.canvas-hud__reader {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  border: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  clip-path: inset(50%);
+}

@@ -1,4 +1,37 @@
 export { CadCanvas } from './cad/CadCanvas'
+export type { CadWorkbenchLocale } from './cad/workbenchLocale'
+export type {
+  CadWorkbenchColors,
+  CadWorkbenchColorScheme,
+  CadWorkbenchTheme,
+} from './cad/workbenchTheme'
+export type {
+  CadWorkbench,
+  CadWorkbenchModule,
+  CadWorkbenchModuleOptions,
+  CadWorkbenchOptions,
+} from './cad/workbench'
+export type {
+  CadInspectorContext,
+  CadInspectorField,
+} from './cad/workbenchInspector'
+export type {
+  CadInspectorFormOptions,
+  CadInspectorTab,
+} from './cad/workbenchInspectorTabs'
+export {
+  CAD_WORKBENCH_MENU_IDS,
+  type CadMenuActionContext,
+  type CadMenuContext,
+  type CadMenuEntry,
+  type CadMenuGroup,
+  type CadMenuIcon,
+  type CadMenuItem,
+  type CadMenuOverride,
+  type CadMenuSeparator,
+  type CadMenuSubmenu,
+  type CadWorkbenchMenuOptions,
+} from './cad/workbenchMenu'
 export { CadLayer } from './cad/CadLayer'
 export {
   CadDocumentError,

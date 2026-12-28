@@ -1,5 +1,6 @@
 import type { LayerRow } from './useCadDemo'
 import { EyeIcon, LockIcon } from './icons'
+import { useDemoText } from './locale'
 import {
   layerButton,
   layerButtonIdle,
@@ -26,17 +27,18 @@ export function LayerPanel({
   onToggleLock,
   onToggleVisibility,
 }: LayerPanelProps) {
+  const t = useDemoText()
   return (
     <section aria-labelledby="layer-heading">
       <div className={`${sectionHead} mb-2`}>
         <div>
           <p className={sectionKicker}>DEMO DRAWING</p>
           <h2 id="layer-heading" className={sectionHeading}>
-            图层
+            {t('图层', 'Layers')}
           </h2>
         </div>
         <button type="button" className={textButton} onClick={onToggleAll}>
-          {allHidden ? '全部显示' : '全部隐藏'}
+          {allHidden ? t('全部显示', 'Show all') : t('全部隐藏', 'Hide all')}
         </button>
       </div>
 
@@ -51,8 +53,14 @@ export function LayerPanel({
           >
             <button
               type="button"
-              aria-label={`切换图层 ${layer.label} 的颜色`}
-              title="切换图层颜色（ACI / RGB）"
+              aria-label={t(
+                `切换图层 ${layer.label} 的颜色`,
+                `Change color for layer ${layer.name}`,
+              )}
+              title={t(
+                '切换图层颜色（ACI / RGB）',
+                'Change layer color (ACI / RGB)',
+              )}
               onClick={() => onToggleColor(layer.name)}
               className={`${layerButton} ${layerButtonIdle} w-9 ${layer.visible ? '' : 'opacity-[0.62]'}`}
             >
@@ -77,8 +85,16 @@ export function LayerPanel({
             <button
               type="button"
               aria-pressed={layer.visible}
-              aria-label={`${layer.visible ? '隐藏' : '显示'}图层 ${layer.label}`}
-              title={layer.visible ? '隐藏图层' : '显示图层'}
+              aria-label={
+                layer.visible
+                  ? t(`隐藏图层 ${layer.label}`, `Hide layer ${layer.name}`)
+                  : t(`显示图层 ${layer.label}`, `Show layer ${layer.name}`)
+              }
+              title={
+                layer.visible
+                  ? t('隐藏图层', 'Hide layer')
+                  : t('显示图层', 'Show layer')
+              }
               onClick={() => onToggleVisibility(layer.name)}
               className={`flex min-w-0 flex-1 items-center gap-2 rounded-[10px] px-1.75 py-1.25 pl-2.25 text-left transition-[border-color,background-color,transform] duration-180 active:translate-y-px ${
                 layer.visible
@@ -90,12 +106,12 @@ export function LayerPanel({
                 <span
                   className={`text-[12.5px] leading-[1.28] font-semibold transition-colors duration-180 ${layer.visible ? 'text-[#dce8f3]' : 'text-[#6e8298]'}`}
                 >
-                  {layer.label}
+                  {t(layer.label, layer.name)}
                 </span>
                 <span
                   className={`overflow-hidden font-mono text-[10px] leading-[1.35] font-medium text-ellipsis whitespace-nowrap transition-colors duration-180 ${layer.visible ? 'text-[#71869d]' : 'text-[#46586c]'}`}
                 >
-                  {layer.meta}
+                  {t(layer.meta, `${layer.entityCount} entities`)}
                 </span>
               </span>
               <span
@@ -112,11 +128,21 @@ export function LayerPanel({
             <button
               type="button"
               aria-pressed={layer.locked}
-              aria-label={`${layer.locked ? '解锁' : '锁定'}图层 ${layer.label}`}
+              aria-label={
+                layer.locked
+                  ? t(`解锁图层 ${layer.label}`, `Unlock layer ${layer.name}`)
+                  : t(`锁定图层 ${layer.label}`, `Lock layer ${layer.name}`)
+              }
               title={
                 layer.locked
-                  ? '解锁图层（恢复悬停、选择与拖动）'
-                  : '锁定图层（禁止悬停、选择与拖动）'
+                  ? t(
+                      '解锁图层（恢复悬停、选择与拖动）',
+                      'Unlock layer (enable hover, selection, and dragging)',
+                    )
+                  : t(
+                      '锁定图层（禁止悬停、选择与拖动）',
+                      'Lock layer (disable hover, selection, and dragging)',
+                    )
               }
               onClick={() => onToggleLock(layer.name)}
               className={`${layerButton} w-7.75 ${
@@ -132,7 +158,10 @@ export function LayerPanel({
       </ul>
 
       <p className="mx-0.5 mt-1.25 mb-0 font-mono text-[9.5px] leading-[1.3] tracking-[0.02em] text-[#617992]">
-        点色块切换 ACI 色 · 点锁头隔离图层
+        {t(
+          '点色块切换 ACI 色 · 点锁头隔离图层',
+          'Use the swatch to change ACI color, or the lock to protect a layer.',
+        )}
       </p>
     </section>
   )

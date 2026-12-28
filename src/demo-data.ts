@@ -23,9 +23,9 @@ export interface DemoLayer {
 
 /** Canvas-level interaction styles; an entity can still override them per state. */
 export const demoStateStyles: CadStateStyles = {
-  hover: { color: '#d9f7ff', strokeWidth: 2.8, opacity: 1 },
-  selected: { color: '#ffffff', strokeWidth: 3.2, opacity: 1 },
-  dragging: { color: '#ffe08a', strokeWidth: 3.6, opacity: 1 },
+  hover: { color: '#176185', strokeWidth: 2.8, opacity: 1 },
+  selected: { color: '#006ac9', strokeWidth: 3.2, opacity: 1 },
+  dragging: { color: '#aa5010', strokeWidth: 3.6, opacity: 1 },
 }
 
 const flangeCenter = [320, 365] as const
@@ -85,8 +85,8 @@ export const demoLayers: DemoLayer[] = [
     id: 'flange',
     label: '法兰主体',
     meta: 'Circle ×9 · 外圆、内孔与螺栓孔',
-    color: '#00ffff',
-    colorCycle: [4, 7, 2, 6],
+    color: '#147ca5',
+    colorCycle: ['#147ca5', 5, 2, 6],
     entities: [
       new CadCircle({
         id: 'flange:outer',
@@ -100,7 +100,7 @@ export const demoLayers: DemoLayer[] = [
         center: [...flangeCenter],
         radius: 205,
         style: {
-          fill: '#102a3a',
+          fill: '#dcebf3',
           strokeWidth: 2.4,
         },
       }),
@@ -120,11 +120,11 @@ export const demoLayers: DemoLayer[] = [
         id: 'flange:bore',
         properties: { name: '中心内孔' },
         layer: 'flange',
-        color: 7,
+        color: '#264862',
         center: [...flangeCenter],
         radius: 55,
         style: {
-          fill: '#071119',
+          fill: '#f7f9fb',
           strokeWidth: 2,
         },
       }),
@@ -136,11 +136,11 @@ export const demoLayers: DemoLayer[] = [
               name: `螺栓孔 ${String(index + 1).padStart(2, '0')}`,
             },
             layer: 'flange',
-            color: '#7bd8ff',
+            color: '#4387a9',
             center: [x, y],
             radius: 15,
             style: {
-              fill: '#071119',
+              fill: '#f7f9fb',
               strokeWidth: 1.8,
             },
           }),
@@ -151,7 +151,7 @@ export const demoLayers: DemoLayer[] = [
     id: 'annotations',
     label: '中心线与标注',
     meta: 'Line ×2 · Dimension ×3 · 线性 / 对齐 / 角度',
-    color: '#c0c0c0',
+    color: '#415a70',
     colorCycle: [9, 5, 3],
     entities: [
       new CadLine({
@@ -183,22 +183,22 @@ export const demoLayers: DemoLayer[] = [
         dimensionLinePoint: [0, 100],
         axis: 'horizontal',
         arrow: { type: 'closed', size: 10 },
-        textStyle: { height: 15, fill: '#d9f7ff' },
+        textStyle: { height: 15, fill: '#176185' },
         dimensionLineStyle: { strokeWidth: 1.2, opacity: 0.9 },
         extensionLineStyle: { strokeWidth: 1, opacity: 0.55 },
-        arrowStyle: { fill: '#c0c0c0' },
+        arrowStyle: { fill: '#415a70' },
       }),
       new CadDimension({
         id: 'dim:aligned',
         properties: { name: '阶梯斜向对齐标注' },
         layer: 'annotations',
-        color: '#fbbf24',
+        color: '#a16c0f',
         dimensionType: 'aligned',
         start: [635, 455],
         end: [925, 405],
         dimensionLinePoint: [760, 525],
         arrow: { type: 'open', size: 9 },
-        textStyle: { height: 14, fill: '#fde68a' },
+        textStyle: { height: 14, fill: '#785009' },
         dimensionLineStyle: { strokeWidth: 1.25 },
         extensionLineStyle: { opacity: 0.45 },
         arrowStyle: { strokeWidth: 1.5 },
@@ -207,14 +207,14 @@ export const demoLayers: DemoLayer[] = [
         id: 'dim:angular',
         properties: { name: '外圆弧角度标注' },
         layer: 'annotations',
-        color: '#fb7185',
+        color: '#b53858',
         dimensionType: 'angular',
         center: [790, 165],
         start: [890, 165],
         end: [696, 199],
         radius: 118,
         arrow: { type: 'tick', size: 10 },
-        textStyle: { height: 13, fill: '#fecdd3' },
+        textStyle: { height: 13, fill: '#8f2441' },
         dimensionLineStyle: { strokeWidth: 1.25 },
         extensionLineStyle: { opacity: 0.55 },
         arrowStyle: { strokeWidth: 1.8 },
@@ -225,8 +225,8 @@ export const demoLayers: DemoLayer[] = [
     id: 'profile',
     label: '阶梯轮廓',
     meta: 'Polyline · 闭合阶梯截面',
-    color: '#43e0a4',
-    colorCycle: ['#43e0a4', 4, 2],
+    color: '#238060',
+    colorCycle: ['#238060', 4, 2],
     entities: [
       new CadPolyline({
         id: 'profile:stepped',
@@ -249,13 +249,13 @@ export const demoLayers: DemoLayer[] = [
         ],
         closed: true,
         style: {
-          fill: '#0e2b24',
+          fill: '#e2f1e8',
           strokeWidth: 2,
           lineJoin: 'round',
         },
-        hoverStyle: { fill: '#103a2e' },
-        selectedStyle: { fill: '#123f33' },
-        draggingStyle: { fill: '#2c3444' },
+        hoverStyle: { fill: '#d6efeb' },
+        selectedStyle: { fill: '#d0e7f6' },
+        draggingStyle: { fill: '#faead6' },
       }),
     ],
   },
@@ -263,8 +263,8 @@ export const demoLayers: DemoLayer[] = [
     id: 'ellipse',
     label: '旋转椭圆',
     meta: 'Ellipse · 倾斜 28°',
-    color: '#fbbf24',
-    colorCycle: ['#fbbf24', 1, 6],
+    color: '#a16c0f',
+    colorCycle: ['#a16c0f', 1, 6],
     entities: [
       new CadEllipse({
         id: 'ellipse:rotated',
@@ -276,7 +276,7 @@ export const demoLayers: DemoLayer[] = [
         radiusY: 45,
         rotation: 28,
         style: {
-          fill: '#332711',
+          fill: '#fbefd6',
           strokeWidth: 2.2,
         },
       }),
@@ -286,8 +286,8 @@ export const demoLayers: DemoLayer[] = [
     id: 'arcs',
     label: '同心圆弧',
     meta: 'Arc ×2 · 140° 逆时针',
-    color: '#fb7185',
-    colorCycle: ['#fb7185', 2, 6],
+    color: '#b53858',
+    colorCycle: ['#b53858', 2, 6],
     entities: [
       new CadArc({
         id: 'arc:outer',
@@ -304,7 +304,7 @@ export const demoLayers: DemoLayer[] = [
         id: 'arc:inner',
         properties: { name: '同心内弧' },
         layer: 'arcs',
-        color: '#c084fc',
+        color: '#8551bd',
         center: [790, 165],
         radius: 62,
         startAngle: 20,
@@ -317,8 +317,8 @@ export const demoLayers: DemoLayer[] = [
     id: 'mtext',
     label: '多行文本',
     meta: 'MText · 中文 / 多行',
-    color: '#67e8f9',
-    colorCycle: ['#67e8f9', 1, 4],
+    color: '#126b7c',
+    colorCycle: ['#126b7c', 1, 4],
     entities: [
       new CadMText({
         id: 'mtext:note',
@@ -338,8 +338,8 @@ export const demoLayers: DemoLayer[] = [
     id: 'spline',
     label: '样条曲线',
     meta: 'Spline ×2 · 开放 / 闭合示例',
-    color: '#a78bfa',
-    colorCycle: ['#a78bfa', '#38bdf8', 5, 6],
+    color: '#7858c7',
+    colorCycle: ['#7858c7', '#1c77a3', 5, 6],
     entities: [
       new CadSpline({
         id: 'spline:wave',
@@ -362,7 +362,7 @@ export const demoLayers: DemoLayer[] = [
         id: 'spline:closed',
         properties: { name: '闭合样条示例' },
         layer: 'spline',
-        color: '#38bdf8',
+        color: '#1c77a3',
         points: [
           [570, 675],
           [610, 702],
@@ -371,7 +371,7 @@ export const demoLayers: DemoLayer[] = [
         ],
         closed: true,
         style: {
-          fill: '#172554',
+          fill: '#e4effa',
           strokeWidth: 2.4,
           lineJoin: 'round',
         },
@@ -382,8 +382,8 @@ export const demoLayers: DemoLayer[] = [
     id: 'blocks',
     label: '块实例',
     meta: 'Block · 插入 / 分解',
-    color: '#fbbf24',
-    colorCycle: ['#fbbf24', 2, 1],
+    color: '#a16c0f',
+    colorCycle: ['#a16c0f', 2, 1],
     entities: [],
   },
 ]
@@ -397,6 +397,7 @@ export const demoCadLayers: CadLayerData[] = demoLayers.map((layer) => ({
 
 /** Demo document metadata lives under the canvas' custom `properties` wrapper. */
 export const demoDocumentProperties = {
+  name: 'Flange assembly',
   application: 'CadCanvas Demo',
   drawingNumber: 'FLG-001',
   revision: 'A',

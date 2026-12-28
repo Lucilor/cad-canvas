@@ -6,6 +6,7 @@
       "name": "cad-canvas",
       "dependencies": {
         "@leafer-in/export": "2.3.5",
+        "@leafer-in/html": "2.3.5",
         "@leafer-in/scale-fixed": "2.3.5",
         "@leafer-in/viewport": "2.3.5",
         "@leafer-ui/core": "2.3.5",
@@ -27,6 +28,8 @@
   },
   "packages": {
     "@leafer-in/export": ["@leafer-in/export@2.3.5", "", { "peerDependencies": { "@leafer-in/interface": "^2.3.5", "@leafer-ui/draw": "^2.3.5", "@leafer-ui/interface": "^2.3.5" } }, "sha512-0VygqO2EkR0kDm8G6XyFdV42dZGim8sqAgSR353FyIbJIBNI5JiE+8GMgIC3ZuiKtt4fHX5A0UZH/0yZLnHWQQ=="],
+
+    "@leafer-in/html": ["@leafer-in/html@2.3.5", "", { "peerDependencies": { "@leafer-in/interface": "^2.3.5", "@leafer-ui/draw": "^2.3.5", "@leafer-ui/interface": "^2.3.5" } }, "sha512-BRnRXM2hay91fvQHRJXfWGDt8q0cyOyiW5uhJrZlzX4gT+ORXn2QanOtqPitkKXrmhSeodWpIlDNJxVhmux9Lg=="],
 
     "@leafer-in/interface": ["@leafer-in/interface@2.3.5", "", { "peerDependencies": { "@leafer-ui/interface": "^2.3.5", "@leafer/interface": "^2.3.5" } }, "sha512-WwIsYhRMteTYmD1DvqhCCuMn1+fa+SHRDqUVzQN0rPe3Voi/B5rZAd3OQ2aM6snhnMcBZK/L3H/ZVC7IS11Bhg=="],
 

@@ -46,6 +46,8 @@ bun run dev
 
 在终端输出的本地地址（默认 `http://localhost:5173`；可用 `PORT=xxxx bun run dev` 覆盖）查看演示页，访问 `/perf.html`（或点击顶栏“性能测试”）打开性能测试页。演示页包含 9 个演示图层（画布还会自动补齐默认 `'0'` 层）、23 个初始实体，支持图层显示/隐藏、锁定隔离、ACI 色切换、实体交互、框选、组合、块定义/插入/分解、样式切换、变形面板、工具栏缩放、适应视图以及实时 CAD 坐标读数。
 
+演示页右上角的 **界面设置** 可单独隐藏顶部工具带、属性面板和各个画布内模块，也能恢复默认布局。模块的显示偏好保存在当前浏览器。实时坐标、缩放、绘图辅助和操作提示等通过独立的 Canvas 层绘制，不随图纸缩放或平移，也不会写入导出的 JSON 或 PNG。
+
 在项目中使用：
 
 ```bash
@@ -436,12 +438,136 @@ canvas.renameLayer('WALLS', 'WALLS-STR') // 也可用 updateLayer('CENTER', { na
 - **背景自适应翻转**：构造选项 `autoInvertColor` 默认为 `false`（关闭）；设为 `true` 可启用，也可传入 `CadAutoInvertColorOptions` 详细配置。每个实体最终生效的 `stroke` 和 `fill`（包括状态样式以及标注的各子组件）会与参考颜色比较 WCAG 对比度；低于阈值时自动翻转：先取 RGB 补色（`#ffffff` ↔ `#000000`），若补色对比度仍不足则选择与参考颜色对比度更高的黑或白。`referenceColor` 可指定其他不透明 CSS 颜色作为参考（省略时使用画布 `background`）；`threshold` 是大于等于 1 的有限数（默认 `CAD_COLOR_CONTRAST_THRESHOLD`，即 1.2）。对象的空字段分别回退到上述默认值，传入非法参考颜色或阈值会抛出 `TypeError`。无法解析的 CSS 颜色、`none`、`transparent` 和带透明度的实体颜色保持原样。该配置在 `clone()` 中保留，并可通过 `getAutoInvertColor()` / `setAutoInvertColor(value)` 读写和重新渲染。
 - **颜色工具与类型**：`CadColor` 是规范化后的 ACI 数字或冻结的 `{ r, g, b }`；`CadColorInput` 额外接受 `#rgb`/`#rrggbb`、`'ByLayer'`/`'ByBlock'` 字符串（大小写不敏感）。`parseCadColor`、`parseLayerColor` 会校验并规范化；`resolveCadColor(color, { layerColor, blockColor })` 解析继承色；`serializeCadColor` 将任意颜色输入转换为导出格式（ACI 索引数字或小写 `#rrggbb`，返回类型为 `CadSerializedColor`）；`CAD_ACI_RGB`、`aciToRgb`、`rgbToAci`、`rgbToHex` 和常量 `CAD_COLOR_BY_BLOCK`、`CAD_COLOR_BY_LAYER`、`CAD_DEFAULT_ACI_COLOR` 可用于外部转换。`rgbToAci` 使用欧氏 RGB 距离匹配最近的调色板项，重复 RGB 返回最小 ACI 索引。CSS 颜色解析（`parseCssColor`）、WCAG 对比度（`getColorContrast`）、RGB 补色（`invertRgbColor`）以及背景自适应调整均基于 [`color`](https://www.npmjs.com/package/color) 库；ACI 调色板与 ByLayer/ByBlock 继承属于 CAD 专用逻辑，仍在本地处理。
 
+## 内置工作台：菜单栏、实体详情与状态栏
+
+`ui: true` 启用包内置的工作台，不需要 React 或额外导入样式。省略 `ui` 或设为 `false` 时，维持纯画布行为。顶部菜单、右侧属性栏与底部状态栏使用 [Leafer HTML 元素](https://github.com/leaferjs/ai-docs/blob/cd9ef87bf0e0a1b2abfc66799ea919c9ee964dc7/plugin/in/html/HTML.md) 挂载在独立的屏幕坐标层，不随图纸缩放或移动，不会出现在图片或文档导出里。
+
+```ts
+import { CadCanvas, CAD_WORKBENCH_MENU_IDS } from '@lucilor/cad-canvas'
+
+const canvas = new CadCanvas(host, {
+  ui: {
+    locale: 'zh-CN',
+    modules: {
+      menu: { enabled: true },
+      inspector: { enabled: true, visible: false },
+      statusBar: { enabled: true, visible: true },
+    },
+    menus: [{
+      id: 'project',
+      label: ({ locale }) => locale === 'zh-CN' ? '项目' : 'Project',
+      items: [{
+        id: 'project.clear-selection',
+        label: ({ locale }) => locale === 'zh-CN' ? '取消选择' : 'Clear selection',
+        disabled: ({ selectedIds }) => selectedIds.length === 0,
+        action: ({ canvas }) => { canvas.setSelectedIds([]) },
+      }],
+    }],
+    menuOverrides: {
+      [CAD_WORKBENCH_MENU_IDS.fit]: {
+        label: ({ locale }) => locale === 'zh-CN' ? '适应图纸（留边 64 px）' : 'Fit drawing (64 px margin)',
+        action: ({ canvas }) => { canvas.fitToView(64) },
+      },
+      [CAD_WORKBENCH_MENU_IDS.exportPng]: false,
+    },
+    inspectorFields: [{
+      id: 'project.note',
+      render({ entity, editable, update, locale }) {
+        const label = document.createElement('label')
+        label.textContent = locale === 'zh-CN' ? '备注 ' : 'Note '
+        const input = document.createElement('input')
+        const note = entity.properties.note
+        input.value = typeof note === 'string' ? note : ''
+        input.disabled = !editable
+        input.addEventListener('change', () => {
+          update((data) => ({ ...data, properties: { ...data.properties, note: input.value } }))
+        })
+        label.append(input)
+        return label
+      },
+    }],
+  },
+})
+
+canvas.workbench?.setModuleVisible('inspector', false)
+canvas.workbench?.setLocale('en')
+```
+
+- 内置分组 ID 为 `file`、`edit`、`view`、`drafting`。用相同分组 ID 追加操作，或创建新分组。`items` 支持动作、`{ type: 'separator' }` 分隔线和 `{ type: 'submenu', id, label, items }` 级联子菜单，例如「查看 → 缩放」。动作和子菜单可用 `icon` 指定内置图标。`CAD_WORKBENCH_MENU_IDS` 包含内置条目 ID；`menuOverrides` 可以更换标签、启用条件或动作回调，也可设为 `false` 隐藏条目。覆盖只作用于顶部菜单，不会改写同类操作的快捷键或右键菜单。
+- 属性栏包含「图纸属性」「实体属性」「图层属性」三个标签页，默认打开实体属性。图纸页显示只读的画布 ID 和可见图形包围盒宽 × 高，以及可编辑的名字（存入 `document.properties.name`）。图层页可编辑名称、颜色、可见性和锁定状态；图层 ID 和默认图层 `0` 的名称只读。单选实体时会定位到它所在的图层。
+- 内置文本字段按 Enter 或失去焦点时保存；下拉选择和复选框在值改变时保存。不再根据图纸或图层的自定义数据自动生成字段，也不再显示图层 JSON 编辑框；自定义数据仍保留在 CAD 文档中。
+- 实体属性页保留原有编辑功能，随选择更新；自定义 `render` 返回原生 HTML 元素，或返回 `null` 不显示。`update` 基于当前实体快照写回，并检查编辑时选择是否仍有效。扩展状态不属于 CAD 数据时，可调用 `canvas.workbench?.refreshInspector()` 刷新表单。
+- 底部状态栏依次显示指针 CAD 坐标、单选/多选开关、可见图纸大小、适应视图与缩放控件。图纸大小是与 `fitToView()` 一致的可见实体几何包围盒宽 × 高，以图纸单位而非屏幕像素表示；无可见实体时显示占位符。
+- `ui.modules` 为 `menu`、`inspector`、`statusBar` 分别设置 `enabled`（是否启用）和 `visible`（初始是否显示），两者默认均为 `true`。旧的布尔写法只设置初始显示状态，`false` 等同于 `{ visible: false }`。已启用的属性栏和底部状态栏可在「查看」菜单中勾选或取消；`enabled: false` 的模块不挂载，也不提供对应选项。
+- `isModuleEnabled()` 查询模块是否启用，`isModuleVisible()` 查询当前是否显示。`setModuleVisible(module, visible)` 只改变已启用模块的显示状态；实际变化时触发 `ui.onModuleVisibilityChange(module, visible)`。包本身不持久化；演示页会记住通过「查看」或「界面设置」做出的选择。工作台随 `canvas.destroy()` 一同销毁。
+- `ui.locale` 支持 `en`（包的默认值）和 `zh-CN`（简体中文）。可通过 `canvas.workbench?.getLocale()` 读取，或用 `setLocale()` 即时切换，不必重建画布。切换会重新渲染详情表单，请先提交需要保留的修改。自定义菜单标签和详情表单可从回调参数中读取 `locale`；图层名、实体文本等图纸数据不会被翻译。演示页默认使用简体中文，可在「界面设置 → 语言」中切换，并记住所选语言。
+
+### 获取模块元素与添加属性表单
+
+`getModuleElement(module)` 返回 `menu`、`inspector` 或 `statusBar` 的根元素。已启用但隐藏的模块仍可获取；未启用或已销毁时返回 `undefined`。
+
+用 `addInspectorForm(tab, form)` 代替 `ui.documentInspectorFields`。`tab` 可选 `document`、`entity` 或 `layer`，`form` 是调用方创建的 `HTMLElement`（可为 `<form>` 或其他表单容器）。它会挂在内置字段下方，切换标签、切换语言或刷新内置属性时不会重建。调用方负责标签翻译、事件和数据保存。返回的函数可移除表单；属性栏未启用或已销毁时返回 `undefined`。
+
+可传入第三个参数 `{ title: '审核' }`，将表单放在 `<fieldset>` 中，并以 `<legend>` 显示标题。不传标题或标题为空白时直接挂载表单。
+
+```ts
+const canvas = new CadCanvas(host, { ui: true })
+const menu = canvas.workbench?.getModuleElement('menu')
+
+const form = document.createElement('form')
+form.setAttribute('aria-label', '图纸审核')
+form.addEventListener('submit', (event) => event.preventDefault())
+const label = document.createElement('label')
+const input = document.createElement('input')
+input.type = 'checkbox'
+input.name = 'approved'
+input.checked = canvas.getDocumentProperties().approved === true
+input.addEventListener('change', () => {
+  canvas.setDocumentProperties({
+    ...canvas.getDocumentProperties(),
+    approved: input.checked,
+  })
+})
+label.append(input, '已审核')
+form.append(label)
+const removeApprovalForm = canvas.workbench?.addInspectorForm('document', form)
+// 不再需要时调用 removeApprovalForm?.()
+```
+
+### 工作台配色
+
+用 `ui.theme` 指定初始配色。`colorScheme` 可选 `dark`（默认）或 `light`，`colors` 中只需填写要覆盖的颜色，其余使用所选方案的默认值。
+
+菜单栏、下拉菜单、属性栏和底部状态栏默认共用 `colors.background` 和 `colors.highlight`。模块单独指定的颜色优先：例如设置 `background: '#1e3a8a'` 和 `inspectorBackground: '#172554'`，只有属性栏使用 `#172554`，其余模块使用 `#1e3a8a`。高亮可通过 `menuHighlight`、`inspectorHighlight` 和 `statusBarHighlight` 单独覆盖。表单输入框和错误提示仍可独立配色。
+
+```ts
+const canvas = new CadCanvas(host, {
+  ui: {
+    theme: {
+      colorScheme: 'light',
+      colors: {
+        accent: '#6d28d9',
+        menuBarBackground: '#ede9fe',
+        inspectorBackground: '#faf8ff',
+        statusBarBackground: '#ede9fe',
+      },
+    },
+  },
+})
+
+canvas.workbench?.setTheme({ colorScheme: 'dark', colors: { accent: '#c4b5fd' } })
+canvas.workbench?.setTheme() // 恢复默认配色
+```
+
+`CadWorkbenchColors` 支持菜单、属性栏、状态栏、表单、提示消息及文字、边框、强调色等颜色项。`getTheme()` 返回当前配置的副本；`setTheme()` 替换整套配置，不重建画布，也不改变图纸背景、实体颜色或导出内容。演示页的「界面设置」可切换深浅色、调整强调色，并记住选择。
+
 ## API
 
 ```ts
 new CadCanvas(container: HTMLElement, options?: CadCanvasOptions)
 
 interface CadCanvasOptions {
+  ui?: boolean | CadWorkbenchOptions // 可选内置工作台，默认关闭
   id?: string // 画布 id；任意非空字符串，省略时自动生成 UUID
   documentProperties?: CadDocumentProperties // 自定义文档属性，与内置字段隔离
   entities?: readonly CadEntityInput[]

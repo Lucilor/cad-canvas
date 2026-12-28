@@ -1,4 +1,5 @@
 import type { BlockOption, SelectionInfo } from './useCadDemo'
+import { useDemoText } from './locale'
 import {
   blockSelect,
   orgButton,
@@ -22,7 +23,12 @@ interface OrganizationPanelProps {
 
 const pad2 = (value: number) => String(value).padStart(2, '0')
 
-const hints = ['空白拖动框选', '左→右 窗口', '右→左 交叉', 'Shift 追加']
+const hints = [
+  ['空白拖动框选', 'Drag to box select'],
+  ['左→右 窗口', 'Left → right: window'],
+  ['右→左 交叉', 'Right → left: crossing'],
+  ['Shift 追加', 'Shift: add'],
+] as const
 
 export function OrganizationPanel({
   selection,
@@ -35,6 +41,7 @@ export function OrganizationPanel({
   onInsertBlock,
   onSelectBlock,
 }: OrganizationPanelProps) {
+  const t = useDemoText()
   const hasBlocks = blocks.length > 0
   return (
     <section
@@ -47,55 +54,66 @@ export function OrganizationPanel({
             SELECTION &amp; BLOCKS
           </p>
           <h2 id="organization-heading" className={sectionHeading}>
-            框选与块
+            {t('框选与块', 'Selection and blocks')}
           </h2>
         </div>
         <span
           aria-live="polite"
           className="font-mono text-[9.5px] leading-none font-medium tracking-[0.01em] whitespace-nowrap text-[#87b5d8]"
         >
-          {`已选 ${pad2(selection.selectedCount)} · 编组 ${pad2(selection.groupCount)} · 块 ${pad2(selection.blockCount)}`}
+          {t('已选', 'Selected')} {pad2(selection.selectedCount)} ·{' '}
+          {t('编组', 'Groups')} {pad2(selection.groupCount)} ·{' '}
+          {t('块', 'Blocks')} {pad2(selection.blockCount)}
         </span>
       </div>
 
       <div
         role="group"
-        aria-label="选择集组合操作"
+        aria-label={t('选择集组合操作', 'Selection grouping commands')}
         className="mb-1.5 grid grid-cols-3 gap-1.5"
       >
         <button
           type="button"
-          title="把当前选择集组合为一个单元"
+          title={t(
+            '把当前选择集组合为一个单元',
+            'Group selected entities into a single unit',
+          )}
           className={orgButton}
           disabled={!selection.canGroup}
           onClick={onGroup}
         >
-          组合
+          {t('组合', 'Group')}
         </button>
         <button
           type="button"
-          title="解散当前选择集中的编组"
+          title={t(
+            '解散当前选择集中的编组',
+            'Dissolve groups in the selection',
+          )}
           className={orgButton}
           disabled={!selection.canUngroup}
           onClick={onUngroup}
         >
-          取消组合
+          {t('取消组合', 'Ungroup')}
         </button>
         <button
           type="button"
-          title="把选中的块实例分解为独立图元"
+          title={t(
+            '把选中的块实例分解为独立图元',
+            'Explode selected blocks into individual entities',
+          )}
           className={orgButton}
           disabled={!selection.canExplode}
           onClick={onExplode}
         >
-          分解块
+          {t('分解块', 'Explode')}
         </button>
       </div>
 
       <div className="grid grid-cols-[minmax(0,1fr)_auto_auto] gap-1.5">
         <select
-          aria-label="块定义"
-          title="块定义"
+          aria-label={t('块定义', 'Block definition')}
+          title={t('块定义', 'Block definition')}
           disabled={!hasBlocks}
           value={hasBlocks ? selectedBlockName : ''}
           onChange={(event) => onSelectBlock(event.target.value)}
@@ -104,44 +122,47 @@ export function OrganizationPanel({
           {hasBlocks ? (
             blocks.map((block) => (
               <option key={block.name} value={block.name}>
-                {block.name} · {block.entityCount} 图元
+                {block.name} · {block.entityCount} {t('图元', 'entities')}
               </option>
             ))
           ) : (
-            <option value="">尚无块定义</option>
+            <option value="">{t('尚无块定义', 'No block definitions')}</option>
           )}
         </select>
         <button
           type="button"
-          title="用当前选择集创建可复用的块定义"
+          title={t(
+            '用当前选择集创建可复用的块定义',
+            'Create a reusable block from the selection',
+          )}
           className={orgButton}
           disabled={!selection.canCreateBlock}
           onClick={onCreateBlock}
         >
-          创建块
+          {t('创建块', 'Create')}
         </button>
         <button
           type="button"
-          title="插入所选块定义的一个新实例"
+          title={t('插入所选块定义的一个新实例', 'Insert the chosen block')}
           className={orgButton}
           disabled={!hasBlocks}
           onClick={onInsertBlock}
         >
-          插入
+          {t('插入', 'Insert')}
         </button>
       </div>
 
       <p className="mt-1.5 mb-0 flex flex-wrap gap-x-2.5 gap-y-0.75 text-[9.5px] leading-[1.35] text-[#7389a0]">
         {hints.map((hint) => (
           <span
-            key={hint}
+            key={hint[0]}
             className="inline-flex items-center gap-1 whitespace-nowrap"
           >
             <i
               aria-hidden="true"
               className="block size-0.75 rounded-full bg-[#477497]"
             />
-            {hint}
+            {t(hint[0], hint[1])}
           </span>
         ))}
       </p>
