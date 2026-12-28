@@ -47,6 +47,7 @@ export class CadDimension extends CadEntity {
   private _extensionLineOffset: number | undefined
   private _extensionLineOvershoot: number | undefined
   private _textOffset: number | undefined
+  private _textPosition: CadPoint | undefined
   private _dimensionLineStyle: CadStyle | undefined
   private _extensionLineStyle: CadStyle | undefined
   private _arrowStyle: CadStyle | undefined
@@ -185,6 +186,16 @@ export class CadDimension extends CadEntity {
     this.updateDimension({ textOffset: value })
   }
 
+  get textPosition(): CadPoint | undefined {
+    return this._textPosition === undefined
+      ? undefined
+      : [...this._textPosition]
+  }
+
+  set textPosition(value: CadPoint | undefined) {
+    this.updateDimension({ textPosition: value })
+  }
+
   get dimensionLineStyle(): CadStyle | undefined {
     return copyStyle(this._dimensionLineStyle)
   }
@@ -241,6 +252,9 @@ export class CadDimension extends CadEntity {
       ...(this._textOffset === undefined
         ? {}
         : { textOffset: this._textOffset }),
+      ...(this._textPosition === undefined
+        ? {}
+        : { textPosition: this.textPosition }),
       ...(this._dimensionLineStyle === undefined
         ? {}
         : { dimensionLineStyle: { ...this._dimensionLineStyle } }),
@@ -340,6 +354,12 @@ export class CadDimension extends CadEntity {
     }
     transformed.start = applyTransform(matrix, transformed.start)
     transformed.end = applyTransform(matrix, transformed.end)
+    if (transformed.textPosition !== undefined) {
+      transformed.textPosition = applyTransform(
+        matrix,
+        transformed.textPosition,
+      )
+    }
     if (transformed.dimensionType !== 'angular') {
       transformed.dimensionLinePoint = applyTransform(
         matrix,
@@ -440,6 +460,7 @@ export class CadDimension extends CadEntity {
     this._extensionLineOffset = data.extensionLineOffset
     this._extensionLineOvershoot = data.extensionLineOvershoot
     this._textOffset = data.textOffset
+    this._textPosition = data.textPosition
     this._dimensionLineStyle = copyStyle(data.dimensionLineStyle)
     this._extensionLineStyle = copyStyle(data.extensionLineStyle)
     this._arrowStyle = copyStyle(data.arrowStyle)

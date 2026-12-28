@@ -1,4 +1,9 @@
-import { getArcSweep, getSplineBounds, normalizeDegrees } from './geometry'
+import {
+  getArcSweep,
+  getDimensionLayout,
+  getSplineBounds,
+  normalizeDegrees,
+} from './geometry'
 import type {
   CadEntityData,
   CadEntityGrip,
@@ -202,11 +207,18 @@ export function computeEntityGrips(data: CadEntityData): CadEntityGrip[] {
       return grips
     }
     case 'dimension': {
+      const text = getDimensionLayout(data).text
+      // Prefer the text grip when its center coincides with a geometry grip.
+      const grips: CadEntityGrip[] =
+        text.value === ''
+          ? []
+          : [{ kind: 'dimension-text', point: text.position }]
       if (data.dimensionType === 'angular') {
         const startAngle = angleOf(data.start, data.center)
         const endAngle = angleOf(data.end, data.center)
         const sweep = shortestAngularSweep(startAngle, endAngle)
         return [
+          ...grips,
           { kind: 'definition', point: [...data.center], index: 0 },
           { kind: 'definition', point: [...data.start], index: 1 },
           { kind: 'definition', point: [...data.end], index: 2 },
@@ -221,6 +233,7 @@ export function computeEntityGrips(data: CadEntityData): CadEntityGrip[] {
         ]
       }
       return [
+        ...grips,
         { kind: 'definition', point: [...data.start], index: 0 },
         { kind: 'definition', point: [...data.end], index: 1 },
         { kind: 'offset', point: [...data.dimensionLinePoint] },
@@ -252,9 +265,14 @@ export function translateEntityData(
     case 'mtext':
       return { ...data, position: shift(data.position) }
     case 'dimension': {
+      const text =
+        data.textPosition === undefined
+          ? {}
+          : { textPosition: shift(data.textPosition) }
       if (data.dimensionType === 'angular') {
         return {
           ...data,
+          ...text,
           center: shift(data.center),
           start: shift(data.start),
           end: shift(data.end),
@@ -262,6 +280,7 @@ export function translateEntityData(
       }
       return {
         ...data,
+        ...text,
         start: shift(data.start),
         end: shift(data.end),
         dimensionLinePoint: shift(data.dimensionLinePoint),
@@ -362,6 +381,11 @@ export function editEntityGrip(
       return data
     }
     case 'dimension': {
+      if (grip.kind === 'dimension-text') {
+        return dx === 0 && dy === 0
+          ? data
+          : { ...data, textPosition: [...target] }
+      }
       if (data.dimensionType === 'angular') {
         if (grip.kind === 'definition') {
           if (grip.index === 0) return { ...data, center: [...target] }
@@ -450,6 +474,12 @@ export function applyEntityGeometry(
     }
     case 'dimension': {
       const dimension = entity as CadDimension
+      if (
+        dimension.textPosition !== undefined ||
+        data.textPosition !== undefined
+      ) {
+        dimension.textPosition = data.textPosition
+      }
       dimension.start = data.start
       dimension.end = data.end
       if (data.dimensionType === 'angular') {

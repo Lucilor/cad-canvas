@@ -117,6 +117,7 @@ const ENTITY_GEOMETRY_FIELDS: Record<CadEntityType, readonly string[]> = {
     'extensionLineOffset',
     'extensionLineOvershoot',
     'textOffset',
+    'textPosition',
     'dimensionLineStyle',
     'extensionLineStyle',
     'arrowStyle',
@@ -344,6 +345,7 @@ function readDimensionFields(
     'extensionLineOffset',
     'extensionLineOvershoot',
     'textOffset',
+    'textPosition',
     'dimensionLineStyle',
     'extensionLineStyle',
     'arrowStyle',
@@ -394,6 +396,9 @@ function readDimensionFields(
   }
   if (input.textOffset !== undefined) {
     common.textOffset = readFiniteNumber(input.textOffset, fail, 'textOffset')
+  }
+  if (input.textPosition !== undefined) {
+    common.textPosition = readPoint(input.textPosition, fail, 'textPosition')
   }
   for (const key of [
     'dimensionLineStyle',
@@ -966,6 +971,9 @@ export function cloneCadEntity(entity: CadEntityData): CadEntityData {
         ...(entity.textOffset === undefined
           ? {}
           : { textOffset: entity.textOffset }),
+        ...(entity.textPosition === undefined
+          ? {}
+          : { textPosition: [...entity.textPosition] }),
         ...(entity.dimensionLineStyle === undefined
           ? {}
           : { dimensionLineStyle: { ...entity.dimensionLineStyle } }),

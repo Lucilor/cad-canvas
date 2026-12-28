@@ -775,10 +775,12 @@ export function getDimensionLayout(
     unit = 'length'
   }
 
-  const position: CadPoint = [
-    textAnchor[0] + textNormal[0] * textOffset,
-    textAnchor[1] + textNormal[1] * textOffset,
-  ]
+  const position: CadPoint = entity.textPosition
+    ? [...entity.textPosition]
+    : [
+        textAnchor[0] + textNormal[0] * textOffset,
+        textAnchor[1] + textNormal[1] * textOffset,
+      ]
   const rotation = entity.textStyle?.rotation ?? textRotation
   const value =
     entity.textOverride ??

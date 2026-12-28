@@ -4,6 +4,12 @@ import { Group, Matrix } from 'leafer-ui'
 import { CadDimension, createCadEntity } from '../src/cad/entities'
 import { CadEntityError } from '../src/cad/errors'
 import { getDimensionLayout, getEntityBounds } from '../src/cad/geometry'
+import {
+  applyEntityGeometry,
+  computeEntityGrips,
+  editEntityGrip,
+  translateEntityData,
+} from '../src/cad/grips'
 import { hitTestEntity } from '../src/cad/hit-test'
 import { matchEntitiesInBox } from '../src/cad/selection'
 import { normalizeCadDocument, serializeCadDocument } from '../src/cad/document'
@@ -106,9 +112,78 @@ describe('CadDimension', () => {
     expect(dimension.extensionLineOvershoot).toBe(2)
     expect(dimension.textOffset).toBe(6)
   })
+
+  it('moves an explicit text position with the entity without aliasing it', () => {
+    const dimension = new CadDimension({
+      dimensionType: 'aligned',
+      start: [0, 0],
+      end: [10, 0],
+      dimensionLinePoint: [0, 10],
+      textPosition: [20, 30],
+    })
+    const copy = dimension.clone()
+    copy.textPosition![0] = -1
+    expect(copy.textPosition).toEqual([20, 30])
+    expect(translateEntityData(copy.toObject(), 4, -2)).toMatchObject({
+      textPosition: [24, 28],
+    })
+    dimension.translate(4, -2).rotate(90).scale(2).mirror('x')
+    expectPoint(dimension.textPosition!, [-56, -48])
+    expect(copy.textPosition).toEqual([20, 30])
+    dimension.textPosition = undefined
+    expect(dimension.toObject()).not.toHaveProperty('textPosition')
+  })
 })
 
 describe('Dimension geometry', () => {
+  it('edits and restores only the label position of each dimension subtype', () => {
+    const dimensions = [
+      new CadDimension({
+        dimensionType: 'linear',
+        axis: 'horizontal',
+        start: [0, 0],
+        end: [20, 0],
+        dimensionLinePoint: [0, 10],
+      }),
+      new CadDimension({
+        dimensionType: 'aligned',
+        start: [0, 0],
+        end: [10, 10],
+        dimensionLinePoint: [0, 10],
+      }),
+      new CadDimension({
+        dimensionType: 'angular',
+        start: [20, 0],
+        end: [0, 20],
+        center: [0, 0],
+        radius: 10,
+      }),
+    ]
+    for (const dimension of dimensions) {
+      const before = dimension.toObject()
+      const layout = getDimensionLayout(before)
+      const grip = computeEntityGrips(before).find(
+        (item) => item.kind === 'dimension-text',
+      )!
+      expect(grip.point).toEqual(layout.text.position)
+      const target: CadPoint = [100, -50]
+      const edited = editEntityGrip(before, grip, target)
+      expect(edited).toEqual({ ...before, textPosition: target })
+      applyEntityGeometry(dimension, edited)
+      const moved = getDimensionLayout(dimension.toObject())
+      expect(moved).toEqual({ ...layout, text: moved.text })
+      expect(moved.text.position).toEqual(target)
+      expect(moved.text.value).toBe(layout.text.value)
+      expect(hitTestEntity(dimension.toObject(), target, 0)).toBe(true)
+      expect(computeEntityGrips(dimension.toObject())[0]).toEqual({
+        kind: 'dimension-text',
+        point: target,
+      })
+      applyEntityGeometry(dimension, editEntityGrip(before, grip, grip.point))
+      expect(dimension.toObject()).toEqual(before)
+    }
+  })
+
   it('measures linear and aligned dimensions from CAD geometry', () => {
     const linear = linearDimension().toObject()
     const linearLayout = getDimensionLayout(linear)
@@ -256,6 +331,7 @@ describe('Dimension validation and documents', () => {
         start: [10, 0] as CadPoint,
         end: [0, 10] as CadPoint,
         radius: 6,
+        textPosition: [30, -20] as CadPoint,
       },
     ]
     const document = normalizeCadDocument({
@@ -268,6 +344,7 @@ describe('Dimension validation and documents', () => {
       'dimension',
       'dimension',
     ])
+    expect(document.entities[2]).toMatchObject({ textPosition: [30, -20] })
     expect(
       normalizeCadDocument(JSON.parse(serializeCadDocument(document))),
     ).toEqual(document)

@@ -9,7 +9,7 @@ import type {
   CadResolvedStyle,
 } from '../src/index'
 import type { CadCanvas } from '../src/cad/CadCanvas'
-import { getSplineBounds } from '../src/cad/geometry'
+import { getDimensionLayout, getSplineBounds } from '../src/cad/geometry'
 import { testUuid } from './helpers'
 
 class FakeEventTarget {
@@ -2991,6 +2991,64 @@ test('mtext grips translate the insertion point and edit rotated wrap width', ()
   canvas.destroy()
 })
 
+test('dimension text moves only through its selected grip', () => {
+  const dimension = draftingEntity('grip-dim-text', {
+    type: 'dimension',
+    dimensionType: 'aligned',
+    start: [0, 0],
+    end: [40, 0],
+    dimensionLinePoint: [20, 15],
+    textOverride: 'Dimension label',
+    textOffset: 20,
+  }) as CadAlignedDimensionData
+  const { canvas } = mount({
+    entities: [dimension],
+    viewport: { center: [0, 0], zoom: 1 },
+  })
+  const scene = internals(canvas)
+  const current = () =>
+    canvas.getEntity(dimension.id)!.toObject() as CadAlignedDimensionData
+  const before = current()
+  const [x, y] = getDimensionLayout(dimension).text.position
+  const sx = 400 + x
+  const sy = 300 - y
+  const markers = () =>
+    scene.overlayLayer.children.filter((node) => node.fill === '#0891b2')
+
+  expect(markers()).toHaveLength(0)
+  scene.onPointerDown(pointerEvent(sx, sy))
+  scene.onPointerMove(pointerEvent(sx + 30, sy - 10))
+  scene.onPointerUp(pointerEvent(sx + 30, sy - 10))
+  expect(current()).toEqual(before)
+
+  scene.onClick(mouseEvent(sx, sy))
+  expect(canvas.getSelectedIds()).toEqual([dimension.id])
+  expect(markers()).toHaveLength(4)
+
+  // Clicking within the label but outside the grip still cannot move it.
+  expect(scene.findHitTarget([x + 12, y])?.entity.id).toBe(dimension.id)
+  scene.onPointerDown(pointerEvent(sx + 12, sy))
+  scene.onPointerMove(pointerEvent(sx + 30, sy - 10))
+  scene.onPointerUp(pointerEvent(sx + 30, sy - 10))
+  expect(current()).toEqual(before)
+
+  scene.onPointerMove(pointerEvent(sx, sy))
+  expect(scene.host.style.cursor).toBe('grab')
+  scene.onPointerDown(pointerEvent(sx, sy))
+  scene.onPointerMove(pointerEvent(sx + 30, sy - 10))
+  scene.onKeyDown(draftingKey('Escape'))
+  scene.onPointerUp(pointerEvent(sx + 30, sy - 10))
+  expect(current()).toEqual(before)
+
+  scene.onPointerDown(pointerEvent(sx, sy))
+  scene.onPointerMove(pointerEvent(sx + 30, sy - 10))
+  scene.onPointerUp(pointerEvent(sx + 30, sy - 10))
+  expect(current()).toEqual({ ...before, textPosition: [x + 30, y + 10] })
+  canvas.setSelectedIds([])
+  expect(markers()).toHaveLength(0)
+  canvas.destroy()
+})
+
 test('dimension grips edit definition points, line offset and arc radius', () => {
   const aligned = draftingEntity('grip-dim-aligned', {
     type: 'dimension',
@@ -3000,6 +3058,10 @@ test('dimension grips edit definition points, line offset and arc radius', () =>
     dimensionLinePoint: [20, 15],
   }) as CadAlignedDimensionData
   expect(computeEntityGrips(aligned)).toEqual([
+    {
+      kind: 'dimension-text',
+      point: getDimensionLayout(aligned).text.position,
+    },
     { kind: 'definition', point: [0, 0], index: 0 },
     { kind: 'definition', point: [40, 0], index: 1 },
     { kind: 'offset', point: [20, 15] },
@@ -3013,6 +3075,7 @@ test('dimension grips edit definition points, line offset and arc radius', () =>
     axis: 'horizontal',
   }) as CadLinearDimensionData
   expect(computeEntityGrips(linear)).toEqual([
+    { kind: 'dimension-text', point: getDimensionLayout(linear).text.position },
     { kind: 'definition', point: [0, 0], index: 0 },
     { kind: 'definition', point: [40, 0], index: 1 },
     { kind: 'offset', point: [20, 10] },
@@ -3027,17 +3090,18 @@ test('dimension grips edit definition points, line offset and arc radius', () =>
   }) as CadAngularDimensionData
   const angularGrips = computeEntityGrips(angular)
   expect(angularGrips.map((grip) => grip.kind)).toEqual([
+    'dimension-text',
     'definition',
     'definition',
     'definition',
     'radius',
   ])
-  expect(angularGrips.slice(0, 3)).toEqual([
+  expect(angularGrips.slice(1, 4)).toEqual([
     { kind: 'definition', point: [0, 0], index: 0 },
     { kind: 'definition', point: [20, 0], index: 1 },
     { kind: 'definition', point: [0, 20], index: 2 },
   ])
-  expectPointClose(angularGrips[3]!.point, [
+  expectPointClose(angularGrips[4]!.point, [
     20 * Math.cos(Math.PI / 4),
     20 * Math.sin(Math.PI / 4),
   ])
@@ -3095,7 +3159,7 @@ test('dimension grips edit definition points, line offset and arc radius', () =>
 
   // Angular radius grip at the 45° arc midpoint.
   canvas.setSelectedIds([angular.id])
-  const radiusGrip = angularGrips[3]!.point
+  const radiusGrip = angularGrips[4]!.point
   const radiusScreen: [number, number] = [
     400 + radiusGrip[0],
     300 - radiusGrip[1],

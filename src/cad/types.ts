@@ -225,6 +225,8 @@ export interface CadDimensionDataBase extends CadEntityDataBase {
   extensionLineOvershoot?: number
   /** Normal offset applied to the generated text position. */
   textOffset?: number
+  /** Explicit text center in CAD coordinates; omit to use automatic placement. */
+  textPosition?: CadPoint
   dimensionLineStyle?: CadStyle
   extensionLineStyle?: CadStyle
   arrowStyle?: CadStyle
@@ -585,6 +587,7 @@ export type CadGripKind =
   | 'width'
   | 'definition'
   | 'offset'
+  | 'dimension-text'
   | 'radius'
 
 /**
