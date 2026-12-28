@@ -5,6 +5,7 @@ import { createCadEntity } from '../src/cad/entities/factory'
 import {
   expandSelectionUnitIds,
   matchEntitiesInBox,
+  selectionAfterBoxSelectUnits,
   selectionAfterClickUnits,
   selectionAfterDragStartUnits,
 } from '../src/cad/selection'
@@ -71,6 +72,104 @@ describe('selection units', () => {
     )
     expect(selectionAfterClickUnits([], [], false)).toEqual([])
     expect(selectionAfterClickUnits(['x'], [], true)).toEqual(['x'])
+  })
+
+  it('accumulates plain clicks in multiple selection mode and keeps explicit toggles', () => {
+    expect(selectionAfterClickUnits([], ['a'], false, true)).toEqual(['a'])
+    expect(selectionAfterClickUnits(['x'], ['a', 'b'], false, true)).toEqual([
+      'x',
+      'a',
+      'b',
+    ])
+    // Already-selected units are kept, never toggled off, by a plain click.
+    expect(
+      selectionAfterClickUnits(['x', 'a', 'b'], ['a', 'b'], false, true),
+    ).toEqual(['x', 'a', 'b'])
+    // A modifier click still toggles the whole unit.
+    expect(
+      selectionAfterClickUnits(['x', 'a', 'b'], ['a', 'b'], true, true),
+    ).toEqual(['x'])
+    expect(selectionAfterClickUnits(['x'], ['a'], true, true)).toEqual([
+      'x',
+      'a',
+    ])
+    // Single mode (default additive=false) replaces the selection as before.
+    expect(selectionAfterClickUnits(['x'], ['a'], false)).toEqual(['a'])
+    expect(selectionAfterClickUnits(['x'], ['a'], false, false)).toEqual(['a'])
+    expect(selectionAfterClickUnits(['x'], [], false, true)).toEqual(['x'])
+    expect(selectionAfterClickUnits(['x'], [], true, true)).toEqual(['x'])
+    // The input arrays are not mutated.
+    const current = ['x']
+    const units = ['a']
+    selectionAfterClickUnits(current, units, false, true)
+    expect(current).toEqual(['x'])
+    expect(units).toEqual(['a'])
+  })
+
+  it('merges box matches into the existing selection according to mode and modifiers', () => {
+    expect(
+      selectionAfterBoxSelectUnits(['x'], ['a', 'b'], {
+        additive: false,
+        altKey: false,
+        selectionMode: 'multiple',
+      }),
+    ).toEqual(['x', 'a', 'b'])
+    expect(
+      selectionAfterBoxSelectUnits(['x', 'a'], ['a', 'b'], {
+        additive: false,
+        altKey: false,
+        selectionMode: 'multiple',
+      }),
+    ).toEqual(['x', 'a', 'b'])
+    expect(
+      selectionAfterBoxSelectUnits(['x'], ['a'], {
+        additive: true,
+        altKey: false,
+        selectionMode: 'multiple',
+      }),
+    ).toEqual(['x', 'a'])
+    expect(
+      selectionAfterBoxSelectUnits(['x', 'a', 'b'], ['a', 'b'], {
+        additive: false,
+        altKey: true,
+        selectionMode: 'multiple',
+      }),
+    ).toEqual(['x'])
+    expect(
+      selectionAfterBoxSelectUnits(['x'], ['a'], {
+        additive: false,
+        altKey: false,
+        selectionMode: 'single',
+      }),
+    ).toEqual(['a'])
+    expect(
+      selectionAfterBoxSelectUnits(['x'], ['a'], {
+        additive: true,
+        altKey: false,
+        selectionMode: 'single',
+      }),
+    ).toEqual(['x', 'a'])
+    expect(
+      selectionAfterBoxSelectUnits(['x'], ['a'], {
+        additive: true,
+        altKey: true,
+        selectionMode: 'single',
+      }),
+    ).toEqual(['x'])
+    expect(
+      selectionAfterBoxSelectUnits(['a'], ['b'], {
+        additive: false,
+        altKey: false,
+        selectionMode: 'single',
+      }),
+    ).toEqual(['b'])
+    const current = ['x']
+    selectionAfterBoxSelectUnits(current, ['a'], {
+      additive: false,
+      altKey: false,
+      selectionMode: 'multiple',
+    })
+    expect(current).toEqual(['x'])
   })
 
   it('isolates or adds each dragged unit without changing an equivalent selection', () => {

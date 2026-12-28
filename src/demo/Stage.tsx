@@ -1,4 +1,5 @@
 import { useId, type RefObject } from 'react'
+import type { CadSelectionMode } from '../index'
 import type { Coordinates, PillState } from './useCadDemo'
 import { FitIcon, ZoomInIcon, ZoomOutIcon } from './icons'
 
@@ -9,8 +10,10 @@ interface StageProps {
   zoomPercent: number
   objectSnapEnabled: boolean
   orthoEnabled: boolean
+  selectionMode: CadSelectionMode
   onToggleObjectSnap(): void
   onToggleOrtho(): void
+  onToggleSelectionMode(): void
   errorMessage: string | null
   onZoomIn(): void
   onZoomOut(): void
@@ -34,8 +37,10 @@ export function Stage({
   zoomPercent,
   objectSnapEnabled,
   orthoEnabled,
+  selectionMode,
   onToggleObjectSnap,
   onToggleOrtho,
+  onToggleSelectionMode,
   errorMessage,
   onZoomIn,
   onZoomOut,
@@ -166,6 +171,19 @@ export function Stage({
               <kbd>{key}</kbd> {label}
             </button>
           ))}
+          <button
+            type="button"
+            aria-pressed={selectionMode === 'multiple'}
+            title={
+              selectionMode === 'multiple'
+                ? '当前：多选，新选择的实体累加到已选实体'
+                : '当前：单选，新选择的实体会替换已选实体'
+            }
+            onClick={onToggleSelectionMode}
+            className={`rounded-md border px-2 py-1 text-[11px] whitespace-nowrap ${selectionMode === 'multiple' ? 'border-sky-400 bg-[#12354a] text-sky-100' : 'border-slate-600 bg-[#0b1725] text-slate-300'}`}
+          >
+            <kbd>选择</kbd> 多选
+          </button>
         </div>
 
         <div

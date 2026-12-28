@@ -9,9 +9,9 @@
 - **实体类型**：直线、折线、样条曲线、圆、圆弧、椭圆、复合标注、多行文本。
 - **独立实体类**：`CadLine`、`CadPolyline`、`CadSpline`、`CadCircle`、`CadArc`、`CadEllipse`、`CadDimension`、`CadMText` 封装各自的数据与变形逻辑，方法支持链式调用。
 - **原生级变形**：平移、绕任意点旋转、等比缩放和沿任意轴镜像都会直接变换实体几何；圆弧镜像后仍保持正确的逆时针扫掠方向。
-- **实体交互与夹点编辑**：支持悬停、单击选择、`Shift`/`Ctrl`/`Cmd` 多选、空白处取消选择、双击和右键菜单数据请求。先选中实体，再拖动夹点：独立线段端点夹点拉伸、中点夹点平移，折线用顶点与边中点、样条用插值节点与包围盒中心平移、圆用圆心与象限点、圆弧用圆心平移加起点/弧中点/终点三点重算（整圆用象限点）、椭圆用中心与局部轴端、多行文字用插入点与宽度、标注用定义点与尺寸线偏移或弧半径；编组和块实例只有一个位于合并包围盒中心的整体平移夹点。编辑使用指针捕获，`Escape` 可取消并还原几何；命中检测同时考虑轮廓容差和实体的闭合填充。
+- **实体交互与夹点编辑**：支持悬停、单击选择、单选/多选模式、`Shift`/`Ctrl`/`Cmd` 切换选择、空白处取消选择、双击和右键菜单数据请求。多选模式下新点选的实体或框选结果会累加到已选实体，而不是替换它们。先选中实体，再拖动夹点：独立线段端点夹点拉伸、中点夹点平移，折线用顶点与边中点、样条用插值节点与包围盒中心平移、圆用圆心与象限点、圆弧用圆心平移加起点/弧中点/终点三点重算（整圆用象限点）、椭圆用中心与局部轴端、多行文字用插入点与宽度、标注用定义点与尺寸线偏移或弧半径；编组和块实例只有一个位于合并包围盒中心的整体平移夹点。编辑使用指针捕获，`Escape` 可取消并还原几何；命中检测同时考虑轮廓容差和实体的闭合填充。
 - **绘图辅助**：`F3` 开启或关闭对象捕捉，`F8` 开启或关闭正交；两者默认关闭，可跨手势保持并可在夹点拖动中切换。正交下整体平移以起始夹点为基准沿 CAD X/Y 主轴约束落点，拉伸端点也沿穿过起始夹点的水平或垂直轴约束。拖动夹点时按住 `Shift` 临时正交，松开即恢复为 `F8` 的持久设置；不需要移动指针即可重新约束当前几何。精确捕捉优先于正交，未捕捉时才走正交约束；对象捕捉只参考静止的可见几何，排除正在拖动的单元，支持端点、交点、中点、圆心、象限点、插入点、节点和标注点。
-- **框选**：在空白处拖动时，从左向右绘制实线窗口并选中被完全包围的实体，从右向左绘制虚线交叉框并选中接触到的实体。框选时按住 `Shift`/`Ctrl`/`Cmd` 累加选择，按住 `Alt` 减去选择；命中一个成员时会自动扩展到整个编组或块实例。夹点拖动期间的 `Shift` 只用于临时正交。画布会为编组和块实例绘制不同颜色的虚线包围框。
+- **框选**：在空白处拖动时，从左向右绘制实线窗口并选中被完全包围的实体，从右向左绘制虚线交叉框并选中接触到的实体。框选时按住 `Shift`/`Ctrl`/`Cmd` 累加选择，按住 `Alt` 减去选择；多选模式下无需修饰键，框选结果默认累加到已选实体。命中一个成员时会自动扩展到整个编组或块实例。夹点拖动期间的 `Shift` 只用于临时正交。画布会为编组和块实例绘制不同颜色的虚线包围框。
 - **实体 CRUD 与内部剪贴板**：`getEntity()` / `addEntity()` / `addEntities()` / `updateEntity()` / `removeEntity()` / `removeEntities()` 提供带校验的增删改查；`copyEntities()` / `pasteEntities()` / `hasClipboard()` / `clearClipboard()` 提供画布自带的内部剪贴板，复制与粘贴会保留并重建编组、块实例关系。
 - **数据驱动的可扩展右键菜单**：CadCanvas 不创建菜单 DOM，也不注入菜单样式；在实体或画布空白处右键时派发 `contextMenuRequest`，返回包含内置条目、自定义按钮和启用菜单的动作的完整 `{ context, items }` 数据。内置条目包含复制、粘贴、删除、组合、取消组合、选择整个组合、分解块实例、选择全部和取消选中全部，并提供标签、图标、快捷键提示、可用状态和多级子菜单；`items` 中保留顶层和子菜单的分隔线，隐藏条件与空子菜单在每次请求时求值。界面、样式、定位、焦点和键盘交互完全由外部实现；没有可见条目时返回空数组且不阻止浏览器原生菜单。`registerContextMenuButton()` / `unregisterContextMenuButton()` 或构造选项 `contextMenuButtons` 可注册自定义按钮；外部界面通过 `canvas.invokeContextMenuAction(id, context)` 或 `invokeCadContextMenuAction()` 执行动作。演示页使用 React 自绘菜单。
 - **动作配置与快捷键**：`actions` / `registerAction()` 用函数定义动作，可选开启键盘快捷键与右键菜单项；同一份动作逻辑可从快捷键和菜单两个入口触发，菜单项会自动显示规范化的快捷键（如 `Shift+H`、`Ctrl+Shift+Z`）。`contextMenu` 可传 `true` 或与注册右键菜单相同的显示配置对象（文案、图标、可用/显示条件等）。画布还自动注册六个可直接从键盘调用的内置动作：复制、粘贴、删除、组合/取消组合、选择全部和取消选中全部；其 id 与快捷键规范由包导出，可通过 `getActions()` 查询。
@@ -454,6 +454,7 @@ interface CadCanvasOptions {
   stateStyles?: CadStateStyles
   entityRenderer?: CadEntityRenderer // 自定义每个实体的 Leafer UI 显示
   interaction?: boolean | CadInteractionOptions
+  selectionMode?: CadSelectionMode // 'single'（默认）或 'multiple'
   on?: CadCanvasEventHandlers
   contextMenuButtons?: readonly CadContextMenuButton[] // 追加在内置菜单之后的自定义按钮
   actions?: readonly CadActionConfig[] // 动作配置；可选快捷键与右键菜单项
@@ -477,6 +478,7 @@ interface CadViewport {
 }
 
 type CadImageType = 'image/png' | 'image/jpeg' | 'image/webp'
+type CadSelectionMode = 'single' | 'multiple'
 
 interface CadImageExportOptions {
   pixelRatio?: number // 每个 CSS 像素对应的输出像素，默认 1
@@ -513,6 +515,7 @@ interface CadImageEncodeOptions extends CadImageExportOptions {
 - **`getDraftingOptions()` / `setDraftingOptions({ objectSnapEnabled?, orthoEnabled? })`**：一次性读取或更新两个绘图辅助状态；`getDraftingOptions()` 返回 `{ objectSnapEnabled, orthoEnabled }` 快照，`setDraftingOptions()` 省略的字段保持当前值，实际变化时派发 `draftingChange`（`originalEvent: null`）。传入非对象抛 `TypeError`。
 - **`findObjectSnaps(entities, point, tolerance)`**：纯函数形式的对象捕捉查询，返回按距离稳定排序的 `{ point, kind }[]`。`entities` 接受可见、静止的实体或实体数据；`tolerance` 是 CAD 单位、必须为非负有限数。它不知道选择或拖动单元，画布在夹点拖动时会自动过滤掉受影响单元、隐藏实体与隐藏图层。
 - **`getSelectedIds()` / `setSelectedIds(ids)` / `clearSelection()`**：读取按选择顺序排列的 id，或编程设置/清空选择。选中任一成员时会自动扩展到整个编组或块实例；未知 id 抛 `RangeError`。编程设置和组织操作引起的选择变化也会触发 `selectionChange`，其 `originalEvent` 为 `null`。
+- **`getSelectionMode()` / `setSelectionMode(mode)`**：读取或切换指针选择模式，默认 `'single'`。`'multiple'` 下普通单击和框选会把新命中的实体单元加入当前选择，`Shift`/`Ctrl`/`Cmd` 仍切换单元、`Alt` 仍从框选中减选；切换模式不会改写当前选择。构造选项 `selectionMode` 与 `setSelectionMode()` 只接受 `'single'` 和 `'multiple'`，其他值抛 `TypeError`；实际变化时派发 `selectionModeChange`，同值设置不派发。该模式是会话内的画布状态，不写入文档，克隆时按当前值复制。
 - **`on(type, listener)` / `once(type, listener)` / `off(type, listener?)` / `emit(type, payload?)`**：订阅、一次性订阅、移除监听器或派发自定义事件。`on()` / `once()` 返回幂等的取消订阅函数；`off(type)` 移除该类型的全部监听器，省略 `listener` 时不会报错。`destroy()` 之后不能再订阅或派发，也不能调用状态或绘制方法（`off()` 仍可安全调用）。详见“事件 API 与自定义事件”。
 - **`getViewport()` / `setViewport(viewport)`**：读取实时视口（包含用户平移、缩放的结果），或跳转到指定视口。
 - **`fitToView(padding = 32)`**：按可见实体的 CAD 包围盒等比适配，`padding` 为画布边缘的内边距（CSS 像素）；没有可见实体时保持当前视口不变。
@@ -654,11 +657,11 @@ interface CadInteractionOptions {
 命中检测按实体列表的逆序查找最上层实体，只考虑 `visible !== false`、`interaction !== false`、所在图层可见且未锁定的实体。默认命中几何轮廓（线端与圆弧末端也计入容差），当实体的基础样式（`defaultStyle` + `style`）给出了可见 `fill` 时，闭合折线、闭合样条、圆和椭圆的内部也可以命中；样条轮廓会按当前容差自适应细分为折线后检测。容差会按当前缩放换算为 CAD 单位。标注的尺寸线/弧、尺寸界线、箭头轮廓和文字框分别参与命中与 crossing 框选，但整个标注始终作为一个选择单位。命中后，悬停、点击、拖动与框选都会通过 `groupId` / `blockInstanceId` 扩展到整个编组或块实例。命中列表最上面的实体或自定义部件若关闭了某项能力，该项能力不会继续穿透到下层实体；自定义部件未显式提供 `interaction` 时仍只是显示节点。
 
 - **悬停**：指针进入实体时，命中实体及其编组/块实例成员一起应用悬停样式并触发 `hover`；切换到另一个实体或离开画布时，旧实体触发 `hoverEnd`。多个成员同时悬停时只触发一次事件，`affectedIds` 会包含全部成员。
-- **单击**：先触发 `click`，未调用 `preventDefault()` 时执行默认选择：普通单击只选中命中的实体单元（编组或块实例会整体选中），`Shift`/`Ctrl`/`Cmd` + 单击切换整个单元的选中状态，点击空白处清空选择；`selectionChange` 在状态实际变化后触发。
+- **单击**：先触发 `click`，未调用 `preventDefault()` 时执行默认选择：单选模式（默认）下普通单击只选中命中的实体单元（编组或块实例会整体选中）；多选模式（`selectionMode: 'multiple'`）下普通单击会把命中的实体单元加入当前选择，再次点击已选实体保持不变。两种模式下 `Shift`/`Ctrl`/`Cmd` + 单击都会切换整个单元的选中状态（全选则取消，否则加入），点击空白处清空选择；`selectionChange` 在状态实际变化后触发。
 - **双击**：在实体上触发 `doubleClick`，不附带内置的复位行为；演示页用它把所选对象还原为初始几何，同时保留编组/块归属。
 - **夹点编辑（拖动）**：先选中实体，再把主键按在蓝色/青色夹点上并移动超过该夹点解析出的 `dragThreshold`（CSS 像素）后开始；阈值取夹点处覆盖的自定义部件配置，否则取实体配置，最后回退到画布。在普通实体主体上按住拖动不会平移实体。可拖动的夹点会在 6 CSS 像素命中半径内选取最近的候选项；`drag: false`、隐藏图层或隐藏/锁定成员上的夹点不会出现。拖动沿用 `dragStart` / `drag` / `dragEnd` 事件与 `affectedIds`，`delta` 是相对夹点起点的累计 CAD 位移；`dragStart` 的 `preventDefault()` 可以取消，拖动前不会改变选择或几何。夹点移动时只按有效位移更新几何，启用对象捕捉或正交时可在同一个夹点上改变约束并再次派发 `drag`。松开后触发 `dragEnd`（最终位移），有位移时触发 `entitiesChange`；按 `Escape`、`pointercancel`、丢失指针捕获或窗口失焦会还原本次所有几何并以 `canceled: true`、`delta: [0, 0]` 结束。各实体的夹点位置、编组规则与移动范围见“夹点编辑与绘图辅助”。
 - **右键**：在实体上先触发 `contextMenu`，监听器 `preventDefault()` 可阻止后续菜单数据请求；否则发出 `contextMenuRequest`，其负载含完整菜单数据，外部界面据此自行渲染。在空白处右键不触发 `contextMenu`，直接发出 `contextMenuRequest`，`targetIds` 取当前选择。若 `items` 中没有非分隔线条目，画布不阻止浏览器原生菜单；只要存在可显示条目且监听器没有调用 `preventDefault()`，画布会阻止原生菜单。监听器也可主动调用 `event.preventDefault()` 以接管原生菜单。`button`/`buttons` 与修饰键状态会随事件提供，右键本身不改变当前选择。
-- **框选**：在空白处按住主键并移动超过 `dragThreshold` 后激活。指针从左向右移动是 `window`（窗口）模式，用实线矩形选中被完全包围的实体；从右向左是 `crossing`（交叉）模式，用虚线矩形选中与矩形接触（相交或位于其内）的实体。`Shift`/`Ctrl`/`Cmd` 会把匹配结果加入当前选择，`Alt` 会从中移除匹配项（`Alt` 优先）；匹配结果会自动扩展到完整编组/块实例。松开后触发 `boxSelect`；`Escape`、`pointercancel`、丢失指针捕获或窗口失焦会取消框选并保持原选择，不触发 `boxSelect`。`interaction.boxSelect: false` 可关闭此功能。
+- **框选**：在空白处按住主键并移动超过 `dragThreshold` 后激活。指针从左向右移动是 `window`（窗口）模式，用实线矩形选中被完全包围的实体；从右向左是 `crossing`（交叉）模式，用虚线矩形选中与矩形接触（相交或位于其内）的实体。单选模式下框选结果替换当前选择；多选模式下不带 `Alt` 的框选默认把匹配结果并入当前选择。`Shift`/`Ctrl`/`Cmd` 始终把匹配结果加入当前选择，`Alt` 从当前选择中移除匹配项（`Alt` 优先）；匹配结果会自动扩展到完整编组/块实例。松开后触发 `boxSelect`，其 `additive` 表示本次是否累加（修饰键或非 `Alt` 的多选框选），`selectionMode` 为当时的模式；`Escape`、`pointercancel`、丢失指针捕获或窗口失焦会取消框选并保持原选择，不触发 `boxSelect`。`interaction.boxSelect: false` 可关闭此功能。
 - **各能力的独立性**：关闭 `hover` 只影响悬停样式和悬停事件，不关闭命中检测，实体仍可点击。关闭 `click` 会同时关闭默认选择（包括空白处清空选择），但拖动仍可单独启用。`doubleClick`、`contextMenu`、`drag`、`boxSelect` 分别控制对应事件或手势；关闭某目标的能力不会把输入转交给下层目标。`boxSelect` 在实体级控制该实体是否进入框选结果，在画布级控制是否允许从空白处开始框选；自定义部件不改变按 CAD 几何框选的规则。
 - **平移与缩放**：`pan` 默认开启，按住鼠标中键拖拽平移画布；`zoom` 默认开启，滚轮以指针为锚点缩放。关闭后对应的指针或滚轮输入不再改变视口，可用 `setInteractionOptions()` 随时切换；`setViewport()`、`fitToView()` 等编程接口不受影响。
 
@@ -701,8 +704,9 @@ unsubscribe()
 | `dragEnd`               | `CadEntityInteractionEvent` | 正常结束或取消；用 `canceled` 区分；`grip` 携带本次拖动的夹点                                                                |
 | `contextMenu`           | `CadEntityInteractionEvent` | 右键命中实体时触发（空白处右键不触发）；可用 `preventDefault()` 阻止后续 `contextMenuRequest`                                  |
 | `contextMenuRequest`    | `CadContextMenuRequestEvent` | 请求右键菜单数据时触发；包含 `context`、带分隔线的 `items` 和可阻止浏览器原生菜单的 `preventDefault()`；界面完全由外部实现 |
-| `boxSelect`             | `CadBoxSelectEvent`         | 框选完成；包含 `mode`、CAD 坐标 `bounds`、扩展后的 `entityIds`、`selectedIds`、`addedIds`、`removedIds`、修饰键与起止屏幕坐标 |
+| `boxSelect`             | `CadBoxSelectEvent`         | 框选完成；包含 `mode`、CAD 坐标 `bounds`、扩展后的 `entityIds`、`selectedIds`、`addedIds`、`removedIds`、是否累加 `additive`、当时的 `selectionMode`、修饰键与起止屏幕坐标 |
 | `selectionChange`       | `CadSelectionChangeEvent`   | `{ selectedIds, addedIds, removedIds, originalEvent }`                                                                        |
+| `selectionModeChange`   | `CadSelectionModeChangeEvent` | `setSelectionMode()` 实际切换单选/多选后；包含新的 `selectionMode` 与 `previousSelectionMode`。                               |
 | `entitiesChange`        | `CadEntitiesChangeEvent`    | `{ addedIds, updatedIds, removedIds, originalEvent: PointerEvent                                                              | null }`；由增删改查、粘贴、编组/取消编组、分解和拖动结束触发 |
 
 `CadEntityInteractionEvent` 除了 `type` 和 `entity`/`entityId`，还提供随单元扩展的 `affectedIds`、CAD 坐标 `point`、`startPoint`、累计位移 `delta`，相对画布左上角的 CSS 像素 `screenPoint`，鼠标 `button`/`buttons`、修饰键状态 `altKey`/`ctrlKey`/`metaKey`/`shiftKey`、`originalEvent` 与 `canceled`；夹点拖动事件还携带 `grip: { kind, point, index? }` 描述本次拖动的夹点。`entity` 是画布内部的实时类实例，调用其 `translate()` 等方法会修改画布内几何；如需给外部状态做快照，请使用 `getEntities()` 或复制 `event.delta`。调用正在进行中的 `render()` 会先取消活动拖动（触发 `canceled: true` 的 `dragEnd`），再整体替换实体，并保留仍存在的选中 id，移除已消失实体的选中与悬停状态。
@@ -760,6 +764,7 @@ canvas.emit('part:saved', { partId: 'P-01' })
 | `styleChange`              | `CadStyleChangeEvent`              | `setDefaultStyle` 或 `setStateStyles` 成功后；包含当前的 `defaultStyle` / `stateStyles` 和变化前的 `previousDefaultStyle` / `previousStateStyles`。                                                                                                                               |
 | `interactionChange`        | `CadInteractionChangeEvent`        | `setInteractionOptions` 成功后；包含合并后的完整 `options` 与 `previousOptions`。                                                                                                                                                                                                 |
 | `draftingChange`           | `CadDraftingChangeEvent`           | `setObjectSnapEnabled` / `setOrthoEnabled` 或 `F3` / `F8` 实际切换模式后；包含 `objectSnapEnabled`、`orthoEnabled` 与原始 `KeyboardEvent`（编程切换为 `null`）。`Shift` 临时正交不派发该事件，也不改变持久设置。 |
+| `selectionModeChange`      | `CadSelectionModeChangeEvent`      | `setSelectionMode()` 实际切换单选/多选后；包含新的 `selectionMode` 与 `previousSelectionMode`。同值设置不派发，当前选择不会被改写。 |
 | `actionsChange`            | `CadActionsChangeEvent`            | 动作实际注册（`register`）或注销（`unregister`）后；包含动作 `id` 和全部动作配置副本 `actions`。                                                                                                                                                                                  |
 | `contextMenuButtonsChange` | `CadContextMenuButtonsChangeEvent` | 自定义右键按钮实际注册（`register`）或注销（`unregister`）后；包含 `id` 和自定义按钮副本 `buttons`。                                                                                                                                                                              |
 | `destroy`                  | `CadDestroyEvent`                  | 首次 `destroy()` 清理前同步派发一次；重复调用不会再次派发。                                                                                                                                                                                                                       |
@@ -1055,8 +1060,8 @@ bun run preview    # Bun.serve 预览 dist-demo/（默认 :4173）
 - 初始场景来自 `src/demo-data.ts` 的 9 个演示图层（含初始为空的“块实例”层；画布还会自动提供默认 `'0'` 层）、23 个初始实体；“样条曲线”层包含一条开放波浪样条和一个闭合填充样条示例；此后画布是场景、图层、实体 id 和块引用的唯一事实来源；
 - 图层独立显示/隐藏与“全部隐藏/显示”；点击图层左侧色块循环切换 ACI 颜色，点击锁头在显示与锁定之间切换；演示默认锁定“图纸边框”图层；对象选择器可以选择任意实体，自动解除其图层的隐藏/锁定并选中它；
 - ByLayer 实体跟随图层颜色变化；插入到“块实例”层的块副本默认使用 ByBlock 颜色，可用色块统一改色，分解后仍保留最终颜色；
-- 直接操作画布中的实体：悬停高亮、单击选择、`Shift` + 单击多选、双击还原所选单元（保留编组/块归属）；先选中再拖动夹点，独立线段拖动端点可拉伸、拖动中点可平移，折线/样条/圆/圆弧/椭圆/多行文字/标注各有对应编辑夹点，编组与块实例通过合并包围盒中心的整体平移夹点移动。拖动中按 `Escape` 取消并还原；顶部工具栏的 `F3 捕捉` / `F8 正交` 按钮可切换模式并以 `aria-pressed` 显示持久状态，拖动夹点时按住 `Shift` 临时正交、松开恢复 `F8` 设置；在实体或空白处右键后，`CadCanvas` 派发 `contextMenuRequest`，演示页自绘的 React 菜单根据 `{ context, items }` 打开并渲染内置条目（复制 `Ctrl+C`、粘贴 `Ctrl+V`、删除 `Delete`、组合 `G`/取消组合 `G`、选择整个组合、分解块实例、选择全部 `Ctrl+A`、取消选中全部 `Esc`），以及演示页通过 `registerAction()` 注册的“水平镜像”动作——该动作的菜单项用配置对象声明了可见条件，有作用目标时在菜单数据中显示并自动展示快捷键 `Shift+H`，也可以选中实体后直接按 `Shift+H` 触发水平镜像。选择条目通过 `invokeContextMenuAction` 执行；演示菜单支持子菜单展开、方向键、`Home`/`End`、`Escape`/`Tab` 与视口边缘翻转。直接在画布上按 `Ctrl+C`、`Ctrl+V`、`Delete`、`G`、`Ctrl+A`、`Esc` 同样触发这些内置动作。空白处没有选择时复制、删除、组合等按钮不返回，剪贴板也为空时“粘贴”同样隐藏；若连可选实体也没有，“选择全部”也不返回，因此整个 `items` 为空，演示菜单不打开并保留浏览器原生菜单。右键不改变当前选择，粘贴按右键位置落位并选中副本；
-- 空白处按住拖动框选：从左向右为窗口选择、从右向左为交叉选择，`Shift` 追加、`Alt` 减去，`Escape` 取消预览；
+- 直接操作画布中的实体：悬停高亮、单击选择、`Shift` + 单击切换选择、双击还原所选单元（保留编组/块归属）；底部工具栏的 `选择 多选` 按钮可切换单选/多选模式并以 `aria-pressed` 显示状态，多选模式下普通单击和框选会把新命中的实体累加到已选实体；先选中再拖动夹点，独立线段拖动端点可拉伸、拖动中点可平移，折线/样条/圆/圆弧/椭圆/多行文字/标注各有对应编辑夹点，编组与块实例通过合并包围盒中心的整体平移夹点移动。拖动中按 `Escape` 取消并还原；顶部工具栏的 `F3 捕捉` / `F8 正交` 按钮可切换模式并以 `aria-pressed` 显示持久状态，拖动夹点时按住 `Shift` 临时正交、松开恢复 `F8` 设置；在实体或空白处右键后，`CadCanvas` 派发 `contextMenuRequest`，演示页自绘的 React 菜单根据 `{ context, items }` 打开并渲染内置条目（复制 `Ctrl+C`、粘贴 `Ctrl+V`、删除 `Delete`、组合 `G`/取消组合 `G`、选择整个组合、分解块实例、选择全部 `Ctrl+A`、取消选中全部 `Esc`），以及演示页通过 `registerAction()` 注册的“水平镜像”动作——该动作的菜单项用配置对象声明了可见条件，有作用目标时在菜单数据中显示并自动展示快捷键 `Shift+H`，也可以选中实体后直接按 `Shift+H` 触发水平镜像。选择条目通过 `invokeContextMenuAction` 执行；演示菜单支持子菜单展开、方向键、`Home`/`End`、`Escape`/`Tab` 与视口边缘翻转。直接在画布上按 `Ctrl+C`、`Ctrl+V`、`Delete`、`G`、`Ctrl+A`、`Esc` 同样触发这些内置动作。空白处没有选择时复制、删除、组合等按钮不返回，剪贴板也为空时“粘贴”同样隐藏；若连可选实体也没有，“选择全部”也不返回，因此整个 `items` 为空，演示菜单不打开并保留浏览器原生菜单。右键不改变当前选择，粘贴按右键位置落位并选中副本；
+- 空白处按住拖动框选：从左向右为窗口选择、从右向左为交叉选择，`Shift` 追加、`Alt` 减去（多选模式下普通框选即追加），`Escape` 取消预览；
 - 编组与 CAD 块面板：把选中实体组合/取消组合；用所选实体创建命名块定义、选择定义并插入副本（演示页默认附带 15° 旋转与 0.9 缩放）、分解块实例；块成员可通过合并包围盒中心的整体平移夹点移动或重置；
 - 实体样式切换：`霓虹`、`蓝图`、`高对比` 三套基础样式，选中、悬停、拖动状态使用独立的强调样式；
 - 交互与变形面板：选择任意一种实体类，执行平移、旋转、放大或镜像，并可将所选对象重置为初始几何；

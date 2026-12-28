@@ -3316,3 +3316,208 @@ test('drafting options API reads, updates and never persists into documents', ()
     }),
   ).toThrow(TypeError)
 })
+
+// A per-entity box placed at the line start lets selection-mode tests click
+// distinct targets without depending on the DOM drawing canvas.
+const positionedShapeRenderer: CadEntityRenderer = ({ entity }) => {
+  const [x, y] = (entity.toObject() as { start: [number, number] }).start
+  return new Rect({ x: x - 20, y: y - 20, width: 40, height: 40, fill: '#fff' })
+}
+
+function mountSelectionMode(
+  mode: 'single' | 'multiple' | undefined,
+  entities: CadEntityData[],
+) {
+  return mount({
+    entities,
+    viewport: { center: [0, 0], zoom: 1 },
+    entityRenderer: positionedShapeRenderer,
+    ...(mode === undefined ? {} : { selectionMode: mode }),
+  })
+}
+
+test('selection mode defaults to single and replaces the selection on click', () => {
+  const first = makeLine('mode-single-first', [-200, 0], [-160, 0], '单选一')
+  const second = makeLine('mode-single-second', [0, 0], [40, 0], '单选二')
+  const { canvas } = mountSelectionMode(undefined, [first, second])
+  const scene = internals(canvas)
+  expect(canvas.getSelectionMode()).toBe('single')
+
+  scene.onClick(mouseEvent(200, 300))
+  expect(canvas.getSelectedIds()).toEqual([first.id])
+  scene.onClick(mouseEvent(200, 300))
+  expect(canvas.getSelectedIds()).toEqual([first.id])
+  scene.onClick(mouseEvent(400, 300))
+  expect(canvas.getSelectedIds()).toEqual([second.id])
+  canvas.destroy()
+})
+
+test('multiple selection mode adds plainly clicked entities and keeps modifiers toggling', () => {
+  const first = makeLine('mode-multiple-first', [-200, 0], [-160, 0], '多选一')
+  const second = makeLine('mode-multiple-second', [0, 0], [40, 0], '多选二')
+  const third = makeLine('mode-multiple-third', [200, 0], [240, 0], '多选三')
+  const { canvas } = mountSelectionMode('multiple', [first, second, third])
+  const scene = internals(canvas)
+  expect(canvas.getSelectionMode()).toBe('multiple')
+
+  const events: string[][] = []
+  canvas.on('selectionChange', (event) => events.push([...event.selectedIds]))
+
+  scene.onClick(mouseEvent(200, 300))
+  expect(canvas.getSelectedIds()).toEqual([first.id])
+  scene.onClick(mouseEvent(400, 300))
+  expect(canvas.getSelectedIds()).toEqual([first.id, second.id])
+  // Clicking an already-selected entity is a no-op, not a toggle.
+  scene.onClick(mouseEvent(200, 300))
+  expect(canvas.getSelectedIds()).toEqual([first.id, second.id])
+  expect(events).toEqual([[first.id], [first.id, second.id]])
+
+  // A modifier click still toggles the whole unit.
+  scene.onClick(Object.assign(mouseEvent(400, 300), { shiftKey: true }))
+  expect(canvas.getSelectedIds()).toEqual([first.id])
+  scene.onClick(Object.assign(mouseEvent(600, 300), { ctrlKey: true }))
+  expect(canvas.getSelectedIds()).toEqual([first.id, third.id])
+
+  // Clicking empty canvas still clears the whole selection.
+  scene.onClick(mouseEvent(700, 60))
+  expect(canvas.getSelectedIds()).toEqual([])
+  canvas.destroy()
+})
+
+test('multiple selection mode merges box selection and reports its mode', () => {
+  const first = makeLine('mode-box-first', [-200, 0], [-160, 0], '框选一')
+  const second = makeLine('mode-box-second', [0, 0], [40, 0], '框选二')
+  const events: {
+    entityIds: string[]
+    selectedIds: string[]
+    addedIds: string[]
+    removedIds: string[]
+    additive: boolean
+    selectionMode: string
+  }[] = []
+
+  const multiple = mountSelectionMode('multiple', [first, second])
+  const multipleScene = internals(multiple.canvas)
+  multiple.canvas.on('boxSelect', (event) => events.push({ ...event }))
+  multiple.canvas.setSelectedIds([first.id])
+  events.length = 0
+  multipleScene.onPointerDown(pointerEvent(350, 250))
+  multipleScene.onPointerMove(pointerEvent(360, 260))
+  multipleScene.onPointerMove(pointerEvent(450, 350))
+  multipleScene.onPointerUp(pointerEvent(450, 350))
+  expect(multiple.canvas.getSelectedIds()).toEqual([first.id, second.id])
+  expect(events).toHaveLength(1)
+  expect(events[0]).toMatchObject({
+    entityIds: [second.id],
+    selectedIds: [first.id, second.id],
+    addedIds: [second.id],
+    removedIds: [],
+    additive: true,
+    selectionMode: 'multiple',
+  })
+  multiple.canvas.destroy()
+
+  const single = mountSelectionMode('single', [first, second])
+  const singleScene = internals(single.canvas)
+  const singleEvents: typeof events = []
+  single.canvas.on('boxSelect', (event) => singleEvents.push({ ...event }))
+  single.canvas.setSelectedIds([first.id])
+  singleScene.onPointerDown(pointerEvent(350, 250))
+  singleScene.onPointerMove(pointerEvent(360, 260))
+  singleScene.onPointerMove(pointerEvent(450, 350))
+  singleScene.onPointerUp(pointerEvent(450, 350))
+  expect(single.canvas.getSelectedIds()).toEqual([second.id])
+  expect(singleEvents[0]).toMatchObject({
+    entityIds: [second.id],
+    selectedIds: [second.id],
+    addedIds: [second.id],
+    removedIds: [first.id],
+    additive: false,
+    selectionMode: 'single',
+  })
+  single.canvas.destroy()
+})
+
+test('multiple selection mode subtracts alt box matches and expands groups', () => {
+  const first = makeLine('mode-group-first', [-200, 0], [-160, 0], '编组一')
+  const second = makeLine('mode-group-second', [-200, 60], [-160, 60], '编组二')
+  const third = makeLine('mode-group-third', [0, 0], [40, 0], '编组三')
+  const { canvas } = mountSelectionMode('multiple', [first, second, third])
+  const scene = internals(canvas)
+  canvas.group([first.id, second.id])
+  canvas.clearSelection()
+
+  scene.onClick(mouseEvent(400, 300))
+  scene.onClick(mouseEvent(200, 300))
+  expect(canvas.getSelectedIds().sort()).toEqual(
+    [first.id, second.id, third.id].sort(),
+  )
+
+  // Alt box selection removes the matched group members from the selection.
+  const events: { additive: boolean; removedIds: string[] }[] = []
+  canvas.on('boxSelect', (event) => events.push({ ...event }))
+  const altDown = Object.assign(pointerEvent(100, 100), { altKey: true })
+  const altMove = Object.assign(pointerEvent(250, 250), { altKey: true })
+  const altUp = Object.assign(pointerEvent(250, 340), { altKey: true })
+  scene.onPointerDown(altDown)
+  scene.onPointerMove(altMove)
+  scene.onPointerMove(altUp)
+  scene.onPointerUp(altUp)
+  expect(canvas.getSelectedIds()).toEqual([third.id])
+  expect(events[0]).toMatchObject({
+    additive: false,
+    removedIds: [first.id, second.id],
+  })
+  canvas.destroy()
+})
+
+test('selection mode is validated, announced, cloned, and kept out of documents', () => {
+  const line = makeLine('mode-api-line', [-40, 0], [40, 0], '模式接口')
+  const { canvas } = mount({
+    entities: [line],
+    viewport: { center: [0, 0], zoom: 1 },
+  })
+  expect(canvas.getSelectionMode()).toBe('single')
+  const changes: {
+    type: string
+    selectionMode: string
+    previousSelectionMode: string
+  }[] = []
+  canvas.on('selectionModeChange', (event) => changes.push({ ...event }))
+  canvas.setSelectionMode('multiple')
+  expect(changes).toEqual([
+    {
+      type: 'selectionModeChange',
+      selectionMode: 'multiple',
+      previousSelectionMode: 'single',
+    },
+  ])
+  canvas.setSelectionMode('multiple')
+  expect(changes).toHaveLength(1)
+  // Switching modes never rewrites the current selection.
+  canvas.setSelectedIds([line.id])
+  canvas.setSelectionMode('single')
+  expect(canvas.getSelectedIds()).toEqual([line.id])
+  expect(changes).toHaveLength(2)
+
+  for (const invalid of [null, undefined, '', 'all', 'MULTIPLE', 1, true, {}]) {
+    expect(() => canvas.setSelectionMode(invalid as never)).toThrow(TypeError)
+  }
+  for (const invalid of [null, '', 'all', 1, true, {}]) {
+    expect(() => mount({ selectionMode: invalid as never })).toThrow(TypeError)
+  }
+
+  // Selection mode is session state: it never enters documents or JSON.
+  canvas.setSelectionMode('multiple')
+  expect(JSON.stringify(canvas.exportDocument())).not.toContain('selectionMode')
+  expect(canvas.exportToJson()).not.toContain('selectionMode')
+
+  const cloneContainer = new FakeHTMLElement()
+  const clone = canvas.clone(cloneContainer as unknown as HTMLElement)
+  expect(clone.getSelectionMode()).toBe('multiple')
+  clone.destroy()
+
+  canvas.destroy()
+  expect(() => canvas.getSelectionMode()).toThrow()
+  expect(() => canvas.setSelectionMode('single')).toThrow()
+})

@@ -29,6 +29,7 @@ import type {
   CadLineJoin,
   CadMTextAlign,
   CadPoint,
+  CadSelectionMode,
   CadStateStyle,
   CadStateStyles,
   CadStyle,
@@ -506,6 +507,12 @@ export function validateInteractionOptions(
     },
   )
   return { ...DEFAULT_INTERACTION, ...partial }
+}
+
+/** Validates a canvas selection mode; only `single` and `multiple` are accepted. */
+export function validateSelectionMode(value: unknown): CadSelectionMode {
+  if (value === 'single' || value === 'multiple') return value
+  throw new TypeError('CadCanvas selectionMode must be "single" or "multiple"')
 }
 
 export interface ValidatedAutoInvertColor {

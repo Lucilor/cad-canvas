@@ -26,8 +26,10 @@ export function App() {
           zoomPercent={demo.zoomPercent}
           objectSnapEnabled={demo.objectSnapEnabled}
           orthoEnabled={demo.orthoEnabled}
+          selectionMode={demo.selectionMode}
           onToggleObjectSnap={() => actions?.toggleObjectSnap()}
           onToggleOrtho={() => actions?.toggleOrtho()}
+          onToggleSelectionMode={() => actions?.toggleSelectionMode()}
           errorMessage={demo.errorMessage}
           onZoomIn={() => actions?.zoomIn()}
           onZoomOut={() => actions?.zoomOut()}

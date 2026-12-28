@@ -87,6 +87,7 @@ import {
 import {
   expandSelectionUnitIds,
   matchEntitiesInBox,
+  selectionAfterBoxSelectUnits,
   selectionAfterClickUnits,
 } from './selection'
 import type {
@@ -127,6 +128,7 @@ import type {
   CadPoint,
   CadScreenPoint,
   CadSelectionChangeEvent,
+  CadSelectionMode,
   CadStateStyles,
   CadStyle,
   CadViewport,
@@ -137,6 +139,7 @@ import {
   validateDefaultStyle,
   validateEntity,
   validateInteractionOptions,
+  validateSelectionMode,
   validateStateStyles,
 } from './validators'
 import {
@@ -283,6 +286,7 @@ const EVENT_NAMES: readonly CadCanvasEventName[] = [
   'contextMenu',
   'boxSelect',
   'selectionChange',
+  'selectionModeChange',
   'entitiesChange',
   'viewportChange',
   'documentChange',
@@ -796,6 +800,7 @@ export class CadCanvas {
   private readonly abortController = new AbortController()
   private readonly eventEmitter = new CadEventEmitter()
   private interaction: Required<CadInteractionOptions>
+  private selectionMode: CadSelectionMode = 'single'
   private readonly eventHandlers: CadCanvasEventHandlers
   private _id: string
   private _documentProperties: CadDocumentProperties
@@ -864,6 +869,10 @@ export class CadCanvas {
     const defaultStyle = validateDefaultStyle(options.defaultStyle)
     const stateStyles = validateStateStyles(options.stateStyles)
     const interaction = validateInteractionOptions(options.interaction)
+    const selectionMode =
+      options.selectionMode === undefined
+        ? 'single'
+        : validateSelectionMode(options.selectionMode)
     const requestedViewport = parsePartialViewport(options.viewport)
     const background = options.background ?? '#ffffff'
     const backgroundRgb = parseCssColor(background)
@@ -983,6 +992,7 @@ export class CadCanvas {
     this.autoInvertThreshold = autoInvertColor.threshold
     this.backgroundRgb = backgroundRgb
     this.interaction = interaction
+    this.selectionMode = selectionMode
     this.eventHandlers = eventHandlers
     this.entityRenderer = entityRenderer
     this.blockDefinitions = organization.blocks
@@ -1142,6 +1152,7 @@ export class CadCanvas {
       stateStyles: this.getStateStyles(),
       entityRenderer: this.getEntityRenderer(),
       interaction: this.getInteractionOptions(),
+      selectionMode: this.getSelectionMode(),
       viewport: this.getViewport(),
       contextMenuButtons: this.contextMenuRegistry.list(),
     })
@@ -2212,6 +2223,30 @@ export class CadCanvas {
   getObjectSnapEnabled(): boolean {
     this.assertAlive()
     return this.objectSnapEnabled
+  }
+
+  /** Returns the pointer selection mode. */
+  getSelectionMode(): CadSelectionMode {
+    this.assertAlive()
+    return this.selectionMode
+  }
+
+  /**
+   * Switches between single and multiple pointer selection. The current
+   * selection is kept; only later picks behave differently. Emits
+   * `selectionModeChange` when the value actually changes.
+   */
+  setSelectionMode(mode: CadSelectionMode): void {
+    this.assertAlive()
+    const next = validateSelectionMode(mode)
+    if (next === this.selectionMode) return
+    const previousSelectionMode = this.selectionMode
+    this.selectionMode = next
+    this.emit('selectionModeChange', {
+      type: 'selectionModeChange',
+      selectionMode: next,
+      previousSelectionMode,
+    })
   }
 
   setObjectSnapEnabled(enabled: boolean): void {
@@ -4531,17 +4566,17 @@ export class CadCanvas {
       mode,
     )
     const matchedIds = expandSelectionUnitIds(this.entities, matched)
-    const additive = event.shiftKey || event.ctrlKey || event.metaKey
+    const additive =
+      event.shiftKey ||
+      event.ctrlKey ||
+      event.metaKey ||
+      (this.selectionMode === 'multiple' && !event.altKey)
     const previous = this.selection
-    let next: string[]
-    if (event.altKey) {
-      const matchedSet = new Set(matchedIds)
-      next = [...previous].filter((id) => !matchedSet.has(id))
-    } else if (additive) {
-      next = [...new Set([...previous, ...matchedIds])]
-    } else {
-      next = [...matchedIds]
-    }
+    const next = selectionAfterBoxSelectUnits([...previous], matchedIds, {
+      additive,
+      altKey: event.altKey,
+      selectionMode: this.selectionMode,
+    })
 
     this.updateSelection(new Set(next), event)
     this.renderOverlay()
@@ -4555,6 +4590,7 @@ export class CadCanvas {
       addedIds: delta.addedIds,
       removedIds: delta.removedIds,
       additive,
+      selectionMode: this.selectionMode,
       altKey: event.altKey,
       ctrlKey: event.ctrlKey,
       metaKey: event.metaKey,
@@ -4621,7 +4657,12 @@ export class CadCanvas {
       affectedIds: [...unitIds],
     })
     if (clickEvent.defaultPrevented) return
-    const next = selectionAfterClickUnits([...this.selection], unitIds, toggle)
+    const next = selectionAfterClickUnits(
+      [...this.selection],
+      unitIds,
+      toggle,
+      this.selectionMode === 'multiple',
+    )
     this.updateSelection(new Set(next), event)
   }
 

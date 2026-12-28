@@ -47,8 +47,10 @@ export {
 export {
   expandSelectionUnitIds,
   matchEntitiesInBox,
+  selectionAfterBoxSelectUnits,
   selectionAfterClickUnits,
   selectionAfterDragStartUnits,
+  type CadBoxSelectionOptions,
   type CadUnitEntity,
 } from './cad/selection'
 export {
@@ -217,6 +219,8 @@ export type {
   CadSplineInputData,
   CadScreenPoint,
   CadSelectionChangeEvent,
+  CadSelectionMode,
+  CadSelectionModeChangeEvent,
   CadStateStyle,
   CadStateStyles,
   CadStyle,

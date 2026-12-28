@@ -1,4 +1,9 @@
-import type { CadEntityData, CadBoxSelectMode, CadPoint } from './types'
+import type {
+  CadEntityData,
+  CadBoxSelectMode,
+  CadPoint,
+  CadSelectionMode,
+} from './types'
 import { entityAllowsBoxSelect } from './interactionConfig'
 import {
   getArcSweep,
@@ -95,22 +100,66 @@ function sameIdSet(left: readonly string[], right: readonly string[]): boolean {
 /**
  * Selection after clicking an entity unit. Modifier-click toggles the whole
  * unit: if every member is already selected it is removed, otherwise it is added.
+ * `additive` (multiple selection mode without a modifier) merges the unit into
+ * the current selection instead of replacing it; an explicit `toggle` wins.
  */
 export function selectionAfterClickUnits(
   current: readonly string[],
   unitIds: readonly string[],
   toggle: boolean,
+  additive = false,
 ): string[] {
-  if (unitIds.length === 0) return toggle ? [...current] : []
-  if (!toggle) return [...unitIds]
-  const next = new Set(current)
-  const allSelected = unitIds.every((id) => next.has(id))
-  if (allSelected) {
-    for (const id of unitIds) next.delete(id)
-  } else {
-    for (const id of unitIds) next.add(id)
+  if (unitIds.length === 0) {
+    return toggle || additive ? [...current] : []
   }
-  return [...next]
+  if (toggle) {
+    const next = new Set(current)
+    const allSelected = unitIds.every((id) => next.has(id))
+    if (allSelected) {
+      for (const id of unitIds) next.delete(id)
+    } else {
+      for (const id of unitIds) next.add(id)
+    }
+    return [...next]
+  }
+  if (additive) {
+    const next = new Set(current)
+    for (const id of unitIds) next.add(id)
+    return [...next]
+  }
+  return [...unitIds]
+}
+
+export interface CadBoxSelectionOptions {
+  /** Modifier-driven accumulation; `multiple` mode accumulates without it. */
+  additive?: boolean
+  /** `Alt` removes the matched units and wins over accumulation. */
+  altKey?: boolean
+  /** Canvas selection mode applied to a plain marquee drag. */
+  selectionMode?: CadSelectionMode
+}
+
+/**
+ * Selection after a marquee drag. Matched units replace the selection unless
+ * the drag accumulates (`additive`, or `multiple` mode without `Alt`) or
+ * subtracts (`Alt`).
+ */
+export function selectionAfterBoxSelectUnits(
+  current: readonly string[],
+  matchedIds: readonly string[],
+  options: CadBoxSelectionOptions = {},
+): string[] {
+  const { additive = false, altKey = false, selectionMode = 'single' } = options
+  if (altKey) {
+    const matched = new Set(matchedIds)
+    return current.filter((id) => !matched.has(id))
+  }
+  if (additive || selectionMode === 'multiple') {
+    const next = new Set(current)
+    for (const id of matchedIds) next.add(id)
+    return [...next]
+  }
+  return [...matchedIds]
 }
 
 /** Selection when a drag on an entity unit begins. */

@@ -505,6 +505,12 @@ export type CadInteractionEventType =
 
 export type CadBoxSelectMode = 'window' | 'crossing'
 
+/**
+ * Pointer selection behaviour. `single` (default) replaces the selection with
+ * each new pick; `multiple` adds newly picked entities to the current selection.
+ */
+export type CadSelectionMode = 'single' | 'multiple'
+
 /** Fired after a marquee drag on empty canvas space has updated the selection. */
 export interface CadBoxSelectEvent {
   type: 'boxSelect'
@@ -517,7 +523,14 @@ export interface CadBoxSelectEvent {
   selectedIds: string[]
   addedIds: string[]
   removedIds: string[]
+  /**
+   * `true` when the marquee accumulated into the previous selection instead of
+   * replacing it: a modifier-driven add, or any non-`Alt` box select in
+   * `multiple` mode.
+   */
   additive: boolean
+  /** Selection mode active when the marquee finished. */
+  selectionMode: CadSelectionMode
   altKey: boolean
   ctrlKey: boolean
   metaKey: boolean
@@ -636,6 +649,13 @@ export interface CadSelectionChangeEvent {
   removedIds: string[]
   /** `null` for programmatic selection changes or entity-list reconciliation. */
   originalEvent: Event | null
+}
+
+/** Fired when the pointer selection mode actually changes. */
+export interface CadSelectionModeChangeEvent {
+  type: 'selectionModeChange'
+  selectionMode: CadSelectionMode
+  previousSelectionMode: CadSelectionMode
 }
 
 export interface CadEntitiesChangeEvent {
@@ -780,6 +800,7 @@ export interface CadCanvasEventMap {
   contextMenuRequest: CadContextMenuRequestEvent
   boxSelect: CadBoxSelectEvent
   selectionChange: CadSelectionChangeEvent
+  selectionModeChange: CadSelectionModeChangeEvent
   /** Fired after CRUD operations and context-menu organization actions change entities. */
   entitiesChange: CadEntitiesChangeEvent
   viewportChange: CadViewportChangeEvent
@@ -910,6 +931,12 @@ export interface CadCanvasOptions {
   interaction?: CadInteractionConfig
   /** Initial object-snap and persistent-ortho state. Both default to off. */
   drafting?: CadDraftingOptions
+  /**
+   * Pointer selection mode. `single` (default) replaces the selection on each
+   * pick; `multiple` adds newly picked entities (clicked or boxed) to the
+   * existing selection. Modifier clicks still toggle, `Alt` still subtracts.
+   */
+  selectionMode?: CadSelectionMode
   /** Initial event handlers; equivalent to calling `canvas.on(...)` for each entry. */
   on?: CadCanvasEventHandlers
   /** Extra buttons appended after the built-in entity context menu. Nested `children` create submenus. */
