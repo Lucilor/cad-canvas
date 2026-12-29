@@ -10,6 +10,10 @@ import type {
 } from '../src/index'
 import type { CadCanvas } from '../src/cad/CadCanvas'
 import { getDimensionLayout, getSplineBounds } from '../src/cad/geometry'
+import {
+  createDemoDrawingRenderer,
+  demoDrawingBackground,
+} from '../src/demo/drawingTheme'
 import { testUuid } from './helpers'
 
 class FakeEventTarget {
@@ -97,6 +101,7 @@ Object.assign(globalThis, {
 
 class FakeLeafer {
   zoomLayer: unknown = undefined
+  fill?: string
   pixelRatio = 1
   config: Record<string, { disabled?: boolean }> = {}
 
@@ -146,6 +151,7 @@ Platform.canvas = {
 interface TestNode {
   name?: string
   hittable?: boolean
+  stroke?: unknown
   fill?: unknown
   text?: string
   children?: TestNode[]
@@ -301,6 +307,75 @@ function mount(options: CadCanvasOptions) {
   const canvas = new TestCanvas(container as unknown as HTMLElement, options)
   return { canvas, container }
 }
+
+test('demo drawing themes recolor only seed views without editing the document', () => {
+  const seed = new CadCircle({
+    center: [0, 0],
+    radius: 50,
+    color: '#387598',
+    style: { fill: '#dcebf3' },
+  })
+  const added = seed.clone({ resetId: true })
+  const seedIds = new Set([seed.id])
+  const dark = { colorScheme: 'dark', accent: '' } as const
+  const light = { colorScheme: 'light', accent: '' } as const
+  const { canvas } = mount({
+    entities: [seed],
+    background: demoDrawingBackground(dark.colorScheme),
+    entityRenderer: createDemoDrawingRenderer(seedIds, dark),
+    viewport: { center: [20, 30], zoom: 2 },
+  })
+  canvas.addEntity(added)
+  canvas.setSelectedIds([seed.id])
+  const scene = internals(canvas)
+  const document = canvas.exportDocument()
+  const viewport = canvas.getViewport()
+  const colors = (id: string) => {
+    const { stroke, fill } = scene.entityViews.get(id)!
+    return { stroke, fill }
+  }
+  const darkColors = colors(seed.id)
+  const addedColors = colors(added.id)
+
+  const lightBackground = demoDrawingBackground(light.colorScheme)
+  canvas.setBackground(lightBackground)
+  canvas.setEntityRenderer(createDemoDrawingRenderer(seedIds, light))
+  const lightColors = colors(seed.id)
+  expect(scene.host.style.backgroundColor).toBe(lightBackground)
+  expect(scene.leafer.fill).toBe(lightBackground)
+  expect(lightColors.stroke).not.toBe(darkColors.stroke)
+  expect(lightColors.fill).not.toBe(darkColors.fill)
+  expect(colors(added.id)).toEqual(addedColors)
+  expect(scene.customEntityIds.size).toBe(0)
+
+  canvas.setEntityRenderer(
+    createDemoDrawingRenderer(seedIds, { ...light, accent: '#e11d48' }),
+  )
+  expect(colors(seed.id).stroke).not.toBe(lightColors.stroke)
+  expect(canvas.exportDocument()).toEqual(document)
+  expect(canvas.getSelectedIds()).toEqual([seed.id])
+  expect(canvas.getViewport()).toEqual(viewport)
+  canvas.destroy()
+})
+
+test('changing the background updates only background-relative automatic contrast', () => {
+  const line = new CadLine({ start: [0, 0], end: [10, 10], color: '#000000' })
+  const { canvas } = mount({
+    entities: [line],
+    background: '#ffffff',
+    autoInvertColor: true,
+  })
+  const scene = internals(canvas)
+  expect(scene.entityViews.get(line.id)?.stroke).toBe('#000000')
+  canvas.setBackground('#000000')
+  expect(scene.entityViews.get(line.id)?.stroke).toBe('#ffffff')
+  canvas.setAutoInvertColor({ referenceColor: '#ffffff' })
+  const view = scene.entityViews.get(line.id)
+  canvas.setBackground('#eeeeee')
+  expect(scene.entityViews.get(line.id)).toBe(view)
+  expect(view?.stroke).toBe('#000000')
+  canvas.destroy()
+})
 
 // A filled native shape is hit-testable without a DOM drawing canvas, so these
 // policy tests can use the real Leafer selection path in the Node harness.

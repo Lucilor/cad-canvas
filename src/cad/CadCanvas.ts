@@ -888,7 +888,7 @@ export class CadCanvas {
   private autoInvertColor: CadAutoInvertColor
   private autoInvertReferenceRgb: CadRgbColor | undefined
   private autoInvertThreshold: number
-  private readonly backgroundRgb: CadRgbColor | undefined
+  private backgroundRgb: CadRgbColor | undefined
   private viewportWidth: number
   private viewportHeight: number
   private lastViewport: CadViewport = { center: [0, 0], zoom: 1 }
@@ -2291,6 +2291,26 @@ export class CadCanvas {
     } catch (error) {
       this.entityRenderer = previous
       throw error
+    }
+  }
+
+  /** Changes the drawing background without replacing the document or viewport. */
+  setBackground(background: string): void {
+    this.assertAlive()
+    if (typeof background !== 'string' || background.trim() === '') {
+      throw new TypeError('CadCanvas background must be a non-empty string')
+    }
+    const rgb = parseCssColor(background)
+    const previousReference = this.autoInvertReferenceRgb
+    this.backgroundRgb = rgb
+    this.autoInvertReferenceRgb = validateAutoInvertColor(
+      this.autoInvertColor,
+      rgb,
+    ).referenceRgb
+    this.host.style.backgroundColor = background
+    this.leafer.fill = background
+    if (!sameRgbColor(previousReference, this.autoInvertReferenceRgb)) {
+      this.renderEntities()
     }
   }
 

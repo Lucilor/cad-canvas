@@ -25,8 +25,13 @@ import {
   isCadResolvedContextMenuSeparatorData,
 } from '../index'
 import { inspectorTitles, type InspectorPanel } from './Sidebar'
+import {
+  createDemoDrawingRenderer,
+  demoDrawingBackground,
+} from './drawingTheme'
 import { demoText } from './locale'
 import type { WorkbenchModules } from './workbenchModules'
+import type { DemoWorkbenchTheme } from './workbenchTheme'
 import {
   applyEntityStylePreset,
   createRegistry,
@@ -160,10 +165,11 @@ export function useCadDemo(
     id: keyof WorkbenchModules,
     visible: boolean,
   ) => void,
-  theme: import('./workbenchTheme').DemoWorkbenchTheme,
+  theme: DemoWorkbenchTheme,
 ): CadDemoModel {
   const hostRef = useRef<HTMLDivElement | null>(null)
   const canvasRef = useRef<CadCanvas | null>(null)
+  const demoEntityIds = useRef(new Set<string>())
   const registryRef = useRef<TargetRegistry>(createRegistry())
   const selectedTargetIdRef = useRef('')
   const selectedBlockRef = useRef('')
@@ -206,6 +212,7 @@ export function useCadDemo(
 
   const initialModules = useRef(modules)
   const initialLocale = useRef(locale)
+  const initialTheme = useRef(theme)
   const renderTypeCaptionRef = useRef<HTMLSpanElement | null>(null)
   const openPanelRef = useRef(openPanel)
   const onModuleVisibilityChangeRef = useRef(onModuleVisibilityChange)
@@ -222,15 +229,21 @@ export function useCadDemo(
 
     const registry = createRegistry()
     registryRef.current = registry
+    const entities = demoLayers.flatMap((layer) => layer.entities)
+    const seedIds = new Set(entities.map(({ id }) => id))
+    demoEntityIds.current = seedIds
 
     let canvas: CadCanvas
     try {
       canvas = new CadCanvas(container, {
-        entities: demoLayers.flatMap((layer) => layer.entities),
+        entities,
         layers: demoCadLayers,
         documentProperties: demoDocumentProperties,
-        background: '#000000',
-        autoInvertColor: true,
+        background: demoDrawingBackground(initialTheme.current.colorScheme),
+        entityRenderer: createDemoDrawingRenderer(
+          seedIds,
+          initialTheme.current,
+        ),
         selectionMode: 'multiple',
         clearSelectionOnBlankClick: false,
         stateStyles: demoStateStyles,
@@ -975,9 +988,16 @@ export function useCadDemo(
         contextMenuRequest: (event) => {
           openContextMenu(event)
         },
-        entitiesChange: () => {
+        entitiesChange: ({ removedIds }) => {
+          for (const id of removedIds) seedIds.delete(id)
           refreshTransformOptions()
           syncLayers()
+        },
+        documentChange: ({ reason }) => {
+          if (reason === 'import' && seedIds.size > 0) {
+            seedIds.clear()
+            canvas.setEntityRenderer(undefined)
+          }
         },
         layersChange: syncLayers,
         boxSelect: (event: CadBoxSelectEvent) => {
@@ -1012,6 +1032,7 @@ export function useCadDemo(
       subscribe('selectionChange', handlers.selectionChange)
       subscribe('entitiesChange', handlers.entitiesChange)
       subscribe('layersChange', handlers.layersChange)
+      subscribe('documentChange', handlers.documentChange)
     }
 
     function setDataFeedback(message: string, state: DataFeedbackState): void {
@@ -1412,10 +1433,18 @@ export function useCadDemo(
   }, [locale])
 
   useEffect(() => {
-    canvasRef.current?.workbench?.setTheme({
+    const canvas = canvasRef.current
+    if (!canvas) return
+    canvas.workbench?.setTheme({
       colorScheme: theme.colorScheme,
       colors: theme.accent ? { accent: theme.accent } : {},
     })
+    canvas.setBackground(demoDrawingBackground(theme.colorScheme))
+    if (demoEntityIds.current.size > 0) {
+      canvas.setEntityRenderer(
+        createDemoDrawingRenderer(demoEntityIds.current, theme),
+      )
+    }
   }, [theme])
 
   return {
