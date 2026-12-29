@@ -1,4 +1,4 @@
-import { afterAll, expect, mock, test } from 'bun:test'
+import { afterAll, expect, mock, spyOn, test } from 'bun:test'
 import type {
   CadAlignedDimensionData,
   CadAngularDimensionData,
@@ -1789,6 +1789,81 @@ test('routes double-click and context-menu switches independently', () => {
   canvas.destroy()
 })
 
+function navigationEvent(button: number) {
+  const event = pointerEvent(400, 300) as PointerEvent & { stopped?: boolean }
+  Object.assign(event, {
+    button,
+    buttons: button === 1 ? 4 : 0,
+    defaultPrevented: false,
+    preventDefault() {
+      Object.assign(event, { defaultPrevented: true })
+    },
+    stopImmediatePropagation() {
+      event.stopped = true
+    },
+  })
+  return event
+}
+
+test('skips geometry picking for unrestricted navigation and inactive pointer tracking', () => {
+  const line = makeLine('skip-navigation-pick', [-60, 0], [60, 0], '线段')
+  const { canvas } = mount({
+    entities: [line],
+    viewport: { center: [0, 0], zoom: 1 },
+    interaction: { hover: false, click: false },
+    entityRenderer: filledShapeRenderer,
+  })
+  const scene = internals(canvas)
+  const pick = spyOn(scene, 'findHitTarget')
+
+  const pan = navigationEvent(1)
+  const wheel = navigationEvent(0)
+  scene.onViewportPointerDownCapture(pan)
+  scene.onViewportWheelCapture(wheel as unknown as WheelEvent)
+  scene.onPointerMove(pointerEvent(400, 300))
+  expect(pick).not.toHaveBeenCalled()
+  expect(pan.defaultPrevented).toBe(false)
+  expect(wheel.defaultPrevented).toBe(false)
+
+  // A renderer can retain and mutate the live entity without a scene rebuild.
+  scene.getEntityById(line.id)!.interaction = { zoom: false }
+  scene.onViewportPointerDownCapture(navigationEvent(1))
+  expect(pick).not.toHaveBeenCalled()
+  scene.onViewportWheelCapture(wheel as unknown as WheelEvent)
+  expect(pick).toHaveBeenCalledTimes(1)
+  expect(wheel.defaultPrevented).toBe(true)
+
+  // Click alone still requires pointer tracking to set the cursor.
+  canvas.setInteractionOptions({ click: true })
+  scene.onPointerMove(pointerEvent(400, 300))
+  expect(pick).toHaveBeenCalledTimes(2)
+  expect(scene.host.style.cursor).toBe('pointer')
+  pick.mockRestore()
+  canvas.destroy()
+})
+
+test('still picks custom parts that can block viewport navigation', () => {
+  const line = makeLine('part-navigation-pick', [-60, 0], [60, 0], '线段')
+  const { canvas } = mount({
+    entities: [line],
+    viewport: { center: [0, 0], zoom: 1 },
+    entityRenderer: () => [
+      {
+        node: new Rect({ x: -15, y: -15, width: 30, height: 30, fill: '#fff' }),
+        interaction: false,
+      },
+    ],
+  })
+  const scene = internals(canvas)
+  const pan = navigationEvent(1)
+  const wheel = navigationEvent(0)
+  scene.onViewportPointerDownCapture(pan)
+  scene.onViewportWheelCapture(wheel as unknown as WheelEvent)
+  expect(pan.defaultPrevented).toBe(true)
+  expect(wheel.defaultPrevented).toBe(true)
+  canvas.destroy()
+})
+
 test('captures middle-button pan and wheel zoom only for enabled targets', () => {
   const lower = makeLine('navigation-lower', [-60, 0], [60, 0], '下层')
   const upper = makeLine('navigation-upper', [-60, 0], [60, 0], '上层')
@@ -1800,21 +1875,6 @@ test('captures middle-button pan and wheel zoom only for enabled targets', () =>
   })
   const scene = internals(canvas)
   const drawnUpper = scene.getEntityById(upper.id)!
-  const navigationEvent = (button: number) => {
-    const event = pointerEvent(400, 300) as PointerEvent & { stopped?: boolean }
-    Object.assign(event, {
-      button,
-      buttons: button === 1 ? 4 : 0,
-      defaultPrevented: false,
-      preventDefault() {
-        Object.assign(event, { defaultPrevented: true })
-      },
-      stopImmediatePropagation() {
-        event.stopped = true
-      },
-    })
-    return event
-  }
 
   const blockedPan = navigationEvent(1)
   scene.onViewportPointerDownCapture(blockedPan)

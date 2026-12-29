@@ -4180,7 +4180,12 @@ export class CadCanvas {
       (this.gesture?.kind === 'entity' && this.gesture.dragging) ||
       (this.gesture?.kind === 'marquee' && this.gesture.active)
     if (blocked) return
-    const hit = this.findHitTarget(pointer.point)
+    // Pointer tracking only needs a hit for highlighting or the click cursor.
+    // Still refresh the cursor below, since selection grips can be active.
+    const hit =
+      this.interaction.hover || this.interaction.click
+        ? this.findHitTarget(pointer.point)
+        : null
     this.pointerEntityId = hit?.entity.id ?? null
     this.pointerInteraction = hit?.interaction
     this.setHoveredEntity(
@@ -4602,7 +4607,7 @@ export class CadCanvas {
   private readonly onViewportPointerDownCapture = (
     event: PointerEvent,
   ): void => {
-    if (event.button !== 1) return
+    if (event.button !== 1 || !this.needsNavigationHitTest('pan')) return
     const pointer = this.pointerInfo(event.clientX, event.clientY)
     const hit = this.findHitTarget(pointer.point)
     if (hit === null || hit.interaction.pan) return
@@ -4613,11 +4618,27 @@ export class CadCanvas {
   }
 
   private readonly onViewportWheelCapture = (event: WheelEvent): void => {
+    if (!this.needsNavigationHitTest('zoom')) return
     const pointer = this.pointerInfo(event.clientX, event.clientY)
     const hit = this.findHitTarget(pointer.point)
     if (hit === null || hit.interaction.zoom) return
     event.preventDefault()
     event.stopImmediatePropagation()
+  }
+
+  private needsNavigationHitTest(capability: 'pan' | 'zoom'): boolean {
+    // Preserve native event routing with a disabled master switch: only a hit
+    // suppresses the event. Otherwise, picking matters only if a target might
+    // block navigation. Read live configs: custom renderers can retain entities.
+    if (!this.interaction[capability]) return true
+    const blocks = (config: CadInteractionConfig | undefined): boolean =>
+      typeof config === 'object' && config[capability] === false
+    return (
+      this.entities.some((entity) => blocks(entity.interaction)) ||
+      this.customHitTargets.some(
+        ({ interaction }) => interaction === false || blocks(interaction),
+      )
+    )
   }
 
   private readonly onPointerDown = (event: PointerEvent): void => {
