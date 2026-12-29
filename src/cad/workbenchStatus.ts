@@ -35,6 +35,10 @@ export function mountCadWorkbenchStatus(
   const coordinateText = doc.createElement('span')
   const mode = button('mode', 'select-all')
   const modeText = doc.createElement('span')
+  const objectSnap = button('object-snap', 'snap')
+  const objectSnapText = doc.createElement('span')
+  const ortho = button('ortho', 'ortho')
+  const orthoText = doc.createElement('span')
   const size = doc.createElement('span')
   const sizeText = doc.createElement('span')
   const fit = button('fit', 'fit')
@@ -72,6 +76,10 @@ export function mountCadWorkbenchStatus(
   icon(size, 'dimensions')
   coordinates.append(coordinateText)
   mode.append(modeText)
+  objectSnap.append(objectSnapText)
+  objectSnap.setAttribute('aria-keyshortcuts', 'F3')
+  ortho.append(orthoText)
+  ortho.setAttribute('aria-keyshortcuts', 'F8')
   size.append(sizeText)
   slider.type = 'range'
   slider.min = '0'
@@ -82,7 +90,7 @@ export function mountCadWorkbenchStatus(
   custom.disabled = true
   preset.append(custom, ...options)
   zoom.append(preset, minus, slider, plus)
-  root.append(coordinates, mode, size, fit, zoom)
+  root.append(coordinates, mode, objectSnap, ortho, size, fit, zoom)
 
   function t(zh: string, en: string): string {
     return locale === 'zh-CN' ? zh : en
@@ -152,6 +160,13 @@ export function mountCadWorkbenchStatus(
       : t('单选', 'Single-select')
     mode.setAttribute('aria-pressed', String(multi))
   }
+  function updateDraftingModes() {
+    objectSnap.setAttribute(
+      'aria-pressed',
+      String(canvas.getObjectSnapEnabled()),
+    )
+    ortho.setAttribute('aria-pressed', String(canvas.getOrthoEnabled()))
+  }
   function updateZoom() {
     const level = canvas.getViewport().zoom
     const text = percent.format(level)
@@ -187,6 +202,10 @@ export function mountCadWorkbenchStatus(
       canvas.getSelectionMode() === 'multiple' ? 'single' : 'multiple',
     ),
   )
+  action(objectSnap, () =>
+    canvas.setObjectSnapEnabled(!canvas.getObjectSnapEnabled()),
+  )
+  action(ortho, () => canvas.setOrthoEnabled(!canvas.getOrthoEnabled()))
   action(fit, () => canvas.fitToView())
   action(minus, () => setZoom(canvas.getViewport().zoom / zoomStep))
   action(plus, () => setZoom(canvas.getViewport().zoom * zoomStep))
@@ -218,6 +237,9 @@ export function mountCadWorkbenchStatus(
   const listeners = [
     canvas.on('selectionModeChange', () => {
       if (!root.hidden) updateMode()
+    }),
+    canvas.on('draftingChange', () => {
+      if (!root.hidden) updateDraftingModes()
     }),
     canvas.on('viewportChange', () => {
       if (root.hidden) return
@@ -252,6 +274,10 @@ export function mountCadWorkbenchStatus(
       'Visible drawing size (drawing units)',
     )
     label(mode, t('多选模式', 'Multi-select mode'))
+    objectSnapText.textContent = t('对象捕捉', 'Object Snap')
+    objectSnap.title = `${objectSnapText.textContent} (F3)`
+    orthoText.textContent = t('正交模式', 'Ortho')
+    ortho.title = `${orthoText.textContent} (F8)`
     label(fit, t('适应视图', 'Fit to view'))
     zoom.setAttribute('aria-label', t('缩放控制', 'Zoom controls'))
     label(preset, t('缩放比例', 'Zoom level'))
@@ -278,6 +304,7 @@ export function mountCadWorkbenchStatus(
         refreshBounds()
         updateCoordinates()
         updateMode()
+        updateDraftingModes()
         updateZoom()
       }
     },

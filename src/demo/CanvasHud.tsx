@@ -7,7 +7,6 @@ export interface CanvasHudModules {
   drawingInfo: boolean
   hints: boolean
   feedback: boolean
-  drafting: boolean
 }
 
 const hintLines = [
@@ -26,41 +25,6 @@ interface HudSize {
   width: number
   height: number
   dpr: number
-  coarse: boolean
-}
-interface Control {
-  id: string
-  label: string
-  shortcut: string
-  pressed?: boolean
-  action: () => void
-  box: Box
-}
-
-function layoutHud(
-  { width, height, coarse }: HudSize,
-  modules: CanvasHudModules,
-) {
-  const compact = width < 540
-  const m = compact ? 10 : 16
-  const gap = compact ? 6 : 9
-  const target = coarse ? 44 : 34
-  const h = target + 6
-  const y = height - m - h
-  const draftCell = Math.min(compact ? 60 : 71, (width - 2 * m - 6) / 2)
-  const draftWidth = draftCell * 2 + 6
-  const draft =
-    modules.drafting && draftCell >= 44 && y >= m
-      ? { x: Math.round((width - draftWidth) / 2), y, w: draftWidth, h }
-      : null
-  const feedbackBottom = (draft?.y ?? height - m) - gap
-  return {
-    m,
-    draft,
-    feedbackBottom,
-    target,
-    draftCell,
-  }
 }
 
 const ink = '#f0f5fc'
@@ -136,43 +100,6 @@ function wrap(
   return lines
 }
 
-function paintControl(
-  ctx: CanvasRenderingContext2D,
-  control: Control,
-  hover: boolean,
-) {
-  const { x, y, w, h } = control.box
-  if (control.pressed || hover)
-    card(
-      ctx,
-      { x: x + 1, y: y + 1, w: w - 2, h: h - 2 },
-      control.pressed ? '#18589b' : '#344252',
-      control.pressed ? '#63adfa' : '#597085',
-      5,
-    )
-  const cx = x + w / 2
-  const cy = y + h / 2
-  text(
-    ctx,
-    control.shortcut,
-    cx - 14,
-    cy,
-    control.pressed ? '#d2e9ff' : accent,
-    `600 9px ${mono}`,
-    'center',
-  )
-  text(
-    ctx,
-    control.label,
-    x + w * 0.66,
-    cy,
-    ink,
-    `550 11px ${sans}`,
-    'center',
-    w * 0.54,
-  )
-}
-
 interface CanvasHudProps {
   demo: CadDemoModel
   modules: CanvasHudModules
@@ -197,19 +124,15 @@ export function CanvasHud({ demo, modules, hintId }: CanvasHudProps) {
     width: 0,
     height: 0,
     dpr: 1,
-    coarse: false,
   })
-  const [hover, setHover] = useState<string | null>(null)
   useLayoutEffect(() => {
     const canvas = canvasRef.current
     if (!canvas) return
-    const pointer = matchMedia('(pointer: coarse)')
     let ratioQuery: MediaQueryList | undefined
     let priorDpr = 0
     const update = () => {
       const { width, height } = canvas.getBoundingClientRect()
       const dpr = window.devicePixelRatio || 1
-      const coarse = pointer.matches
       if (dpr !== priorDpr) {
         ratioQuery?.removeEventListener('change', update)
         priorDpr = dpr
@@ -217,58 +140,25 @@ export function CanvasHud({ demo, modules, hintId }: CanvasHudProps) {
         ratioQuery.addEventListener('change', update)
       }
       setSize((old) =>
-        old.width === width &&
-        old.height === height &&
-        old.dpr === dpr &&
-        old.coarse === coarse
+        old.width === width && old.height === height && old.dpr === dpr
           ? old
-          : { width, height, dpr, coarse },
+          : { width, height, dpr },
       )
     }
     const observer = new ResizeObserver(update)
     observer.observe(canvas)
-    pointer.addEventListener('change', update)
     update()
     return () => {
       observer.disconnect()
-      pointer.removeEventListener('change', update)
       ratioQuery?.removeEventListener('change', update)
     }
   }, [])
 
   const { width, height, dpr } = size
-  const { m, draft, feedbackBottom, target, draftCell } = layoutHud(
-    size,
-    modules,
-  )
-  const { actions, pill } = demo
-  const drafting: Control[] = []
-  if (draft) {
-    const box = (i: number) => ({
-      x: draft.x + 3 + i * draftCell,
-      y: draft.y + 3,
-      w: draftCell,
-      h: target,
-    })
-    drafting.push(
-      {
-        id: 'snap',
-        label: t('捕捉', 'Snap'),
-        shortcut: 'F3',
-        pressed: demo.objectSnapEnabled,
-        action: () => actions?.toggleObjectSnap(),
-        box: box(0),
-      },
-      {
-        id: 'ortho',
-        label: t('正交', 'Ortho'),
-        shortcut: 'F8',
-        pressed: demo.orthoEnabled,
-        action: () => actions?.toggleOrtho(),
-        box: box(1),
-      },
-    )
-  }
+  const compact = width < 540
+  const m = compact ? 10 : 16
+  const feedbackBottom = height - m - (compact ? 6 : 9)
+  const { pill } = demo
 
   // Screen-space backing store: CAD image exports capture only the drawing.
   useLayoutEffect(() => {
@@ -312,9 +202,6 @@ export function CanvasHud({ demo, modules, hintId }: CanvasHudProps) {
         text(ctx, line, m + 12, top + 16 + i * 16, i === 0 ? ink : muted, font),
       )
     }
-    if (draft) card(ctx, draft)
-    for (const control of drafting)
-      paintControl(ctx, control, hover === control.id)
     if (modules.feedback && pill.visible && pill.text) {
       const max = Math.min(480, available)
       const font = `550 12px ${sans}`
@@ -333,30 +220,6 @@ export function CanvasHud({ demo, modules, hintId }: CanvasHudProps) {
       )
     }
   })
-
-  const renderControl = (control: Control) => (
-    <button
-      key={control.id}
-      type="button"
-      className="canvas-hud__control"
-      style={{
-        left: control.box.x,
-        top: control.box.y,
-        width: control.box.w,
-        height: control.box.h,
-      }}
-      aria-label={control.label}
-      title={`${control.label} (${control.shortcut})`}
-      aria-keyshortcuts={control.shortcut}
-      aria-pressed={control.pressed}
-      disabled={!actions}
-      onClick={control.action}
-      onPointerEnter={(event) => {
-        if (event.pointerType !== 'touch') setHover(control.id)
-      }}
-      onPointerLeave={() => setHover(null)}
-    />
-  )
 
   // Keep continuous hover and drag telemetry readable without announcing it
   // on every pointer update. Only discrete action feedback is live.
@@ -382,11 +245,6 @@ export function CanvasHud({ demo, modules, hintId }: CanvasHudProps) {
       </span>
       {modules.feedback && pill.visible && passiveFeedback && (
         <span className="canvas-hud__reader">{pill.text}</span>
-      )}
-      {draft && (
-        <div role="group" aria-label={t('绘图辅助', 'Drafting aids')}>
-          {drafting.map(renderControl)}
-        </div>
       )}
     </div>
   )

@@ -11,28 +11,6 @@
   z-index: 2;
 }
 
-.canvas-hud__control {
-  appearance: none;
-  position: absolute;
-  border: 0;
-  border-radius: 6px;
-  padding: 0;
-  background: transparent;
-  cursor: pointer;
-  pointer-events: auto;
-  touch-action: manipulation;
-  forced-color-adjust: none;
-}
-
-.canvas-hud__control:disabled {
-  pointer-events: none;
-}
-
-.canvas-hud__control:focus-visible {
-  outline: 2px solid #bce1ff;
-  outline-offset: -3px;
-}
-
 .canvas-hud__reader {
   position: absolute;
   width: 1px;

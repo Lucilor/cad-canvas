@@ -15,7 +15,6 @@ export const workbenchModuleGroups = [
       ['drawingInfo', '图纸标识', 'Drawing information'],
       ['hints', '操作提示', 'Interaction hints'],
       ['feedback', '操作反馈', 'Interaction feedback'],
-      ['drafting', '绘图辅助', 'Drafting aids'],
     ],
   },
 ] as const
@@ -32,7 +31,6 @@ export const defaultWorkbenchModules: WorkbenchModules = {
   drawingInfo: true,
   hints: true,
   feedback: true,
-  drafting: true,
 }
 
 export function readWorkbenchModules(

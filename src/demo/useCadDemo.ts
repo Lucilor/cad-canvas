@@ -118,8 +118,6 @@ export interface CadDemoActions {
   exportJson(): void
   importJson(file: File): void
   exportImage(): void
-  toggleObjectSnap(): void
-  toggleOrtho(): void
   invokeContextMenuAction(id: string): void
   dismissContextMenu(): void
 }
@@ -138,8 +136,6 @@ export interface CadDemoState {
   selectedBlockName: string
   dataFeedback: DataFeedback
   pill: PillState
-  objectSnapEnabled: boolean
-  orthoEnabled: boolean
   importing: boolean
   contextMenu: ContextMenuState | null
 }
@@ -206,8 +202,6 @@ export function useCadDemo(
     state: 'idle',
   })
   const [pill, setPill] = useState<PillState>(HIDDEN_PILL)
-  const [objectSnapEnabled, setObjectSnapEnabled] = useState(false)
-  const [orthoEnabled, setOrthoEnabled] = useState(false)
   const [importing, setImporting] = useState(false)
   const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null)
 
@@ -312,12 +306,6 @@ export function useCadDemo(
     const stopRenderTypeEntities = canvas.on('entitiesChange', syncRenderType)
     syncRenderType()
     setErrorMessage(null)
-    setObjectSnapEnabled(canvas.getObjectSnapEnabled())
-    setOrthoEnabled(canvas.getOrthoEnabled())
-    canvas.on('draftingChange', (event) => {
-      setObjectSnapEnabled(event.objectSnapEnabled)
-      setOrthoEnabled(event.orthoEnabled)
-    })
     // Reset every mirror of the previous instance (React StrictMode remounts).
     activeStylePresetRef.current = 'neon'
     activeDragIdRef.current = null
@@ -1246,9 +1234,6 @@ export function useCadDemo(
         void importJsonFile(file)
       },
       exportImage: exportPngImage,
-      toggleObjectSnap: () =>
-        canvas.setObjectSnapEnabled(!canvas.getObjectSnapEnabled()),
-      toggleOrtho: () => canvas.setOrthoEnabled(!canvas.getOrthoEnabled()),
       invokeContextMenuAction: (id) => {
         const menu = contextMenuRef.current
         if (!menu) return
@@ -1383,8 +1368,6 @@ export function useCadDemo(
     selectedBlockName,
     dataFeedback,
     pill,
-    objectSnapEnabled,
-    orthoEnabled,
     importing,
     contextMenu,
   }
