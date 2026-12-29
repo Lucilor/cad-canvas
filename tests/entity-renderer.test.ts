@@ -3026,17 +3026,33 @@ test('polyline vertex grips move one point and edge grips translate both edge en
     'vertex',
     'edge',
     'edge',
+    'move',
   ])
-  expect(grips.map((grip) => grip.index)).toEqual([0, 1, 2, 0, 1])
+  expect(grips.map((grip) => grip.index)).toEqual([0, 1, 2, 0, 1, undefined])
   expect(grips.slice(0, 3).map((grip) => grip.point)).toEqual([
     [0, 0],
     [20, 0],
     [20, 20],
   ])
-  expect(grips.slice(3).map((grip) => grip.point)).toEqual([
+  expect(grips.slice(3, 5).map((grip) => grip.point)).toEqual([
     [10, 0],
     [20, 10],
   ])
+  expect(grips[5]?.point).toEqual([10, 10])
+
+  // Move the whole open polyline, then cancel to exercise its other grips.
+  scene.onPointerDown(pointerEvent(410, 290))
+  scene.onPointerMove(pointerEvent(420, 275))
+  expect(canvas.getEntity(polyline.id)?.toObject()).toMatchObject({
+    points: [
+      [10, 15],
+      [30, 15],
+      [30, 35],
+    ],
+    closed: false,
+  })
+  scene.onKeyDown(draftingKey('Escape'))
+  scene.onPointerUp(pointerEvent(420, 275))
 
   // Vertex 1 at CAD [20, 0] -> screen [420, 300]; drag to CAD [30, 15].
   scene.onPointerMove(pointerEvent(420, 300))
@@ -3095,14 +3111,16 @@ test('closed polyline grips include the closing edge midpoint', () => {
     'edge',
     'edge',
     'edge',
+    'move',
   ])
-  expect(grips.slice(4).map((grip) => grip.point)).toEqual([
+  expect(grips.slice(4, 8).map((grip) => grip.point)).toEqual([
     [10, 0],
     [20, 10],
     [10, 20],
     [0, 10],
   ])
-  expect(grips.slice(4).map((grip) => grip.index)).toEqual([0, 1, 2, 3])
+  expect(grips.slice(4, 8).map((grip) => grip.index)).toEqual([0, 1, 2, 3])
+  expect(grips[8]).toEqual({ kind: 'move', point: [10, 10] })
 
   const { canvas } = mount({
     entities: [closed] as never,
@@ -3126,6 +3144,22 @@ test('closed polyline grips include the closing edge midpoint', () => {
   expect(current.closed).toBe(true)
   scene.onPointerUp(pointerEvent(400, 300))
   canvas.destroy()
+})
+
+test('two-point polyline move grip does not cover the edge grip', () => {
+  const polyline = draftingEntity('grip-polyline-two-points', {
+    type: 'polyline',
+    points: [
+      [0, 0],
+      [40, 0],
+    ],
+    closed: false,
+  })
+  const grips = computeEntityGrips(polyline)
+  expect(grips.slice(2)).toEqual([
+    { kind: 'edge', point: [20, 0], index: 0 },
+    { kind: 'move', point: [20, 10] },
+  ])
 })
 
 test('spline grips edit interpolation nodes and translate from the bounding-box center', () => {

@@ -1,6 +1,7 @@
 import {
   getArcSweep,
   getDimensionLayout,
+  getEntityBounds,
   getSplineBounds,
   normalizeDegrees,
 } from './geometry'
@@ -176,6 +177,25 @@ export function computeEntityGrips(data: CadEntityData): CadEntityGrip[] {
         const end = data.points[(index + 1) % count]
         grips.push({ kind: 'edge', point: midpoint(start, end), index })
       }
+      const { minX, minY, maxX, maxY } = getEntityBounds(data)
+      const center: CadPoint = [minX / 2 + maxX / 2, minY / 2 + maxY / 2]
+      if (
+        grips.some(
+          ({ point }) => point[0] === center[0] && point[1] === center[1],
+        )
+      ) {
+        // Keep both grips reachable when a vertex or edge midpoint sits at the
+        // center. Put the move grip just outside the shorter bounds axis.
+        const halfWidth = maxX / 2 - minX / 2
+        const halfHeight = maxY / 2 - minY / 2
+        const axis = halfWidth >= halfHeight ? 1 : 0
+        const offset = Math.max(1, halfWidth / 2, halfHeight / 2)
+        const upper = (axis === 1 ? maxY : maxX) + offset
+        center[axis] = Number.isFinite(upper)
+          ? upper
+          : (axis === 1 ? minY : minX) - offset
+      }
+      grips.push({ kind: 'move', point: center })
       return grips
     }
     case 'spline': {
