@@ -26,6 +26,7 @@ export const CAD_WORKBENCH_MENU_IDS = {
   fit: 'view.fit',
   inspector: 'view.inspector',
   statusBar: 'view.status-bar',
+  lineWeightSettings: 'view.lineweight-settings',
   objectSnap: 'drafting.object-snap',
   ortho: 'drafting.ortho',
 } as const
@@ -106,10 +107,11 @@ export interface CadWorkbenchMenuOptions {
   menuOverrides?: Readonly<Record<string, CadMenuOverride>>
 }
 
-interface FileCommands {
+interface MenuCommands {
   openJson: () => void
   saveJson: () => void
   savePng: () => void
+  openLineWeightSettings?: CadMenuItem['action']
 }
 
 const ids = CAD_WORKBENCH_MENU_IDS
@@ -136,6 +138,7 @@ const zhCN = {
   resetZoom: '实际大小（100%）',
   inspector: '属性栏',
   statusBar: '底部状态栏',
+  lineWeightSettings: '线宽设置…',
   objectSnap: '对象捕捉',
   ortho: '正交模式',
 } satisfies Record<
@@ -144,7 +147,7 @@ const zhCN = {
 >
 
 function builtInMenus(
-  file: FileCommands,
+  commands: MenuCommands,
   locale: CadWorkbenchLocale,
 ): CadMenuGroup[] {
   const t = (id: keyof typeof zhCN, english: string) =>
@@ -173,20 +176,20 @@ function builtInMenus(
           id: ids.importJson,
           label: t('importJson', 'Import JSON…'),
           icon: 'import',
-          action: file.openJson,
+          action: commands.openJson,
         },
         { type: 'separator' },
         {
           id: ids.exportJson,
           label: t('exportJson', 'Export JSON'),
           icon: 'save',
-          action: file.saveJson,
+          action: commands.saveJson,
         },
         {
           id: ids.exportPng,
           label: t('exportPng', 'Export PNG'),
           icon: 'image',
-          action: file.savePng,
+          action: commands.savePng,
         },
       ],
     },
@@ -306,6 +309,11 @@ function builtInMenus(
         { type: 'separator' },
         moduleToggle('inspector', 'Properties Panel'),
         moduleToggle('statusBar', 'Bottom Status Bar'),
+        {
+          id: ids.lineWeightSettings,
+          label: t('lineWeightSettings', 'Lineweight Settings…'),
+          action: commands.openLineWeightSettings ?? (() => {}),
+        },
       ],
     },
     {
@@ -338,7 +346,7 @@ function builtInMenus(
 /** @internal */
 export function resolveCadWorkbenchMenus(
   options: CadWorkbenchMenuOptions,
-  file: FileCommands,
+  commands: MenuCommands,
   locale: CadWorkbenchLocale = 'en',
   isModuleEnabled: (module: CadWorkbenchModule) => boolean = () => true,
 ): CadMenuGroup[] {
@@ -392,7 +400,7 @@ export function resolveCadWorkbenchMenus(
     return output
   }
   for (const group of [
-    ...builtInMenus(file, locale),
+    ...builtInMenus(commands, locale),
     ...(options.menus ?? []),
   ]) {
     if (
@@ -451,6 +459,134 @@ export function renderCadWorkbenchMenu(
   const reportIfMounted = (error: unknown) => {
     if (!disposed) report(error)
   }
+  const zh = locale === 'zh-CN'
+  const settings = doc.createElement('div')
+  const settingsForm = doc.createElement('form')
+  const settingsTitle = doc.createElement('h2')
+  do {
+    settings.id = `cad-workbench-lineweight-settings-${++nextPanelId}`
+    settingsTitle.id = `${settings.id}-title`
+  } while (
+    doc.getElementById(settings.id) ||
+    doc.getElementById(settingsTitle.id)
+  )
+  settings.hidden = true
+  settings.className =
+    'cad-workbench-menu-panel cad-workbench-lineweight-settings'
+  settings.setAttribute('role', 'dialog')
+  settings.setAttribute('aria-labelledby', settingsTitle.id)
+  settingsTitle.textContent = zh ? '线宽设置' : 'Lineweight Settings'
+  settingsForm.noValidate = true
+  const visible = doc.createElement('input')
+  visible.type = 'checkbox'
+  visible.name = 'visible'
+  const toggle = doc.createElement('label')
+  toggle.className = 'cad-workbench-lineweight-toggle'
+  toggle.append(visible, zh ? '显示线宽' : 'Show Lineweights')
+  function numberField(name: string, text: string): HTMLInputElement {
+    const input = doc.createElement('input')
+    input.type = 'number'
+    input.name = name
+    input.step = 'any'
+    input.min = '0'
+    input.required = true
+    const label = doc.createElement('label')
+    label.append(text, input)
+    settingsForm.append(label)
+    return input
+  }
+  settingsForm.append(toggle)
+  const weight = numberField(
+    'defaultLayerWeight',
+    zh ? '默认图层线宽（毫米）' : 'Default Layer Lineweight (mm)',
+  )
+  const scale = numberField('scale', zh ? '显示比例' : 'Display Scale')
+  const validation = doc.createElement('p')
+  validation.id = `${settings.id}-error`
+  validation.setAttribute('role', 'alert')
+  const actions = doc.createElement('div')
+  actions.className = 'cad-workbench-lineweight-actions'
+  const cancel = doc.createElement('button')
+  cancel.type = 'button'
+  cancel.textContent = zh ? '取消' : 'Cancel'
+  const apply = doc.createElement('button')
+  apply.type = 'submit'
+  apply.textContent = zh ? '应用' : 'Apply'
+  actions.append(cancel, apply)
+  settingsForm.append(validation, actions)
+  settings.append(settingsTitle, settingsForm)
+  let settingsAnchor: HTMLButtonElement | undefined
+  function clearValidation(): void {
+    validation.textContent = ''
+    for (const input of [weight, scale]) {
+      input.removeAttribute('aria-invalid')
+      input.removeAttribute('aria-describedby')
+    }
+  }
+  function closeSettings(restore = false): void {
+    const anchor = settingsAnchor
+    settingsAnchor = undefined
+    settings.hidden = true
+    if (restore) anchor?.focus({ preventScroll: true })
+  }
+  const openLineWeightSettings: CadMenuItem['action'] = ({ originalEvent }) => {
+    const opener = originalEvent.currentTarget as HTMLButtonElement
+    const menu = topMenus.find(({ panel }) => panel.contains(opener))
+    if (!menu) return
+    const current = canvas.getLineWeightSettings()
+    clearValidation()
+    visible.checked = current.visible
+    weight.value = String(current.defaultLayerWeight)
+    scale.value = String(current.scale)
+    settingsAnchor = menu.trigger
+    settings.hidden = false
+    positionPanels()
+    visible.focus({ preventScroll: true })
+  }
+  settingsForm.addEventListener('input', clearValidation, { signal })
+  settingsForm.addEventListener(
+    'submit',
+    (event) => {
+      event.preventDefault()
+      if (disposed || settings.hidden) return
+      const defaultLayerWeight = weight.valueAsNumber
+      const displayScale = scale.valueAsNumber
+      clearValidation()
+      const invalid =
+        !Number.isFinite(defaultLayerWeight) || defaultLayerWeight < 0
+          ? weight
+          : !Number.isFinite(displayScale) || displayScale <= 0
+            ? scale
+            : undefined
+      if (invalid) {
+        invalid.setAttribute('aria-invalid', 'true')
+        invalid.setAttribute('aria-describedby', validation.id)
+        validation.textContent =
+          invalid === weight
+            ? zh
+              ? '请输入大于或等于 0 的线宽。'
+              : 'Enter a lineweight of 0 or greater.'
+            : zh
+              ? '请输入大于 0 的显示比例。'
+              : 'Enter a display scale greater than 0.'
+        positionPanels()
+        invalid.focus()
+        return
+      }
+      try {
+        canvas.setLineWeightSettings({
+          visible: visible.checked,
+          defaultLayerWeight,
+          scale: displayScale,
+        })
+        closeSettings(true)
+      } catch (error) {
+        reportIfMounted(error)
+      }
+    },
+    { signal },
+  )
+  cancel.addEventListener('click', () => closeSettings(true), { signal })
 
   function download(href: string, extension: string): void {
     const drawingNumber = canvas.getDocumentProperties().drawingNumber
@@ -485,6 +621,7 @@ export function renderCadWorkbenchMenu(
         }
       },
       savePng: () => download(canvas.toDataURL({ type: 'image/png' }), 'png'),
+      openLineWeightSettings,
     },
     locale,
     isModuleEnabled,
@@ -510,7 +647,9 @@ export function renderCadWorkbenchMenu(
     if (restore) closing[0]?.trigger.focus({ preventScroll: true })
   }
   function positionPanels(): void {
-    if (!open.length) return
+    const panels: readonly Pick<Disclosure, 'trigger' | 'panel' | 'parent'>[] =
+      settingsAnchor ? [{ trigger: settingsAnchor, panel: settings }] : open
+    if (!panels.length) return
     const nav = root.getBoundingClientRect()
     const shell = root.closest('.cad-workbench-shell')?.getBoundingClientRect()
     const left = Math.max(0, nav.left)
@@ -521,7 +660,7 @@ export function renderCadWorkbenchMenu(
       shell?.bottom ?? Infinity,
     )
     if (right <= left || bottom <= top) return
-    for (const [level, { panel, parent, trigger }] of open.entries()) {
+    for (const [level, { panel, parent, trigger }] of panels.entries()) {
       const anchor = trigger.getBoundingClientRect()
       const bounds = parent?.panel.getBoundingClientRect()
       if (
@@ -592,6 +731,7 @@ export function renderCadWorkbenchMenu(
     rows[index]?.focus()
   }
   function show(menu: Disclosure, focus?: 'first' | 'last'): void {
+    closeSettings()
     const level = menu.parent ? open.indexOf(menu.parent) + 1 : 0
     if (menu.parent && level === 0) return
     if (open[level] !== menu) {
@@ -726,6 +866,10 @@ export function renderCadWorkbenchMenu(
           ? 'menuitemcheckbox'
           : 'menuitem',
       )
+      if (entry.type !== 'submenu' && entry.action === openLineWeightSettings) {
+        button.setAttribute('aria-haspopup', 'dialog')
+        button.setAttribute('aria-controls', settings.id)
+      }
       const icon = doc.createElement('span')
       icon.className = 'cad-workbench-menu-icon'
       icon.setAttribute('aria-hidden', 'true')
@@ -841,7 +985,9 @@ export function renderCadWorkbenchMenu(
   }
 
   function dismissFromOutside(event: Event): void {
-    if (open.length && !event.composedPath().includes(root)) closeFrom(0)
+    const path = event.composedPath()
+    if (settingsAnchor && !path.includes(settings)) closeSettings()
+    if (open.length && !path.includes(root)) closeFrom(0)
   }
   doc.addEventListener('pointerdown', dismissFromOutside, {
     capture: true,
@@ -851,6 +997,18 @@ export function renderCadWorkbenchMenu(
   root.addEventListener(
     'keydown',
     (event) => {
+      if (settingsAnchor && event.composedPath().includes(settings)) {
+        if (
+          event.key === 'Escape' &&
+          !event.isComposing &&
+          !event.defaultPrevented
+        ) {
+          event.preventDefault()
+          closeSettings(true)
+        }
+        event.stopPropagation()
+        return
+      }
       if (
         event.defaultPrevented ||
         event.isComposing ||
@@ -975,16 +1133,18 @@ export function renderCadWorkbenchMenu(
     signal,
   })
   root.classList.add('cad-workbench-menu')
-  root.append(groupsFragment, panelsFragment, fileInput)
+  root.append(groupsFragment, panelsFragment, fileInput, settings)
   function destroy() {
     if (disposed) return
     disposed = true
     closeFrom(0)
+    closeSettings()
     listeners.abort()
     sizing.disconnect()
     for (const dispose of unsubscribe) dispose()
     for (const group of mounted) group.remove()
     fileInput.remove()
+    settings.remove()
     root.classList.remove('cad-workbench-menu')
   }
   return { refresh: refreshOpen, destroy }

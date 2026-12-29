@@ -115,6 +115,26 @@ export const cadWorkbenchStyles = `
 .cad-workbench-menu-shortcut, .cad-workbench-menu-arrow { margin-inline-start: auto; color: var(--cad-workbench-menu-hint, light-dark(#475569, #c9cfd6)); font-size: .82em; white-space: nowrap; }
 .cad-workbench-menu-arrow { inline-size: 12px; flex: 0 0 12px; text-align: center; }
 .cad-workbench-menu-separator { height: 0; margin: 3px -4px; border: 0; border-top: 1px solid var(--cad-workbench-menu-separator, light-dark(#8593a3, #454b52)); }
+.cad-workbench-lineweight-settings { inline-size: min(18rem, 100%); padding: 12px; gap: 8px; }
+.cad-workbench-lineweight-settings h2 { margin: 0; font-size: 1em; line-height: inherit; }
+.cad-workbench-lineweight-settings form, .cad-workbench-lineweight-settings label { display: grid; gap: 4px; overflow-wrap: anywhere; }
+.cad-workbench-lineweight-settings form { gap: 8px; }
+.cad-workbench-lineweight-settings label.cad-workbench-lineweight-toggle { display: flex; align-items: center; }
+.cad-workbench-lineweight-settings input[type=number] {
+  box-sizing: border-box;
+  min-width: 0;
+  width: 100%;
+  border: 1px solid var(--cad-ui-line);
+  border-radius: 4px;
+  background: var(--cad-workbench-input-background, light-dark(#f8fafc, #161b23));
+  padding: 4px 6px;
+}
+.cad-workbench-lineweight-settings [aria-invalid=true] { border-color: var(--cad-workbench-error-border, light-dark(#a63342, #e98989)); }
+.cad-workbench-lineweight-settings [role=alert] { color: var(--cad-workbench-error-text, light-dark(#671923, #eef2f8)); margin: 0; }
+.cad-workbench-lineweight-settings [role=alert]:empty { display: none; }
+.cad-workbench-lineweight-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
+.cad-workbench-chrome .cad-workbench-lineweight-actions button { border-color: var(--cad-ui-line); }
+.cad-workbench-chrome .cad-workbench-lineweight-actions button[type=submit] { color: var(--cad-ui-accent); }
 .cad-workbench-inspector {
   --cad-module-highlight: var(--cad-workbench-inspector-hover, var(--cad-ui-highlight));
   grid-area: 2 / 2;

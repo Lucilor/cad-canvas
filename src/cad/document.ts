@@ -11,6 +11,7 @@ import type {
   CadEntityData,
 } from './types'
 import { validateEntity } from './validators'
+import { parseCadLineType, parseCadLineWeight } from './lineStyle'
 
 export const CAD_DOCUMENT_FORMAT = 'cad-canvas' as const
 export const CAD_DOCUMENT_VERSION = 1 as const
@@ -26,6 +27,33 @@ function fail(message: string, path = '$', cause?: unknown): never {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+const entityStyleKeys = [
+  'style',
+  'hoverStyle',
+  'selectedStyle',
+  'draggingStyle',
+  'dimensionLineStyle',
+  'extensionLineStyle',
+  'arrowStyle',
+  'textStyle',
+] as const
+
+/** Drawing files ignore legacy renderer widths, even when the value is invalid. */
+function withoutPixelLineWidths(value: unknown): unknown {
+  if (!isRecord(value)) return value
+  const fields = Object.getOwnPropertyDescriptors(value)
+  for (const key of entityStyleKeys) {
+    const field = fields[key]
+    if (field === undefined || !isRecord(field.value)) continue
+    const styleFields = Object.getOwnPropertyDescriptors(field.value)
+    if (!Object.hasOwn(styleFields, 'strokeWidth')) continue
+    delete styleFields.strokeWidth
+    if (Reflect.ownKeys(styleFields).length === 0) delete fields[key]
+    else field.value = Object.defineProperties({}, styleFields)
+  }
+  return Object.defineProperties({}, fields)
 }
 
 function toSerializedEntity(entity: CadEntityData): CadEntityData {
@@ -69,7 +97,16 @@ function readLayers(value: unknown): CadLayer[] {
     if (!isRecord(raw)) fail(`${label} must be an object`, label)
     assertKeys(
       raw,
-      ['id', 'name', 'properties', 'color', 'visible', 'locked'],
+      [
+        'id',
+        'name',
+        'properties',
+        'color',
+        'visible',
+        'locked',
+        'lineType',
+        'lineWeight',
+      ],
       label,
       label,
     )
@@ -114,7 +151,15 @@ function readBlockInstances(
     if (!isRecord(raw)) fail(`${label} must be an object`, label)
     assertKeys(
       raw,
-      ['id', 'blockName', 'entityIds', 'layer', 'color'],
+      [
+        'id',
+        'blockName',
+        'entityIds',
+        'layer',
+        'color',
+        'lineType',
+        'lineWeight',
+      ],
       label,
       label,
     )
@@ -145,6 +190,24 @@ function readBlockInstances(
         error,
       )
     }
+    let lineType
+    let lineWeight
+    try {
+      lineType =
+        raw.lineType === undefined
+          ? undefined
+          : parseCadLineType(raw.lineType, `${label}.lineType`)
+      lineWeight =
+        raw.lineWeight === undefined
+          ? undefined
+          : parseCadLineWeight(raw.lineWeight, `${label}.lineWeight`)
+    } catch (error) {
+      fail(
+        error instanceof Error ? error.message : 'line style is invalid',
+        label,
+        error,
+      )
+    }
     if (!Array.isArray(entityIds) || entityIds.length === 0) {
       fail(`${label}.entityIds must be a non-empty array`, `${label}.entityIds`)
     }
@@ -172,6 +235,8 @@ function readBlockInstances(
       entityIds: [...unique],
       layer,
       color,
+      ...(lineType === undefined ? {} : { lineType }),
+      ...(lineWeight === undefined ? {} : { lineWeight }),
     } as CadDocumentBlockInstance
   })
 }
@@ -331,7 +396,11 @@ export function normalizeCadDocument(input: unknown): CadDocument {
     assertKeys(raw, ['name', 'basePoint', 'entities'], label, label)
     let block
     try {
-      block = normalizeBlockDefinition(raw)
+      block = normalizeBlockDefinition(
+        Array.isArray(raw.entities)
+          ? { ...raw, entities: raw.entities.map(withoutPixelLineWidths) }
+          : raw,
+      )
     } catch (error) {
       fail(
         `blocks[${index}] is invalid: ${
@@ -372,7 +441,7 @@ export function normalizeCadDocument(input: unknown): CadDocument {
   const entities: CadEntityData[] = (input.entities ?? []).map((raw, index) => {
     const label = `entities[${index}]`
     try {
-      return validateEntity(raw, seenEntityIds)
+      return validateEntity(withoutPixelLineWidths(raw), seenEntityIds)
     } catch (error) {
       fail(
         error instanceof Error ? error.message : 'entities are invalid',

@@ -4,6 +4,7 @@ export interface CadResolvedStyle {
   stroke: string
   fill: string | undefined
   strokeWidth: number
+  dashPattern?: number[]
   lineCap: CadLineCap
   lineJoin: CadLineJoin
   opacity: number

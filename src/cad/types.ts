@@ -53,13 +53,21 @@ export interface CadImageEncodeOptions extends CadImageExportOptions {
 
 export type CadLineCap = 'butt' | 'round' | 'square'
 export type CadLineJoin = 'miter' | 'round' | 'bevel'
+export type CadLineType =
+  'Continuous' | 'Dashed' | 'Dotted' | 'DashDot' | 'ByLayer' | 'ByBlock'
+export type CadLineWeight = number | 'ByLayer' | 'ByBlock'
+export interface CadLineWeightSettings {
+  visible: boolean
+  defaultLayerWeight: number
+  scale: number
+}
 
 export interface CadStyle {
   /** CSS color used for the outline. Defaults to `#1f2937`. */
   stroke?: string
   /** CSS color used to fill closed shapes. Closed shapes have no fill by default. */
   fill?: string
-  /** Stroke width in CSS pixels. Defaults to `1`. */
+  /** Rendering-only width in CSS pixels. Not persisted in CAD documents. Defaults to `1`. */
   strokeWidth?: number
   lineCap?: CadLineCap
   lineJoin?: CadLineJoin
@@ -98,6 +106,8 @@ export interface CadEntityDataBase {
    * canvas default stroke; an explicit `style.stroke` still takes precedence.
    */
   color?: CadColorInput
+  lineType?: CadLineType
+  lineWeight?: CadLineWeight
   visible?: boolean
   style?: CadStyle
   /**
@@ -416,6 +426,8 @@ export interface CadLayerData {
   properties?: CadDocumentProperties
   /** Concrete layer color. Defaults to ACI 7 (white). */
   color?: CadColorInput
+  lineType?: CadLineType
+  lineWeight?: CadLineWeight
   /** Hidden layers are not rendered and do not take part in hit testing or selection. Defaults to `true`. */
   visible?: boolean
   /** Locked layers still render, but their entities cannot be hovered, clicked, box-selected, or dragged. */
@@ -433,6 +445,8 @@ export interface CadLayerUpdate {
   /** Replaces the layer's custom JSON data; omit to keep it unchanged. */
   properties?: CadDocumentProperties
   color?: CadColorInput
+  lineType?: CadLineType
+  lineWeight?: CadLineWeight
   visible?: boolean
   locked?: boolean
 }
@@ -452,6 +466,8 @@ export interface CadBlockInstance {
   layer: string
   /** Normalized reference color used by members with `color: 'ByBlock'`. */
   color: CadColor
+  lineType?: CadLineType
+  lineWeight?: CadLineWeight
 }
 
 /** Block reference entry in an exported CAD document. */
@@ -461,6 +477,8 @@ export interface CadDocumentBlockInstance extends Omit<
 > {
   /** Portable reference color: an ACI index or lowercase `#rrggbb`. */
   color: CadSerializedColor
+  lineType?: CadLineType
+  lineWeight?: CadLineWeight
 }
 
 export interface CadGroupOptions {
@@ -483,6 +501,8 @@ export interface CadBlockInsertOptions {
   color?: CadColorInput
   /** Insert layer for the reference and its members. Defaults to each definition entity's layer. */
   layer?: string
+  lineType?: CadLineType
+  lineWeight?: CadLineWeight
 }
 
 export interface CadBlockInstanceInput extends CadBlockInsertOptions {
@@ -929,6 +949,7 @@ export interface CadCanvasOptions {
    */
   autoInvertColor?: CadAutoInvertColor
   defaultStyle?: Partial<CadStyle>
+  lineWeightSettings?: Partial<CadLineWeightSettings>
   viewport?: Partial<CadViewport>
   /** Canvas-level styles for hovered, selected, and dragged entities. */
   stateStyles?: CadStateStyles

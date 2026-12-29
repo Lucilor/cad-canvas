@@ -123,6 +123,30 @@ function expectInvalid(document: unknown, pattern?: RegExp): void {
 }
 
 describe('CAD document normalization and serialization', () => {
+  it('ignores legacy renderer widths on entities and block members', () => {
+    const source = makeDocument()
+    Object.assign(source.entities[0]!, {
+      lineWeight: 0.35,
+      hoverStyle: { strokeWidth: 3 },
+      selectedStyle: { strokeWidth: 'invalid', opacity: 0.5 },
+      properties: { strokeWidth: 'user metadata' },
+    })
+    Object.assign(source.blocks[0]!.entities[0]!, {
+      style: { strokeWidth: 5 },
+      lineWeight: 'ByBlock',
+    })
+    const parsed = parseCadDocument(JSON.stringify(source))
+    expect(parsed.entities[0]?.lineWeight).toBe(0.35)
+    expect(parsed.entities[0]?.hoverStyle).toBeUndefined()
+    expect(parsed.entities[0]?.selectedStyle).toEqual({ opacity: 0.5 })
+    expect(parsed.entities[0]?.properties).toEqual({
+      strokeWidth: 'user metadata',
+    })
+    expect(parsed.blocks[0]?.entities[0]?.style).toBeUndefined()
+    expect(parsed.blocks[0]?.entities[0]?.lineWeight).toBe('ByBlock')
+    expect(parseCadDocument(serializeCadDocument(source))).toEqual(parsed)
+  })
+
   it('round-trips a complete document without losing built-in or custom data', () => {
     const source = makeDocument()
     const normalized = normalizeCadDocument(source)
@@ -167,7 +191,7 @@ describe('CAD document normalization and serialization', () => {
     )
     expect(polyline).toMatchObject({
       closed: true,
-      style: { fill: '#102030', strokeWidth: 2.5, lineCap: 'round' },
+      style: { fill: '#102030', lineCap: 'round' },
       hoverStyle: { opacity: 0.75 },
       interaction: false,
     })

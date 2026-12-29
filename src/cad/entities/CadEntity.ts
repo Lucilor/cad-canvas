@@ -34,6 +34,7 @@ import {
   isEmptyCadProperties,
 } from '../json'
 import { readTransformMatrix, type CadTransformMatrix } from '../transforms'
+import { parseCadLineType, parseCadLineWeight } from '../lineStyle'
 
 /**
  * Base class for every CAD entity.
@@ -57,6 +58,8 @@ export abstract class CadEntity {
   blockName: string | undefined
   layer: string
   color: CadColor | undefined
+  lineType: import('../types').CadLineType | undefined
+  lineWeight: import('../types').CadLineWeight | undefined
   visible: boolean
   interaction: CadInteractionConfig | undefined
   style: CadStyle | undefined
@@ -81,6 +84,12 @@ export abstract class CadEntity {
     this.layer = data.layer ?? '0'
     this.color =
       data.color === undefined ? undefined : parseCadColor(data.color)
+    this.lineType =
+      data.lineType === undefined ? undefined : parseCadLineType(data.lineType)
+    this.lineWeight =
+      data.lineWeight === undefined
+        ? undefined
+        : parseCadLineWeight(data.lineWeight)
     this.visible = data.visible ?? true
     this.interaction =
       data.interaction === undefined
@@ -240,6 +249,8 @@ export abstract class CadEntity {
     if (this.blockName !== undefined) data.blockName = this.blockName
     if (this.layer !== '0') data.layer = this.layer
     if (this.color !== undefined) data.color = this.color
+    if (this.lineType !== undefined) data.lineType = this.lineType
+    if (this.lineWeight !== undefined) data.lineWeight = this.lineWeight
     if (this.interaction !== undefined) {
       data.interaction = cloneInteractionConfig(this.interaction)
     }

@@ -1,7 +1,12 @@
 import type { CadCanvas } from './CadCanvas'
 import { serializeCadColor } from './color'
 import type { CadEntity } from './entities/CadEntity'
-import type { CadEntityData, CadPoint } from './types'
+import {
+  CAD_LINE_TYPES,
+  parseCadLineType,
+  parseCadLineWeight,
+} from './lineStyle'
+import type { CadEntityData, CadLineType, CadPoint } from './types'
 import type { CadWorkbenchLocale } from './workbenchLocale'
 
 export interface CadInspectorContext {
@@ -19,6 +24,77 @@ export interface CadInspectorField {
   id: string
   /** Return a custom control or section, or null if it does not apply. */
   render(context: CadInspectorContext): HTMLElement | null
+}
+
+export const inspectorLineText = {
+  en: {
+    lineType: 'Line type',
+    lineWeight: 'Line weight (mm)',
+    default: 'Default',
+    weightHint: 'Enter a non-negative number, ByLayer, or ByBlock.',
+    entityWeightHint: 'Leave blank for the default.',
+    layerWeightHint: 'Leave blank to use the drawing default (ByLayer).',
+    types: {
+      Continuous: 'Continuous',
+      Dashed: 'Dashed',
+      Dotted: 'Dotted',
+      DashDot: 'Dash-dot',
+      ByLayer: 'ByLayer',
+      ByBlock: 'ByBlock',
+    },
+  },
+  'zh-CN': {
+    lineType: '线型',
+    lineWeight: '线宽（毫米）',
+    default: '默认',
+    weightHint: '请输入非负数、ByLayer 或 ByBlock。',
+    entityWeightHint: '留空则使用默认值。',
+    layerWeightHint: '留空则使用图纸默认值（ByLayer）。',
+    types: {
+      Continuous: '实线',
+      Dashed: '虚线',
+      Dotted: '点线',
+      DashDot: '点划线',
+      ByLayer: '随图层',
+      ByBlock: '随块',
+    },
+  },
+} satisfies Record<
+  CadWorkbenchLocale,
+  { types: Record<CadLineType, string> } & Record<string, unknown>
+>
+
+export function createInspectorLineTypeSelect(
+  doc: Document,
+  locale: CadWorkbenchLocale,
+  allowUnset: boolean,
+) {
+  const control = doc.createElement('select')
+  const text = inspectorLineText[locale]
+  const values = allowUnset
+    ? (['', ...CAD_LINE_TYPES] as const)
+    : CAD_LINE_TYPES
+  for (const value of values) {
+    const option = doc.createElement('option')
+    option.value = value
+    option.textContent = value === '' ? text.default : text.types[value]
+    control.append(option)
+  }
+  return control
+}
+
+export function readInspectorLineWeight(
+  value: string,
+  locale: CadWorkbenchLocale,
+) {
+  const trimmed = value.trim()
+  if (trimmed === '') return undefined
+  const numeric = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(trimmed)
+  try {
+    return parseCadLineWeight(numeric ? Number(trimmed) : trimmed)
+  } catch {
+    throw new Error(inspectorLineText[locale].weightHint)
+  }
 }
 
 const inspectorText = {
@@ -48,7 +124,6 @@ const inspectorText = {
     color: 'Color',
     colorHint: 'Hex, ACI 0–256, ByLayer or ByBlock. Leave blank for default.',
     visible: 'Visible',
-    strokeWidth: 'Stroke width (px)',
     geometry: 'Geometry',
     start: 'Start',
     end: 'End',
@@ -105,7 +180,6 @@ const inspectorText = {
     colorHint:
       '可输入十六进制颜色、ACI 0–256、ByLayer 或 ByBlock。留空则使用默认值。',
     visible: '可见',
-    strokeWidth: '线宽（像素）',
     geometry: '几何',
     start: '起点',
     end: '终点',
@@ -180,6 +254,7 @@ export function renderCadInspector(
 ): void {
   const doc = root.ownerDocument
   const text = inspectorText[locale]
+  const lineText = inspectorLineText[locale]
   const ids = canvas.getSelectedIds()
   const entity = ids.length === 1 ? canvas.getEntity(ids[0]) : undefined
   const data = entity?.toObject()
@@ -448,23 +523,39 @@ export function renderCadInspector(
       else next.color = /^\d+$/.test(value) ? Number(value) : value
     },
   )
+  const lineType = createInspectorLineTypeSelect(doc, locale, true)
+  lineType.value = data.lineType ?? ''
+  lineType.disabled = !editable
+  bind(general, 'line-type', lineText.lineType, lineType)
+  track(
+    lineType,
+    () =>
+      lineType.value === '' ? undefined : parseCadLineType(lineType.value),
+    (next, value) => {
+      if (value === undefined) delete next.lineType
+      else next.lineType = value
+    },
+  )
+  const lineWeight = input(
+    general,
+    'line-weight',
+    lineText.lineWeight,
+    String(data.lineWeight ?? ''),
+    !editable,
+    `${lineText.weightHint} ${lineText.entityWeightHint}`,
+  )
+  lineWeight.spellcheck = false
+  track(
+    lineWeight,
+    () => readInspectorLineWeight(lineWeight.value, locale),
+    (next, value) => {
+      if (value === undefined) delete next.lineWeight
+      else next.lineWeight = value
+    },
+  )
   checkbox(general, 'visible', text.visible, entity.visible, (next, value) => {
     next.visible = value
   })
-  number(
-    general,
-    'stroke-width',
-    text.strokeWidth,
-    data.style?.strokeWidth,
-    (next, value) => {
-      const style = { ...next.style }
-      if (value === undefined) delete style.strokeWidth
-      else style.strokeWidth = value
-      if (Object.keys(style).length === 0) delete next.style
-      else next.style = style
-    },
-    true,
-  )
 
   const geometry = group(text.geometry, form)
   function numeric(

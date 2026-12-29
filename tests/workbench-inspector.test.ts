@@ -63,6 +63,9 @@ test('property tabs show localized live drawing and layer details', () => {
     constructor(tag = 'div') {
       this.tag = tag
     }
+    get tagName() {
+      return this.tag.toUpperCase()
+    }
     parentNode: Node | null = null
     children: Node[] = []
     attrs = new Map<string, string>()
@@ -82,6 +85,16 @@ test('property tabs show localized live drawing and layer details', () => {
     replaceChildren(...nodes: Node[]) {
       for (const child of [...this.children]) child.remove()
       this.append(...nodes)
+    }
+    after(node: Node) {
+      if (!this.parentNode) return
+      node.remove()
+      node.parentNode = this.parentNode
+      this.parentNode.children.splice(
+        this.parentNode.children.indexOf(this) + 1,
+        0,
+        node,
+      )
     }
     remove() {
       if (!this.parentNode) return
@@ -201,10 +214,23 @@ test('property tabs show localized live drawing and layer details', () => {
   layers = [layers[0], layers[1].clone({ locked: true })]
   controller.refresh(renderEntity)
   const details = builtInLayer.children[1]
-  expect(details.children).toHaveLength(5)
-  const [, layerName, layerColor, , locked] = details.children.map(
-    (field) => field.children[1],
-  )
+  expect(details.children).toHaveLength(8)
+  const [, layerName, layerColor, lineType, lineWeight, , , locked] =
+    details.children.map((field) => field.children[1])
+  expect(details.text).toContain('线型')
+  expect(details.text).toContain('线宽（毫米）')
+  expect(
+    lineType.children.find((option) => option.value === 'Dotted')?.textContent,
+  ).toBe('点线')
+  expect(lineType.value).toBe('ByLayer')
+  lineType.value = 'Dotted'
+  lineType.listeners.get('change')?.()
+  lineWeight.value = '0.35'
+  lineWeight.listeners.get('keydown')?.(enter)
+  expect(layers[1].lineWeight).toBe(0.35)
+  lineWeight.value = ''
+  lineWeight.listeners.get('blur')?.()
+  expect(layers[1].lineWeight).toBe('ByLayer')
   expect(locked.checked).toBe(true)
   layerName.value = 'Partition'
   layerName.listeners.get('blur')?.()
@@ -216,6 +242,8 @@ test('property tabs show localized live drawing and layer details', () => {
     name: 'Partition',
     color: 6,
     locked: false,
+    lineType: 'Dotted',
+    lineWeight: 'ByLayer',
     properties: { category: 'interior' },
   })
   picker.value = 'default'

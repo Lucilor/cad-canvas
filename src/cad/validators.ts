@@ -12,6 +12,7 @@ import {
   readInteractionObject,
 } from './interactionConfig'
 import { cloneCadProperties, cloneOptionalCadProperties } from './json'
+import { parseCadLineType, parseCadLineWeight } from './lineStyle'
 import type {
   CadDimensionArrow,
   CadDimensionArrowType,
@@ -79,6 +80,8 @@ const ENTITY_BASE_FIELDS = [
   'blockName',
   'layer',
   'color',
+  'lineType',
+  'lineWeight',
   'visible',
   'interaction',
   'style',
@@ -674,6 +677,24 @@ export function validateEntity(
       return fail(error instanceof Error ? error.message : 'color is invalid')
     }
   }
+  if (input.lineType !== undefined) {
+    try {
+      base.lineType = parseCadLineType(input.lineType)
+    } catch (error) {
+      return fail(
+        error instanceof Error ? error.message : 'lineType is invalid',
+      )
+    }
+  }
+  if (input.lineWeight !== undefined) {
+    try {
+      base.lineWeight = parseCadLineWeight(input.lineWeight)
+    } catch (error) {
+      return fail(
+        error instanceof Error ? error.message : 'lineWeight is invalid',
+      )
+    }
+  }
 
   if (input.visible !== undefined) {
     if (typeof input.visible !== 'boolean') {
@@ -876,6 +897,8 @@ export function cloneCadEntity(entity: CadEntityData): CadEntityData {
   if (entity.blockName !== undefined) base.blockName = entity.blockName
   if (entity.layer !== undefined) base.layer = entity.layer
   if (entity.color !== undefined) base.color = parseCadColor(entity.color)
+  if (entity.lineType !== undefined) base.lineType = entity.lineType
+  if (entity.lineWeight !== undefined) base.lineWeight = entity.lineWeight
   if (entity.visible !== undefined) base.visible = entity.visible
   if (entity.style !== undefined) base.style = { ...entity.style }
   if (entity.interaction !== undefined) {

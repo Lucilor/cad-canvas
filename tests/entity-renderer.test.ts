@@ -659,6 +659,106 @@ test('supports fallbacks, empty results and runtime renderer changes', () => {
   canvas.destroy()
 })
 
+test('renders inherited line styles and scales millimetre lineweights independently of zoom', () => {
+  const line: CadEntityData = {
+    type: 'line',
+    id: 'line-style',
+    start: [0, 0],
+    end: [100, 0],
+    layer: 'DETAIL',
+    lineType: 'ByLayer',
+    lineWeight: 'ByLayer',
+    style: { strokeWidth: 3 },
+  }
+  const rendered = new Map<string, CadResolvedStyle>()
+  const { canvas } = mount({
+    entities: [line],
+    layers: [{ name: 'DETAIL', lineType: 'Dashed', lineWeight: 0.5 }],
+    entityRenderer: ({ entity, style }) => {
+      rendered.set(entity.id, style)
+      return null
+    },
+  })
+  const style = () => rendered.get(line.id)
+  expect(style()).toMatchObject({ strokeWidth: 3, dashPattern: [8, 4] })
+  const view = () =>
+    internals(canvas).worldLayer.children[0] as {
+      strokeWidth?: number
+      dashPattern?: number[]
+      strokeScaleFixed?: boolean
+    }
+  expect(view().dashPattern).toEqual([8, 4])
+  canvas.setLineWeightSettings({ visible: true, scale: 2 })
+  expect(view().strokeWidth).toBeCloseTo(96 / 25.4)
+  expect(view().strokeScaleFixed).toBe(true)
+  canvas.setViewport({ center: [50, 0], zoom: 4 })
+  expect(view().strokeWidth).toBeCloseTo(96 / 25.4)
+  canvas.updateLayer('DETAIL', {
+    lineType: 'Continuous',
+    lineWeight: 'ByLayer',
+  })
+  canvas.setLineWeightSettings({ defaultLayerWeight: 0.1 })
+  expect(style()?.dashPattern).toBeUndefined()
+  expect(view().strokeWidth).toBeCloseTo((0.2 * 96) / 25.4)
+  expect(() => canvas.setLineWeightSettings({ scale: 0 })).toThrow()
+  expect(canvas.getLineWeightSettings().scale).toBe(2)
+  canvas.setLineWeightSettings({ visible: false })
+  expect(view().strokeWidth).toBe(3)
+  canvas.destroy()
+})
+
+test('preserves ByBlock line appearance across JSON and block explosion', () => {
+  const { canvas } = mount({
+    layers: [{ name: 'DETAIL', lineType: 'DashDot', lineWeight: 0.8 }],
+    entities: [
+      {
+        id: 'inherit',
+        type: 'line',
+        start: [0, 0],
+        end: [10, 0],
+        lineType: 'ByBlock',
+        lineWeight: 'ByBlock',
+      },
+      {
+        id: 'override',
+        type: 'line',
+        start: [0, 1],
+        end: [10, 1],
+        lineType: 'Dotted',
+        lineWeight: 0.4,
+      },
+    ],
+    lineWeightSettings: { visible: true },
+  })
+  canvas.createBlock('LINEWORK', ['inherit', 'override'], [0, 0])
+  const instance = canvas.insertBlock('LINEWORK', [20, 0], {
+    layer: 'DETAIL',
+    lineType: 'ByLayer',
+    lineWeight: 'ByLayer',
+  })
+  canvas.importJson(canvas.exportToJson())
+  const [inherited, explicit] = instance.entityIds
+  const view = (id: string) =>
+    internals(canvas).worldLayer.children.find((child) => child.name === id)
+  expect(canvas.getBlockInstance(instance.id)).toMatchObject({
+    lineType: 'ByLayer',
+    lineWeight: 'ByLayer',
+  })
+  expect(canvas.getEntity(inherited)?.lineType).toBe('ByBlock')
+  expect(view(inherited)).toMatchObject({ dashPattern: [8, 4, 1, 4] })
+  expect(view(explicit)).toMatchObject({ dashPattern: [1, 4] })
+  canvas.explodeBlock(instance.id)
+  expect(canvas.getEntity(inherited)?.toObject()).toMatchObject({
+    lineType: 'DashDot',
+    lineWeight: 0.8,
+  })
+  expect(canvas.getEntity(explicit)?.toObject()).toMatchObject({
+    lineType: 'Dotted',
+    lineWeight: 0.4,
+  })
+  canvas.destroy()
+})
+
 test('gives renderers the resolved state style and re-renders on state changes', () => {
   const line = makeLine('styled-line', [0, 0], [100, 0], '边线')
   const styles: CadResolvedStyle[] = []

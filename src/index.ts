@@ -33,6 +33,7 @@ export {
   type CadWorkbenchMenuOptions,
 } from './cad/workbenchMenu'
 export { CadLayer } from './cad/CadLayer'
+export { parseCadLineType, parseCadLineWeight } from './cad/lineStyle'
 export {
   CadDocumentError,
   CadEntityError,
@@ -242,6 +243,9 @@ export type {
   CadLineData,
   CadLineEntity,
   CadLineJoin,
+  CadLineType,
+  CadLineWeight,
+  CadLineWeightSettings,
   CadMirrorAxis,
   CadPoint,
   CadPolylineData,

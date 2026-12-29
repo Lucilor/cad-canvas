@@ -91,6 +91,7 @@ import {
   selectionAfterBoxSelectUnits,
   selectionAfterClickUnits,
 } from './selection'
+import { parseCadLineType, parseCadLineWeight } from './lineStyle'
 import type {
   CadAutoInvertColor,
   CadBlockDefinition,
@@ -126,6 +127,7 @@ import type {
   CadLayerData,
   CadLayerUpdate,
   CadLineCap,
+  CadLineWeightSettings,
   CadPoint,
   CadScreenPoint,
   CadSelectionChangeEvent,
@@ -654,6 +656,7 @@ function prepareInitialOrganization(
         entityIds: created.map((entity) => entity.id),
         layer: instanceLayer,
         color: instanceColor,
+        ...readBlockLineProperties(rawInstance),
       })
     }
   }
@@ -686,6 +689,67 @@ function cloneStateStyles(styles: CadStateStyles): CadStateStyles {
   return copy
 }
 
+const defaultLineWeightSettings: CadLineWeightSettings = {
+  visible: false,
+  defaultLayerWeight: 0.25,
+  scale: 1,
+}
+
+const lineDashes = { Dashed: [8, 4], Dotted: [1, 4], DashDot: [8, 4, 1, 4] }
+
+function readLineWeightSettings(
+  update: unknown,
+  current = defaultLineWeightSettings,
+): CadLineWeightSettings {
+  if (!isRecord(update))
+    throw new TypeError('Lineweight settings must be an object')
+  const {
+    visible = current.visible,
+    defaultLayerWeight = current.defaultLayerWeight,
+    scale = current.scale,
+  } = update
+  if (typeof visible !== 'boolean')
+    throw new TypeError('Lineweight visibility must be a boolean')
+  if (
+    typeof defaultLayerWeight !== 'number' ||
+    !Number.isFinite(defaultLayerWeight) ||
+    defaultLayerWeight < 0
+  ) {
+    throw new RangeError(
+      'Default layer lineweight must be finite and non-negative',
+    )
+  }
+  if (typeof scale !== 'number' || !Number.isFinite(scale) || scale <= 0) {
+    throw new RangeError('Lineweight scale must be finite and positive')
+  }
+  return { visible, defaultLayerWeight, scale }
+}
+
+function resolveLineProperty<T extends string | number>(
+  value: T | 'ByLayer' | 'ByBlock' | undefined,
+  layer: T | 'ByLayer' | 'ByBlock' | undefined,
+  block: T | undefined,
+  fallback: T,
+): T {
+  const resolved = value === undefined || value === 'ByLayer' ? layer : value
+  if (resolved === 'ByBlock') return block ?? fallback
+  return resolved === undefined || resolved === 'ByLayer' ? fallback : resolved
+}
+
+function readBlockLineProperties(input: {
+  lineType?: unknown
+  lineWeight?: unknown
+}) {
+  return {
+    ...(input.lineType === undefined
+      ? {}
+      : { lineType: parseCadLineType(input.lineType) }),
+    ...(input.lineWeight === undefined
+      ? {}
+      : { lineWeight: parseCadLineWeight(input.lineWeight) }),
+  }
+}
+
 function cloneBlockInstance(
   instance: Omit<CadBlockInstance, 'color'> & { color: CadColorInput },
 ): CadBlockInstance {
@@ -695,6 +759,7 @@ function cloneBlockInstance(
     entityIds: [...instance.entityIds],
     layer: instance.layer,
     color: parseCadColor(instance.color, 'Block instance color'),
+    ...readBlockLineProperties(instance),
   }
 }
 
@@ -813,6 +878,7 @@ export class CadCanvas {
 
   private entities: CadEntity[] = []
   private defaultStyle: Partial<CadStyle>
+  private lineWeightSettings: CadLineWeightSettings
   private stateStyles: CadStateStyles
   private entityRenderer: CadEntityRenderer | undefined
   private autoInvertColor: CadAutoInvertColor
@@ -874,6 +940,11 @@ export class CadCanvas {
     )
     const baseEntities = createCadEntities(options.entities ?? [])
     const defaultStyle = validateDefaultStyle(options.defaultStyle)
+    const lineWeightSettings = readLineWeightSettings(
+      options.lineWeightSettings === undefined
+        ? {}
+        : options.lineWeightSettings,
+    )
     const stateStyles = validateStateStyles(options.stateStyles)
     const interaction = validateInteractionOptions(options.interaction)
     const selectionMode =
@@ -1002,6 +1073,7 @@ export class CadCanvas {
     this.layers = layers
     this.blockReferences = new Map(organization.blockInstances)
     this.defaultStyle = defaultStyle
+    this.lineWeightSettings = lineWeightSettings
     this.stateStyles = stateStyles
     this.autoInvertColor = autoInvertColor.option
     this.autoInvertReferenceRgb = autoInvertColor.referenceRgb
@@ -1175,12 +1247,25 @@ export class CadCanvas {
     const copy = new CadCanvas(container, {
       id: document.canvasId,
       documentProperties: document.properties,
-      entities: document.entities,
+      // A live clone keeps rendering styles that are not in drawing files.
+      entities: this.entities.map((entity, index) => ({
+        ...entity.toObject(),
+        id: document.entities[index]!.id,
+      })),
       layers: document.layers,
-      blocks: document.blocks,
+      blocks: document.blocks.map((block) => ({
+        ...block,
+        entities: this.blockDefinitions
+          .get(block.name)!
+          .entities.map((entity, index) => ({
+            ...entity,
+            id: block.entities[index]!.id,
+          })),
+      })),
       background: this.host.style.backgroundColor || '#ffffff',
       autoInvertColor: this.getAutoInvertColor(),
       defaultStyle: this.getDefaultStyle(),
+      lineWeightSettings: this.getLineWeightSettings(),
       stateStyles: this.getStateStyles(),
       entityRenderer: this.getEntityRenderer(),
       interaction: this.getInteractionOptions(),
@@ -1748,12 +1833,7 @@ export class CadCanvas {
       const instanceId = entity.blockInstanceId
       if (instanceId !== undefined && affectedInstanceIds.has(instanceId)) {
         const reference = this.blockReferences.get(instanceId)
-        if (reference !== undefined && entity.color === CAD_COLOR_BY_BLOCK) {
-          entity.color = this.materializeReferenceColor(
-            reference.color,
-            reference.layer,
-          )
-        }
+        this.materializeBlockAppearance(entity, reference)
         entity.blockInstanceId = undefined
         entity.blockName = undefined
       }
@@ -1940,11 +2020,9 @@ export class CadCanvas {
       const newInstanceId = instanceIdMap.get(instance.id)
       if (newInstanceId === undefined) continue
       this.blockReferences.set(newInstanceId, {
+        ...cloneBlockInstance(instance),
         id: newInstanceId,
-        blockName: instance.blockName,
         entityIds: instanceEntityIds.get(newInstanceId) ?? [],
-        layer: instance.layer,
-        color: structuredClone(instance.color),
       })
     }
     this.entities.push(...pasted)
@@ -2128,6 +2206,32 @@ export class CadCanvas {
   getDefaultStyle(): Partial<CadStyle> {
     this.assertAlive()
     return { ...this.defaultStyle }
+  }
+
+  /** Returns a copy of the screen lineweight settings. */
+  getLineWeightSettings(): CadLineWeightSettings {
+    this.assertAlive()
+    return { ...this.lineWeightSettings }
+  }
+
+  /** Updates lineweight display without modifying drawing data. */
+  setLineWeightSettings(update: Partial<CadLineWeightSettings>): void {
+    this.assertAlive()
+    const previous = this.lineWeightSettings
+    const next = readLineWeightSettings(update, previous)
+    if (
+      previous.visible === next.visible &&
+      previous.scale === next.scale &&
+      previous.defaultLayerWeight === next.defaultLayerWeight
+    )
+      return
+    this.lineWeightSettings = next
+    try {
+      this.renderEntities()
+    } catch (error) {
+      this.lineWeightSettings = previous
+      throw error
+    }
   }
 
   /** Replaces the canvas-level hover, selected, and dragging styles. */
@@ -2526,6 +2630,7 @@ export class CadCanvas {
       options.color === undefined
         ? CAD_COLOR_BY_LAYER
         : parseCadColor(options.color, 'Block insert color')
+    const lineProperties = readBlockLineProperties(options)
     let instanceLayer = '0'
     const insertOptions: CadBlockInsertOptions = {
       ...options,
@@ -2589,6 +2694,7 @@ export class CadCanvas {
       entityIds: inserted.map((entity) => entity.id),
       layer: instanceLayer,
       color: instanceColor,
+      ...lineProperties,
     }
     this.blockReferences.set(instanceId, instance)
     this.syncBlockReferences()
@@ -2633,19 +2739,9 @@ export class CadCanvas {
       reference === undefined
         ? undefined
         : this.blockDefinitions.get(reference.blockName)
-    if (reference !== undefined) {
-      const materialized = this.materializeReferenceColor(
-        reference.color,
-        reference.layer,
-      )
-      for (const entity of this.entities) {
-        if (
-          entity.blockInstanceId === id &&
-          entity.color === CAD_COLOR_BY_BLOCK
-        ) {
-          entity.color = materialized
-        }
-      }
+    for (const entity of this.entities) {
+      if (entity.blockInstanceId === id)
+        this.materializeBlockAppearance(entity, reference)
     }
     const released = explodeBlockEntities(this.entities, id)
     this.syncBlockReferences()
@@ -3178,6 +3274,35 @@ export class CadCanvas {
     return color
   }
 
+  private materializeBlockAppearance(
+    entity: CadEntity,
+    reference: CadBlockInstance | undefined,
+  ): void {
+    if (reference === undefined) return
+    if (entity.color === CAD_COLOR_BY_BLOCK) {
+      entity.color = this.materializeReferenceColor(
+        reference.color,
+        reference.layer,
+      )
+    }
+    const layer = this.getEntityLayer(entity)
+    const { lineType, lineWeight } = this.resolveEntityLineProperties(entity)
+    if (
+      entity.lineType === 'ByBlock' ||
+      ((entity.lineType === undefined || entity.lineType === 'ByLayer') &&
+        layer.lineType === 'ByBlock')
+    ) {
+      entity.lineType = lineType
+    }
+    if (
+      entity.lineWeight === 'ByBlock' ||
+      ((entity.lineWeight === undefined || entity.lineWeight === 'ByLayer') &&
+        layer.lineWeight === 'ByBlock')
+    ) {
+      entity.lineWeight = lineWeight
+    }
+  }
+
   private syncBlockReferences(): void {
     const previous = this.blockReferences
     const next = new Map<string, CadBlockInstance>()
@@ -3197,6 +3322,7 @@ export class CadCanvas {
           entityIds: [],
           layer: old?.layer ?? '0',
           color: old?.color ?? CAD_COLOR_BY_LAYER,
+          ...readBlockLineProperties(old ?? {}),
         }
         next.set(entity.blockInstanceId, instance)
       }
@@ -3238,16 +3364,66 @@ export class CadCanvas {
     return this.resolveEffectiveComponentStyle(entity)
   }
 
+  private resolveEntityLineProperties(entity: CadEntity) {
+    const layer = this.getEntityLayer(entity)
+    const reference =
+      entity.blockInstanceId === undefined
+        ? undefined
+        : this.blockReferences.get(entity.blockInstanceId)
+    const referenceLayer =
+      reference === undefined
+        ? undefined
+        : (this.layers.get(reference.layer) ?? this.getDefaultLayer())
+    const defaultWeight = this.lineWeightSettings.defaultLayerWeight
+    return {
+      lineType: resolveLineProperty(
+        entity.lineType,
+        layer.lineType,
+        resolveLineProperty(
+          reference?.lineType,
+          referenceLayer?.lineType,
+          undefined,
+          'Continuous',
+        ),
+        'Continuous',
+      ),
+      lineWeight: resolveLineProperty(
+        entity.lineWeight,
+        layer.lineWeight,
+        resolveLineProperty(
+          reference?.lineWeight,
+          referenceLayer?.lineWeight,
+          undefined,
+          defaultWeight,
+        ),
+        defaultWeight,
+      ),
+    }
+  }
+
   private resolveEffectiveComponentStyle(
     entity: CadEntity,
     componentStyle?: CadStyle,
   ): CadResolvedStyle {
     const base = this.resolveEntityBaseStyle(entity)
+    const { lineType, lineWeight } = this.resolveEntityLineProperties(entity)
     const style = resolveCadStyle([
       base,
       componentStyle,
+      this.lineWeightSettings.visible
+        ? {
+            strokeWidth:
+              lineWeight === 0
+                ? 1
+                : lineWeight * (96 / 25.4) * this.lineWeightSettings.scale,
+          }
+        : undefined,
       ...this.getEntityStateStyleLayers(entity),
     ])
+    if (lineType in lineDashes) {
+      style.dashPattern =
+        lineDashes[lineType as keyof typeof lineDashes].slice()
+    }
     if (
       this.autoInvertColor === false ||
       this.autoInvertReferenceRgb === undefined
@@ -3395,6 +3571,10 @@ export class CadCanvas {
                 hittable: false,
                 stroke: componentStyle.stroke,
                 strokeWidth: componentStyle.strokeWidth,
+                ...(!childName.startsWith('arrow-') &&
+                componentStyle.dashPattern !== undefined
+                  ? { dashPattern: componentStyle.dashPattern }
+                  : {}),
                 strokeScaleFixed: true,
                 strokeAlign: 'center',
                 strokeCap: strokeCapFor(componentStyle.lineCap),
@@ -3436,6 +3616,9 @@ export class CadCanvas {
             ...commonStyle,
             stroke: style.stroke,
             strokeWidth: style.strokeWidth,
+            ...(style.dashPattern === undefined
+              ? {}
+              : { dashPattern: style.dashPattern }),
             strokeScaleFixed: true,
             strokeAlign: 'center',
             strokeCap: strokeCapFor(style.lineCap),

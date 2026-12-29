@@ -2,6 +2,7 @@ import { CAD_DEFAULT_ACI_COLOR, parseLayerColor } from './color'
 import type { CadColor } from './color'
 import { createCadUuid, readCadCloneOptions, readCadId } from './ids'
 import { cloneCadProperties, isEmptyCadProperties } from './json'
+import { parseCadLineType, parseCadLineWeight } from './lineStyle'
 import type {
   CadCloneOptions,
   CadDocumentProperties,
@@ -45,6 +46,8 @@ export class CadLayer {
   readonly color: CadColor
   readonly visible: boolean
   readonly locked: boolean
+  readonly lineType: import('./types').CadLineType | undefined
+  readonly lineWeight: import('./types').CadLineWeight | undefined
 
   constructor(data: CadLayerData) {
     if (typeof data !== 'object' || data === null || Array.isArray(data)) {
@@ -63,6 +66,14 @@ export class CadLayer {
     )
     this.visible = parseBooleanOption(data.visible, 'Layer visible') ?? true
     this.locked = parseBooleanOption(data.locked, 'Layer locked') ?? false
+    this.lineType =
+      data.lineType === undefined
+        ? undefined
+        : parseCadLineType(data.lineType, 'Layer lineType')
+    this.lineWeight =
+      data.lineWeight === undefined
+        ? undefined
+        : parseCadLineWeight(data.lineWeight, 'Layer lineWeight')
   }
 
   get id(): string {
@@ -90,6 +101,8 @@ export class CadLayer {
       color: this.color,
       visible: this.visible,
       locked: this.locked,
+      lineType: this.lineType,
+      lineWeight: this.lineWeight,
     }
     if (update !== undefined) {
       if (
@@ -107,6 +120,10 @@ export class CadLayer {
         color: update.color === undefined ? this.color : update.color,
         visible: update.visible === undefined ? this.visible : update.visible,
         locked: update.locked === undefined ? this.locked : update.locked,
+        lineType:
+          update.lineType === undefined ? this.lineType : update.lineType,
+        lineWeight:
+          update.lineWeight === undefined ? this.lineWeight : update.lineWeight,
       }
     }
     if (resetId) next.id = createCadUuid(undefined, this.id)
@@ -120,6 +137,8 @@ export class CadLayer {
       color: this.color,
       visible: this.visible,
       locked: this.locked,
+      ...(this.lineType === undefined ? {} : { lineType: this.lineType }),
+      ...(this.lineWeight === undefined ? {} : { lineWeight: this.lineWeight }),
     }
     const properties = cloneCadProperties(this.properties, 'layer properties')
     if (!isEmptyCadProperties(properties)) data.properties = properties

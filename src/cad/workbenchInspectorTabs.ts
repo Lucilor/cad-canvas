@@ -1,6 +1,12 @@
 import type { CadCanvas } from './CadCanvas'
 import { parseLayerColor, serializeCadColor } from './color'
 import type { CadBounds } from './geometry'
+import { parseCadLineType } from './lineStyle'
+import {
+  createInspectorLineTypeSelect,
+  inspectorLineText,
+  readInspectorLineWeight,
+} from './workbenchInspector'
 import type { CadWorkbenchLocale } from './workbenchLocale'
 
 const tabs = ['document', 'entity', 'layer'] as const
@@ -172,9 +178,11 @@ export function mountCadInspectorTabs(
     label: string,
     read: () => string,
     write?: (value: string) => void,
+    input: HTMLInputElement | HTMLSelectElement = doc.createElement('input'),
   ) {
-    const input = doc.createElement('input')
-    input.readOnly = !write
+    const select = input.tagName === 'SELECT'
+    if (select) input.disabled = !write
+    else (input as HTMLInputElement).readOnly = !write
     const wrapper = field(label, input)
     let baseline = read()
     input.value = baseline
@@ -202,14 +210,17 @@ export function mountCadInspectorTabs(
         failed = undefined
         input.removeAttribute('aria-invalid')
       })
-      input.addEventListener('blur', commit)
-      input.addEventListener('keydown', (rawEvent) => {
-        const event = rawEvent as KeyboardEvent
-        if (event.key !== 'Enter' || event.isComposing) return
-        event.preventDefault()
-        event.stopPropagation()
-        commit()
-      })
+      if (select) input.addEventListener('change', commit)
+      else {
+        input.addEventListener('blur', commit)
+        input.addEventListener('keydown', (rawEvent) => {
+          const event = rawEvent as KeyboardEvent
+          if (event.key !== 'Enter' || event.isComposing) return
+          event.preventDefault()
+          event.stopPropagation()
+          commit()
+        })
+      }
     }
     return { wrapper, sync }
   }
@@ -272,6 +283,33 @@ export function mountCadInspectorTabs(
         })
       },
     )
+    const lineText = inspectorLineText[locale]
+    const typeControl = createInspectorLineTypeSelect(doc, locale, false)
+    typeControl.name = 'line-type'
+    const lineType = binding(
+      lineText.lineType,
+      () => current.lineType ?? 'ByLayer',
+      (value) => update({ lineType: parseCadLineType(value) }),
+      typeControl,
+    )
+    const weightControl = doc.createElement('input')
+    weightControl.name = 'line-weight'
+    weightControl.spellcheck = false
+    const lineWeight = binding(
+      lineText.lineWeight,
+      () => String(current.lineWeight ?? ''),
+      (value) => {
+        update({
+          lineWeight: readInspectorLineWeight(value, locale) ?? 'ByLayer',
+        })
+      },
+      weightControl,
+    )
+    const weightHint = hint(
+      `${lineText.weightHint} ${lineText.layerWeightHint}`,
+    )
+    weightHint.id = `${prefix}-layer-line-weight-hint`
+    weightControl.setAttribute('aria-describedby', weightHint.id)
     function flag(key: 'visible' | 'locked') {
       const input = doc.createElement('input')
       input.type = 'checkbox'
@@ -290,8 +328,17 @@ export function mountCadInspectorTabs(
       })
       return { wrapper, sync }
     }
-    const fields = [id, name, color, flag('visible'), flag('locked')]
+    const fields = [
+      id,
+      name,
+      color,
+      lineType,
+      lineWeight,
+      flag('visible'),
+      flag('locked'),
+    ]
     layerDetails.replaceChildren(...fields.map(({ wrapper }) => wrapper))
+    lineWeight.wrapper.after(weightHint)
     return {
       id: initial.id,
       sync(next: typeof initial) {

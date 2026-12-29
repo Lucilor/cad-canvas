@@ -150,6 +150,7 @@ describe('workbench menu configuration', () => {
           [ids.fit]: false,
           [ids.inspector]: false,
           [ids.statusBar]: false,
+          [ids.lineWeightSettings]: false,
         },
       },
       file,
@@ -175,6 +176,7 @@ describe('workbench menu configuration', () => {
     const items = groups.find(({ id }) => id === 'view')?.items.filter(isAction)
     expect(items?.map(({ id, label }) => [id, label])).toEqual([
       [ids.inspector, '属性栏'],
+      [ids.lineWeightSettings, '线宽设置…'],
     ])
     const toggle = items?.[0]
     const checked = toggle?.checked as (context: CadMenuContext) => boolean
@@ -186,6 +188,27 @@ describe('workbench menu configuration', () => {
     toggle?.action(event)
     expect(setModuleVisible).toHaveBeenLastCalledWith('inspector', false)
     expect(checked(context)).toBe(false)
+  })
+
+  test('opens lineweight settings from the localized View command', () => {
+    const openLineWeightSettings = mock(() => {})
+    const commands = { ...file, openLineWeightSettings }
+    const findItem = (locale: CadMenuContext['locale']) =>
+      resolveCadWorkbenchMenus({}, commands, locale)
+        .find(({ id }) => id === 'view')
+        ?.items.filter(isAction)
+        .find(({ id }) => id === ids.lineWeightSettings)
+    expect(findItem('en')?.label).toBe('Lineweight Settings…')
+    const chinese = findItem('zh-CN')
+    expect(chinese?.label).toBe('线宽设置…')
+    const event = {
+      canvas: {} as CadCanvas,
+      locale: 'zh-CN',
+      selectedIds: [],
+      originalEvent: {} as MouseEvent,
+    } as const
+    chinese?.action(event)
+    expect(openLineWeightSettings).toHaveBeenCalledWith(event)
   })
 
   test('keeps IDs reserved throughout a hidden submenu', () => {

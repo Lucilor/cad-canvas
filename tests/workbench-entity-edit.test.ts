@@ -123,3 +123,53 @@ test('entity changes commit independently on Enter and blur without replacing th
   expect(updates).toHaveLength(3)
   expect(model.visible).toBe(false)
 })
+
+test('entity line style fields accept supported values and restore inheritance', () => {
+  const root = new FakeElement('DIV')
+  let model: CadLineData = {
+    id: 'line',
+    type: 'line',
+    start: [0, 0],
+    end: [10, 20],
+    layer: '0',
+    style: { strokeWidth: 3 },
+  }
+  const errors: unknown[] = []
+  const canvas = {
+    getSelectedIds: () => ['line'],
+    getEntity: () => ({ ...model, toObject: () => structuredClone(model) }),
+    getLayers: () => [{ name: '0', locked: false }],
+    getLayer: () => ({ locked: false }),
+    updateEntity(_id: string, next: CadLineData) {
+      model = next
+    },
+  } as unknown as CadCanvas
+  renderCadInspector(root as unknown as HTMLElement, canvas, [], (error) =>
+    errors.push(error),
+  )
+  const type = root.field('line-type')!
+  const weight = root.field('line-weight')!
+  type.value = 'DashDot'
+  type.dispatch('change')
+  weight.value = 'byblock'
+  weight.dispatch('blur')
+  expect(model).toMatchObject({
+    lineType: 'DashDot',
+    lineWeight: 'ByBlock',
+    style: { strokeWidth: 3 },
+  })
+  weight.value = '-0.1'
+  weight.dispatch('input')
+  weight.dispatch('blur')
+  expect(weight.attrs.get('aria-invalid')).toBe('true')
+  expect(errors).toHaveLength(1)
+  expect(model.lineWeight).toBe('ByBlock')
+  weight.value = ''
+  weight.dispatch('input')
+  weight.dispatch('blur')
+  type.value = ''
+  type.dispatch('change')
+  expect(weight.attrs.get('aria-invalid')).toBeUndefined()
+  expect(model.lineWeight).toBeUndefined()
+  expect(model.lineType).toBeUndefined()
+})
