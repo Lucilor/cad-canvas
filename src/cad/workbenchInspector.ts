@@ -1,5 +1,6 @@
 import type { CadCanvas } from './CadCanvas'
-import { serializeCadColor } from './color'
+import { serializeCadColor, type CadColorInput } from './color'
+import { createCadColorField } from './workbenchColorPicker'
 import type { CadEntity } from './entities/CadEntity'
 import {
   CAD_LINE_TYPES,
@@ -8,6 +9,11 @@ import {
 } from './lineStyle'
 import type { CadEntityData, CadLineType, CadPoint } from './types'
 import type { CadWorkbenchLocale } from './workbenchLocale'
+import {
+  workbenchInput,
+  workbenchOption,
+  workbenchSelect,
+} from './workbenchControls'
 
 export interface CadInspectorContext {
   readonly canvas: CadCanvas
@@ -69,16 +75,19 @@ export function createInspectorLineTypeSelect(
   locale: CadWorkbenchLocale,
   allowUnset: boolean,
 ) {
-  const control = doc.createElement('select')
+  const control = workbenchSelect(doc)
   const text = inspectorLineText[locale]
   const values = allowUnset
     ? (['', ...CAD_LINE_TYPES] as const)
     : CAD_LINE_TYPES
   for (const value of values) {
-    const option = doc.createElement('option')
-    option.value = value
-    option.textContent = value === '' ? text.default : text.types[value]
-    control.append(option)
+    control.append(
+      workbenchOption(
+        doc,
+        value,
+        value === '' ? text.default : text.types[value],
+      ),
+    )
   }
   return control
 }
@@ -112,8 +121,7 @@ const inspectorText = {
     dimensions: { aligned: 'Aligned', linear: 'Linear', angular: 'Angular' },
     dimensionLabel: (type: string, subtype: string) => `${type} (${subtype})`,
     noSelection: 'Select an entity to view its details.',
-    multipleSelection: (count: number) =>
-      `${count} entities selected. Select one entity to view its details.`,
+    multipleSelection: (count: number) => `${count} entities selected.`,
     details: 'Entity details',
     general: 'General',
     type: 'Type',
@@ -167,8 +175,7 @@ const inspectorText = {
     dimensions: { aligned: '对齐', linear: '线性', angular: '角度' },
     dimensionLabel: (type: string, subtype: string) => `${type}（${subtype}）`,
     noSelection: '请选择一个实体查看详情。',
-    multipleSelection: (count: number) =>
-      `已选择 ${count} 个实体。请选择单个实体查看详情。`,
+    multipleSelection: (count: number) => `已选择 ${count} 个实体。`,
     details: '实体详情',
     general: '常规',
     type: '类型',
@@ -219,7 +226,8 @@ const inspectorText = {
   } & Record<string, unknown>
 >
 
-type Control = HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement
+type Control = HTMLElementTagNameMap[
+  'wa-input' | 'wa-select' | 'wa-textarea' | 'wa-checkbox']
 type ControlValue = string | boolean
 interface InspectorForm {
   schema: string
@@ -243,7 +251,34 @@ const views = new WeakMap<
 >()
 let nextId = 0
 
-/** Render the right-hand single-entity details and extension fields. */
+interface EntityDisclosure {
+  node: HTMLDetailsElement
+  summary: HTMLElement
+  body: HTMLElement
+}
+
+const selectionViews = new WeakMap<
+  HTMLElement,
+  {
+    canvas: CadCanvas
+    count: HTMLElement
+    list: HTMLElement
+    rows: Map<string, EntityDisclosure>
+    render(row: EntityDisclosure, id: string): void
+  }
+>()
+
+function inspectorTypeName(data: CadEntityData, locale: CadWorkbenchLocale) {
+  const text = inspectorText[locale]
+  return data.type === 'dimension'
+    ? text.dimensionLabel(
+        text.entities.dimension,
+        text.dimensions[data.dimensionType],
+      )
+    : text.entities[data.type]
+}
+
+/** Render selection details, with separate disclosures for multiple entities. */
 export function renderCadInspector(
   root: HTMLElement,
   canvas: CadCanvas,
@@ -251,17 +286,112 @@ export function renderCadInspector(
   report: (error: unknown) => void,
   force = false,
   locale: CadWorkbenchLocale = 'en',
+  commonColors?: readonly CadColorInput[],
+): void {
+  const ids = canvas.getSelectedIds()
+  if (ids.length <= 1) {
+    selectionViews.delete(root)
+    renderEntityDetails(
+      root,
+      canvas,
+      fields,
+      report,
+      force,
+      locale,
+      commonColors,
+      ids[0],
+    )
+    return
+  }
+
+  root.lang = locale
+  const doc = root.ownerDocument
+  let view = selectionViews.get(root)
+  if (!view || view.canvas !== canvas || !root.contains(view.list)) {
+    views.delete(root)
+    const count = doc.createElement('p')
+    count.className = 'cad-inspector-selection-count'
+    count.setAttribute('role', 'status')
+    const list = doc.createElement('div')
+    list.className = 'cad-inspector-entity-list'
+    view = { canvas, count, list, rows: new Map(), render() {} }
+    selectionViews.set(root, view)
+    root.replaceChildren(count, list)
+  }
+  const { count, list, rows } = view
+  const countLabel = inspectorText[locale].multipleSelection(ids.length)
+  if (count.textContent !== countLabel) count.textContent = countLabel
+  const render = (row: EntityDisclosure, id: string) => {
+    if (!row.node.open) return
+    renderEntityDetails(
+      row.body,
+      canvas,
+      fields,
+      report,
+      force,
+      locale,
+      commonColors,
+      id,
+      () => root.contains(row.body) && row.node.open,
+    )
+  }
+  view.render = render
+
+  const selected = new Set(ids)
+  for (const [id, row] of rows) {
+    if (selected.has(id)) continue
+    row.node.remove()
+    rows.delete(id)
+  }
+
+  let position = 0
+  for (const id of ids) {
+    const entity = canvas.getEntity(id)
+    if (!entity) continue
+    let row = rows.get(id)
+    if (!row) {
+      const node = doc.createElement('details')
+      const summary = doc.createElement('summary')
+      const body = doc.createElement('div')
+      node.className = 'cad-inspector-entity'
+      body.className = 'cad-inspector-entity-body'
+      node.append(summary, body)
+      const disclosure = { node, summary, body }
+      node.addEventListener('toggle', () => {
+        const current = selectionViews.get(root)
+        if (current?.rows.get(id) === disclosure) current.render(disclosure, id)
+      })
+      rows.set(id, disclosure)
+      row = disclosure
+    }
+    const label = `${position + 1}. ${inspectorTypeName(entity.toObject(), locale)} · ${entity.layer}`
+    if (row.summary.textContent !== label) row.summary.textContent = label
+    const next = list.children[position++]
+    if (next !== row.node) list.insertBefore(row.node, next ?? null)
+    render(row, id)
+  }
+}
+
+function renderEntityDetails(
+  root: HTMLElement,
+  canvas: CadCanvas,
+  fields: readonly CadInspectorField[],
+  report: (error: unknown) => void,
+  force: boolean,
+  locale: CadWorkbenchLocale,
+  commonColors: readonly CadColorInput[] | undefined,
+  id: string | undefined,
+  canEdit = () => true,
 ): void {
   const doc = root.ownerDocument
   const text = inspectorText[locale]
   const lineText = inspectorLineText[locale]
-  const ids = canvas.getSelectedIds()
-  const entity = ids.length === 1 ? canvas.getEntity(ids[0]) : undefined
+  const entity = id === undefined ? undefined : canvas.getEntity(id)
   const data = entity?.toObject()
   const layers = entity ? canvas.getLayers() : []
   const signature = JSON.stringify([
     locale,
-    ids,
+    id,
     data,
     layers.map(({ name, locked }) => [name, locked]),
   ])
@@ -288,8 +418,7 @@ export function renderCadInspector(
 
   if (!entity || !data) {
     const message = doc.createElement('p')
-    message.textContent =
-      ids.length > 1 ? text.multipleSelection(ids.length) : text.noSelection
+    message.textContent = text.noSelection
     root.replaceChildren(message)
     return
   }
@@ -315,28 +444,15 @@ export function renderCadInspector(
     title: string,
     control: Control,
     hint?: string,
-    checkbox = false,
   ) {
     control.id = `${prefix}-${key}`
     control.name = key
-    const row = doc.createElement('div')
-    row.className = checkbox
-      ? 'cad-inspector-field cad-inspector-check'
-      : 'cad-inspector-field'
-    const label = doc.createElement('label')
-    label.htmlFor = control.id
-    label.textContent = title
-    if (checkbox) row.append(control, label)
-    else row.append(label, control)
-    if (hint) {
-      const description = doc.createElement('small')
-      description.id = `${control.id}-hint`
-      description.className = 'cad-inspector-hint'
-      description.textContent = hint
-      control.setAttribute('aria-describedby', description.id)
-      row.insertBefore(description, control)
-    }
-    parent.append(row)
+    control.classList.add('cad-inspector-field')
+    if ('label' in control) {
+      control.label = title
+      if (hint) control.hint = hint
+    } else control.textContent = title
+    parent.append(control)
   }
 
   function input(
@@ -347,8 +463,8 @@ export function renderCadInspector(
     readOnly = !editable,
     hint?: string,
   ) {
-    const control = doc.createElement('input')
-    control.readOnly = readOnly
+    const control = workbenchInput(doc)
+    control.readonly = readOnly
     control.value = value
     bind(parent, key, title, control, hint)
     return control
@@ -359,18 +475,14 @@ export function renderCadInspector(
     read: () => T,
     apply: (next: CadEntityData, value: T) => void,
   ) {
-    const select = control.tagName === 'SELECT'
-    const multiline = control.tagName === 'TEXTAREA'
-    const check =
-      control.tagName === 'INPUT' &&
-      (control as HTMLInputElement).type === 'checkbox'
-        ? (control as HTMLInputElement)
-        : undefined
-    const raw = () => (check ? check.checked : control.value)
+    const select = control.localName === 'wa-select'
+    const multiline = control.localName === 'wa-textarea'
+    const raw = () =>
+      'checked' in control ? control.checked : String(control.value ?? '')
     let baseline = raw()
     let rejected: ControlValue | undefined
     function write(value: ControlValue) {
-      if (check) check.checked = value === true
+      if ('checked' in control) control.checked = value === true
       else control.value = String(value)
     }
     function commit() {
@@ -398,10 +510,10 @@ export function renderCadInspector(
       else {
         rejected = current
         control.setAttribute('aria-invalid', 'true')
-        if (select || check) write(baseline)
+        if (select || 'checked' in control) write(baseline)
       }
     }
-    bindings.set(control.name, {
+    bindings.set(control.name ?? '', {
       initial: baseline,
       sync(next) {
         if (
@@ -419,7 +531,8 @@ export function renderCadInspector(
       control.removeAttribute('aria-invalid')
       notice.textContent = ''
     })
-    if (select || check) control.addEventListener('change', commit)
+    if (select || 'checked' in control)
+      control.addEventListener('change', commit)
     else {
       control.addEventListener('blur', commit)
       control.addEventListener('keydown', (event) => {
@@ -445,16 +558,17 @@ export function renderCadInspector(
     apply: (next: CadEntityData, value: number | undefined) => void,
     optional = false,
   ) {
-    const control = doc.createElement('input')
+    const control = workbenchInput(doc)
     control.type = 'number'
     control.step = 'any'
     control.required = !optional
     control.value = value === undefined ? '' : String(value)
-    control.readOnly = !editable
+    control.readonly = !editable
     bind(parent, key, title, control)
     track(
       control,
-      () => (control.value === '' ? undefined : control.valueAsNumber),
+      () =>
+        control.input.value === '' ? undefined : control.input.valueAsNumber,
       apply,
     )
   }
@@ -466,31 +580,27 @@ export function renderCadInspector(
     value: boolean,
     apply: (next: CadEntityData, value: boolean) => void,
   ) {
-    const control = doc.createElement('input')
-    control.type = 'checkbox'
+    const control = doc.createElement('wa-checkbox')
+    control.size = 's'
     control.checked = value
     control.disabled = !editable
-    bind(parent, key, title, control, undefined, true)
+    bind(parent, key, title, control)
     track(control, () => control.checked, apply)
   }
 
   const general = group(text.general, form)
-  const typeName =
-    data.type === 'dimension'
-      ? text.dimensionLabel(
-          text.entities.dimension,
-          text.dimensions[data.dimensionType],
-        )
-      : text.entities[data.type]
+  const typeName = inspectorTypeName(data, locale)
   input(general, 'type', text.type, typeName, true)
   input(general, 'id', text.id, entity.id, true)
   if (entity.blockName)
     input(general, 'block', text.block, entity.blockName, true)
-  const layer = doc.createElement('select')
+  const layer = workbenchSelect(doc)
   for (const item of layers) {
-    const option = doc.createElement('option')
-    option.value = item.name
-    option.textContent = item.locked ? text.lockedLayer(item.name) : item.name
+    const option = workbenchOption(
+      doc,
+      item.name,
+      item.locked ? text.lockedLayer(item.name) : item.name,
+    )
     option.disabled = item.locked && item.name !== entity.layer
     layer.append(option)
   }
@@ -499,38 +609,46 @@ export function renderCadInspector(
   bind(general, 'layer', text.layer, layer)
   track(
     layer,
-    () => layer.value,
+    () => String(layer.value ?? ''),
     (next, value) => {
       next.layer = value
     },
   )
   const initialColor =
-    entity.color === undefined ? '' : String(serializeCadColor(entity.color))
-  const color = input(
-    general,
-    'color',
-    text.color,
-    initialColor,
-    !editable,
-    text.colorHint,
-  )
-  color.spellcheck = false
-  track(
-    color,
-    () => color.value.trim(),
-    (next, value) => {
-      if (value === '') delete next.color
-      else next.color = /^\d+$/.test(value) ? Number(value) : value
+    entity.color === undefined ? undefined : serializeCadColor(entity.color)
+  const color = createCadColorField(doc, {
+    label: text.color,
+    locale,
+    value: initialColor,
+    commonColors,
+    allowInheritance: true,
+    disabled: !editable,
+    onChange(value) {
+      if (
+        context.update((next) => {
+          if (value === undefined) delete next.color
+          else next.color = value
+          return next
+        })
+      )
+        color.sync(value)
     },
-  )
+  })
+  general.append(color.wrapper)
+  bindings.set('color', {
+    initial: initialColor === undefined ? '' : String(initialColor),
+    sync(value) {
+      const raw = String(value)
+      color.sync(!raw ? undefined : raw.startsWith('#') ? raw : Number(raw))
+    },
+  })
   const lineType = createInspectorLineTypeSelect(doc, locale, true)
   lineType.value = data.lineType ?? ''
   lineType.disabled = !editable
   bind(general, 'line-type', lineText.lineType, lineType)
   track(
     lineType,
-    () =>
-      lineType.value === '' ? undefined : parseCadLineType(lineType.value),
+    () => (!lineType.value ? undefined : parseCadLineType(lineType.value)),
     (next, value) => {
       if (value === undefined) delete next.lineType
       else next.lineType = value
@@ -547,7 +665,7 @@ export function renderCadInspector(
   lineWeight.spellcheck = false
   track(
     lineWeight,
-    () => readInspectorLineWeight(lineWeight.value, locale),
+    () => readInspectorLineWeight(lineWeight.value ?? '', locale),
     (next, value) => {
       if (value === undefined) delete next.lineWeight
       else next.lineWeight = value
@@ -597,10 +715,11 @@ export function renderCadInspector(
     apply: (next: CadEntityData, value: string) => void,
     hint?: string,
   ) {
-    const control = doc.createElement('textarea')
+    const control = doc.createElement('wa-textarea')
+    control.size = 's'
     control.rows = hint ? 4 : 2
     control.value = value
-    control.readOnly = !editable
+    control.readonly = !editable
     bind(
       geometry,
       key,
@@ -608,7 +727,7 @@ export function renderCadInspector(
       control,
       hint ? `${hint} ${text.multilineHint}` : text.multilineHint,
     )
-    track(control, () => control.value, apply)
+    track(control, () => control.value ?? '', apply)
   }
 
   switch (data.type) {
@@ -725,9 +844,8 @@ export function renderCadInspector(
     locale,
     update(transform) {
       try {
-        if (!root.contains(form) || !editable) return false
-        const currentIds = canvas.getSelectedIds()
-        if (currentIds.length !== 1 || currentIds[0] !== entity.id) return false
+        if (!root.contains(form) || !editable || !canEdit()) return false
+        if (!canvas.getSelectedIds().includes(entity.id)) return false
         const current = canvas.getEntity(entity.id)
         if (!current || canvas.getLayer(current.layer)?.locked) return false
         const existing = current.toObject()
@@ -780,9 +898,17 @@ export function renderCadInspector(
       : undefined
   root.replaceChildren(content)
   if (previous?.id === entity.id && activeId) {
-    root
-      .querySelector<HTMLElement>(`#${activeId}`)
-      ?.focus({ preventScroll: true })
+    const control = root.querySelector<Control>(`#${activeId}`)
+    if (control)
+      void control.updateComplete.then(() => {
+        if (
+          root.contains(control) &&
+          !(root.getRootNode() as Document | ShadowRoot).activeElement?.closest(
+            '.cad-workbench-chrome',
+          )
+        )
+          control.focus({ preventScroll: true })
+      })
   }
 }
 

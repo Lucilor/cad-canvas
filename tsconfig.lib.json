@@ -10,5 +10,5 @@
     "declarationMap": true,
     "emitDeclarationOnly": true
   },
-  "include": ["src/index.ts"]
+  "include": ["src/index.ts", "src/webAwesomeStyles.d.ts"]
 }

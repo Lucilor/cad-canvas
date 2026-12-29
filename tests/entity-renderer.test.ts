@@ -85,7 +85,10 @@ Object.assign(globalThis, {
   HTMLCanvasElement: FakeCanvas,
   Event: class FakeEvent {},
   window: new FakeEventTarget(),
-  document: { createElement: () => new FakeHTMLElement() },
+  document: {
+    createElement: () => new FakeHTMLElement(),
+    createTreeWalker: () => ({}),
+  },
   ResizeObserver: class {
     observe(): void {}
     disconnect(): void {}
@@ -223,7 +226,7 @@ function makeLine(
 function pointerEvent(clientX: number, clientY: number): PointerEvent {
   return {
     pointerId: 1,
-    pointerType: 'mouse',
+    pointerType: 'pen',
     button: 0,
     buttons: 1,
     clientX,
@@ -250,6 +253,48 @@ function mouseEvent(clientX: number, clientY: number): MouseEvent {
     },
   } as unknown as MouseEvent
 }
+
+test('mouse grips preview without a held button and commit on the second click', () => {
+  const line = makeLine('click-to-place', [0, 0], [40, 0], 'Click to place')
+  const { canvas } = mount({
+    entities: [line],
+    viewport: { center: [0, 0], zoom: 1 },
+  })
+  const scene = internals(canvas)
+  canvas.setSelectedIds([line.id])
+  const events: string[] = []
+  canvas.on('dragStart', () => events.push('start'))
+  canvas.on('dragEnd', ({ canceled }) =>
+    events.push(canceled ? 'cancel' : 'end'),
+  )
+  canvas.on('entitiesChange', () => events.push('change'))
+  const mouse = (x: number, y: number, buttons = 0) =>
+    Object.assign(pointerEvent(x, y), { pointerType: 'mouse', buttons })
+  const click = (x: number, y: number) => {
+    scene.onPointerDown(mouse(x, y, 1))
+    scene.onPointerUp(mouse(x, y))
+    scene.onClick(mouseEvent(x, y))
+  }
+  scene.onPointerDown(mouse(400, 300, 1))
+  expect(events).toEqual([])
+  scene.onPointerUp(mouse(400, 300))
+  scene.onClick(mouseEvent(400, 300))
+  expect(events).toEqual(['start'])
+  scene.onPointerMove(mouse(420, 290))
+  expect(scene.getEntityById(line.id)?.start).toEqual([20, 10])
+  expect(events).toEqual(['start'])
+  click(430, 285)
+  expect(scene.getEntityById(line.id)?.start).toEqual([30, 15])
+  expect(events).toEqual(['start', 'end', 'change'])
+  expect(canvas.getSelectedIds()).toEqual([line.id])
+
+  click(430, 285)
+  scene.onPointerMove(mouse(450, 275))
+  scene.onKeyDown(draftingKey('Escape'))
+  expect(scene.getEntityById(line.id)?.start).toEqual([30, 15])
+  expect(events).toEqual(['start', 'end', 'change', 'start', 'cancel'])
+  canvas.destroy()
+})
 
 function mount(options: CadCanvasOptions) {
   const container = new FakeHTMLElement()
@@ -3544,6 +3589,27 @@ test('multiple selection mode adds plainly clicked entities and keeps modifiers 
 
   // Clicking empty canvas still clears the whole selection.
   scene.onClick(mouseEvent(700, 60))
+  expect(canvas.getSelectedIds()).toEqual([])
+  canvas.destroy()
+})
+
+test('blank clicks can preserve selection without disabling explicit clearing', () => {
+  const line = makeLine('retained-selection', [0, 0], [40, 0], '保留选择')
+  const { canvas } = mount({
+    entities: [line],
+    viewport: { center: [0, 0], zoom: 1 },
+    entityRenderer: positionedShapeRenderer,
+    clearSelectionOnBlankClick: false,
+    selectionMode: 'multiple',
+  })
+  const scene = internals(canvas)
+  scene.onClick(mouseEvent(400, 300))
+  scene.onClick(mouseEvent(700, 60))
+  expect(canvas.getSelectedIds()).toEqual([line.id])
+  canvas.setSelectionMode('single')
+  scene.onClick(mouseEvent(700, 60))
+  expect(canvas.getSelectedIds()).toEqual([line.id])
+  canvas.clearSelection()
   expect(canvas.getSelectedIds()).toEqual([])
   canvas.destroy()
 })

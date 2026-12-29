@@ -5,6 +5,7 @@ import { OrganizationPanel } from './OrganizationPanel'
 import { DataPanel } from './DataPanel'
 import { Snippet } from './Snippet'
 import { useDemoText } from './locale'
+import { Button, Option } from './controls'
 
 export const inspectorTitles = {
   layers: ['图层', 'Layers'],
@@ -36,29 +37,30 @@ export function Sidebar({
       aria-label={t('工具面板', 'Tools panel')}
     >
       <div className="workbench-inspector-heading">
-        <label>
-          <span className="sr-only">
-            {t('工具面板模块', 'Tools panel module')}
-          </span>
-          <select
-            value={panel}
-            onChange={(event) => onSelect(event.target.value as InspectorPanel)}
-          >
-            {Object.entries(inspectorTitles).map(([id, title]) => (
-              <option key={id} value={id}>
-                {t(title[0], title[1])}
-              </option>
-            ))}
-          </select>
-        </label>
-        <button
-          type="button"
+        <wa-select
+          size="xs"
+          className="workbench-hidden-select-label"
+          label={t('工具面板模块', 'Tools panel module')}
+          value={panel}
+          onchange={(event) =>
+            onSelect(event.currentTarget.value as InspectorPanel)
+          }
+        >
+          {Object.entries(inspectorTitles).map(([id, title]) => (
+            <Option key={id} value={id}>
+              {t(title[0], title[1])}
+            </Option>
+          ))}
+        </wa-select>
+        <Button
+          appearance="plain"
+          className="workbench-close"
           aria-label={t('收起工具面板', 'Close tools panel')}
           title={t('收起工具面板', 'Close tools panel')}
           onClick={onClose}
         >
-          ×
-        </button>
+          <span aria-hidden="true">×</span>
+        </Button>
       </div>
       <div className="workbench-inspector-content">
         {panel === 'layers' ? (
@@ -66,7 +68,9 @@ export function Sidebar({
             layers={demo.layers}
             allHidden={demo.layers.every((layer) => !layer.visible)}
             onToggleAll={() => actions?.toggleAllLayers()}
-            onToggleColor={(layerId) => actions?.toggleLayerColor(layerId)}
+            onChangeColor={(layerId, color) =>
+              actions?.setLayerColor(layerId, color)
+            }
             onToggleLock={(layerId) => actions?.toggleLayerLock(layerId)}
             onToggleVisibility={(layerId) =>
               actions?.toggleLayerVisibility(layerId)

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useState, type CSSProperties } from 'react'
 import { useCadDemo } from './useCadDemo'
 import { TopBar } from './TopBar'
 import { Sidebar, type InspectorPanel } from './Sidebar'
@@ -65,7 +65,14 @@ export function App() {
 
   return (
     <DemoLocaleContext.Provider value={locale}>
-      <div className="workbench font-sans text-ink">
+      <div
+        className={`workbench wa-${theme.colorScheme} font-sans`}
+        style={
+          theme.accent
+            ? ({ '--accent': theme.accent } as CSSProperties)
+            : undefined
+        }
+      >
         <TopBar
           modules={modules}
           locale={locale}
@@ -92,6 +99,7 @@ export function App() {
         {actions ? (
           <ContextMenu
             menu={demo.contextMenu}
+            returnFocusTo={demo.hostRef}
             onAction={actions.invokeContextMenuAction}
             onClose={actions.dismissContextMenu}
           />

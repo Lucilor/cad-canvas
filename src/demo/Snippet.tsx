@@ -1,23 +1,23 @@
 import { useDemoText } from './locale'
 
-const key = 'text-[#d7a6ff]'
-const type = 'text-[#6edcff]'
-const str = 'text-[#9be7bc]'
-const fn = 'text-[#ffd074]'
+const key = 'workbench-snippet-key'
+const type = 'workbench-snippet-type'
+const str = 'workbench-snippet-string'
+const fn = 'workbench-snippet-function'
 
 export function Snippet() {
   const t = useDemoText()
   return (
     <section
       aria-label={t('用法示例', 'Usage example')}
-      className="mt-3.5 overflow-hidden rounded-xl border border-hairline bg-[linear-gradient(145deg,rgba(15,26,40,0.8),rgba(10,18,28,0.6))] max-[920px]:hidden compact:hidden"
+      className="workbench-panel mt-3.5 overflow-hidden rounded-xl border"
     >
-      <div className="flex items-center justify-between border-b border-[rgba(148,176,208,0.08)] px-3 py-2 font-mono text-[9.5px] leading-[1.15] font-semibold tracking-[0.08em] text-[#688099] uppercase">
+      <div className="workbench-muted flex items-center justify-between border-b border-[var(--edge)] px-3 py-2 font-mono text-[9.5px] leading-[1.15] font-semibold tracking-[0.08em] uppercase">
         <span>{t('快速开始', 'Quick start')}</span>
         <span>TypeScript</span>
       </div>
       <pre
-        className="m-0 overflow-x-auto px-3 pt-2.25 pb-2.5 font-mono text-[11px] leading-[1.45] text-[#adc0d3]"
+        className="m-0 overflow-x-auto px-3 pt-2.25 pb-2.5 font-mono text-[11px] leading-[1.45]"
         style={{ tabSize: 2 }}
       >
         <code>

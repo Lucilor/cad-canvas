@@ -11,14 +11,24 @@ class FakeElement {
   readonly attrs = new Map<string, string>()
   readonly listeners = new Map<string, (event: object) => void>()
   readonly validity = { valid: true, badInput: false }
+  readonly classList = { add() {} }
   children: FakeElement[] = []
   parent: FakeElement | undefined
+  open = false
+  textContent = ''
   value = ''
-  checked = false
+  declare checked: boolean
   name = ''
   readonly tagName: string
   constructor(tagName: string) {
     this.tagName = tagName
+    if (tagName === 'WA-CHECKBOX') this.checked = false
+  }
+  get localName() {
+    return this.tagName.toLowerCase()
+  }
+  get input() {
+    return this
   }
   addEventListener(type: string, callback: (event: object) => void) {
     this.listeners.set(type, callback)
@@ -62,9 +72,21 @@ class FakeElement {
     this.children = []
     this.append(...nodes)
   }
-  insertBefore(node: FakeElement, reference: FakeElement) {
-    this.children.splice(this.children.indexOf(reference), 0, node)
+  insertBefore(node: FakeElement, reference: FakeElement | null) {
+    node.remove()
+    const index =
+      reference === null
+        ? this.children.length
+        : this.children.indexOf(reference)
+    this.children.splice(index, 0, node)
     node.parent = this
+  }
+  remove() {
+    if (!this.parent) return
+    this.parent.children = this.parent.children.filter(
+      (child) => child !== this,
+    )
+    this.parent = undefined
   }
   field(name: string): FakeElement | undefined {
     if (this.name === name) return this
@@ -74,6 +96,75 @@ class FakeElement {
     }
   }
 }
+
+test('multi-selection shows ordered collapsed details and edits only the expanded entity', () => {
+  const root = new FakeElement('DIV')
+  const line = (id: string, x: number): CadLineData => ({
+    id,
+    type: 'line',
+    layer: '0',
+    start: [x, 0],
+    end: [10, 20],
+  })
+  const models = new Map([
+    ['one', line('one', 1)],
+    ['two', line('two', 2)],
+    ['three', line('three', 3)],
+  ])
+  let selected = ['two', 'one']
+  const canvas = {
+    getSelectedIds: () => selected,
+    getEntity(id: string) {
+      const model = models.get(id)
+      return model && { ...model, toObject: () => structuredClone(model) }
+    },
+    getLayers: () => [{ name: '0', locked: false }],
+    getLayer: () => ({ locked: false }),
+    updateEntity(id: string, data: CadLineData) {
+      models.set(id, data)
+    },
+  } as unknown as CadCanvas
+  const refresh = () =>
+    renderCadInspector(root as unknown as HTMLElement, canvas, [], (error) => {
+      throw error
+    })
+  refresh()
+  const [count, list] = root.children
+  const [second, first] = list.children
+  expect(count.textContent).toBe('2 entities selected.')
+  expect(second.children[0].textContent).toBe('1. Line · 0')
+  expect(first.children[0].textContent).toBe('2. Line · 0')
+  expect(
+    list.children.every(
+      (row) => !row.open && row.children[1].children.length === 0,
+    ),
+  ).toBe(true)
+
+  second.open = true
+  second.dispatch('toggle')
+  first.open = true
+  first.dispatch('toggle')
+  const x = second.field('start-x')!
+  expect(x.value).toBe('2')
+  expect(first.field('start-x')?.value).toBe('1')
+  x.value = '22'
+  x.dispatch('blur')
+  expect(models.get('two')?.start[0]).toBe(22)
+  expect(models.get('one')?.start[0]).toBe(1)
+
+  selected = ['one', 'three']
+  refresh()
+  expect(list.children[0]).toBe(first)
+  expect(first.open).toBe(true)
+  expect(list.children[1].open).toBe(false)
+  x.value = '99'
+  x.dispatch('blur')
+  expect(models.get('two')?.start[0]).toBe(22)
+
+  selected = ['one']
+  refresh()
+  expect(root.field('start-x')?.value).toBe('1')
+})
 
 test('entity changes commit independently on Enter and blur without replacing the form', () => {
   const root = new FakeElement('DIV')
@@ -103,6 +194,7 @@ test('entity changes commit independently on Enter and blur without replacing th
   refresh()
   const x = root.field('start-x')!
   const y = root.field('end-y')!
+  expect(x.localName).toBe('wa-input')
   x.value = '5'
   y.value = '30'
   x.dispatch('keydown', { key: 'Enter', preventDefault() {} })
@@ -149,6 +241,7 @@ test('entity line style fields accept supported values and restore inheritance',
   )
   const type = root.field('line-type')!
   const weight = root.field('line-weight')!
+  expect(type.localName).toBe('wa-select')
   type.value = 'DashDot'
   type.dispatch('change')
   weight.value = 'byblock'

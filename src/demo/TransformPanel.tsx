@@ -2,15 +2,8 @@ import type { StylePresetId, TransformAction } from './model'
 import { stylePresets } from './model'
 import type { TargetOptionGroup } from './useCadDemo'
 import { useDemoText } from './locale'
-import {
-  miniButton,
-  panel,
-  sectionHead,
-  sectionHeading,
-  sectionKicker,
-  textButton,
-  transformButton,
-} from './styles'
+import { Button, Option } from './controls'
+import { panel, sectionHead, sectionHeading, sectionKicker } from './styles'
 
 interface TransformPanelProps {
   targetGroups: TargetOptionGroup[]
@@ -74,40 +67,40 @@ export function TransformPanel({
     >
       <div className={`${sectionHead} mb-1.5`}>
         <div>
-          <p className={`${sectionKicker} text-[#6a89a8]`}>
-            TRANSFORM &amp; STYLE
-          </p>
+          <p className={sectionKicker}>TRANSFORM &amp; STYLE</p>
           <h2 id="transform-heading" className={sectionHeading}>
             {t('变形与样式', 'Transforms and styles')}
           </h2>
         </div>
-        <button type="button" className={textButton} onClick={onReset}>
+        <Button appearance="plain" variant="brand" onClick={onReset}>
           {t('重置对象', 'Reset entity')}
-        </button>
+        </Button>
       </div>
 
-      <label
-        htmlFor="transform-target"
-        className="mb-1.5 flex items-center gap-2 text-[10.5px] text-[#7f95ad]"
+      <wa-select
+        id="transform-target"
+        size="xs"
+        className="workbench-inline-select mb-1.5"
+        label={t('操作对象', 'Target entity')}
+        value={selectedTargetId}
+        onchange={(event) => {
+          const value = event.currentTarget.value
+          if (typeof value === 'string') onSelectTarget(value)
+        }}
       >
-        <span className="flex-none">{t('操作对象', 'Target entity')}</span>
-        <select
-          id="transform-target"
-          className="h-7.5 min-w-0 flex-1 cursor-pointer rounded-lg border border-[rgba(125,176,220,0.18)] bg-[rgba(8,16,26,0.8)] px-1.75 font-mono text-[11px] font-medium text-[#d9ecfb] transition-colors duration-180 scheme-dark hover:border-[rgba(109,209,244,0.38)] hover:bg-[rgba(12,23,36,0.92)]"
-          value={selectedTargetId}
-          onChange={(event) => onSelectTarget(event.target.value)}
-        >
-          {targetGroups.map((group) => (
-            <optgroup key={group.layerId} label={group.label}>
-              {group.options.map((option) => (
-                <option key={option.id} value={option.id}>
-                  {option.label} · {option.typeLabel}
-                </option>
-              ))}
-            </optgroup>
-          ))}
-        </select>
-      </label>
+        {targetGroups.map((group) => (
+          <div key={group.layerId} role="group" aria-label={group.label}>
+            <div className="workbench-option-group" aria-hidden="true">
+              {group.label}
+            </div>
+            {group.options.map((option) => (
+              <Option key={option.id} value={option.id}>
+                {option.label} · {option.typeLabel}
+              </Option>
+            ))}
+          </div>
+        ))}
+      </wa-select>
 
       <div
         role="group"
@@ -115,21 +108,19 @@ export function TransformPanel({
         className="grid grid-cols-4 gap-1.5"
       >
         {transformActions.map(({ action, label, title }) => (
-          <button
+          <Button
             key={action}
-            type="button"
             data-transform={action}
             title={t(...title)}
-            className={transformButton}
             onClick={() => onTransform(action)}
           >
             {t(...label)}
-          </button>
+          </Button>
         ))}
       </div>
 
       <div className="mt-1.75 flex items-center gap-2">
-        <span className="flex-none text-[10.5px] text-[#7f95ad]">
+        <span className="workbench-muted flex-none text-[10.5px]">
           {t('实体样式', 'Entity style')}
         </span>
         <div
@@ -138,23 +129,25 @@ export function TransformPanel({
           className="grid min-w-0 flex-1 grid-cols-3 gap-1.25"
         >
           {stylePresets.map((preset) => (
-            <button
+            <Button
               key={preset.id}
-              type="button"
               data-style={preset.id}
               aria-pressed={preset.id === stylePreset}
-              className={miniButton}
+              variant={preset.id === stylePreset ? 'brand' : 'neutral'}
+              appearance={
+                preset.id === stylePreset ? 'filled-outlined' : 'outlined'
+              }
               onClick={() => onStylePreset(preset.id)}
             >
               {preset.label}
-            </button>
+            </Button>
           ))}
         </div>
       </div>
 
       <p
         aria-live="polite"
-        className="mt-1.5 mb-0 min-h-3.75 overflow-hidden font-mono text-[10px] leading-[1.45] font-medium text-ellipsis whitespace-nowrap text-[#7edbf8]"
+        className="workbench-emphasis mt-1.5 mb-0 min-h-3.75 overflow-hidden font-mono text-[10px] leading-[1.45] font-medium text-ellipsis whitespace-nowrap"
       >
         {transformStatus}
       </p>

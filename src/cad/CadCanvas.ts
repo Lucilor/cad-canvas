@@ -206,6 +206,9 @@ interface EntityDragGesture {
   lastPointer: ResolvedPointer
   lastEvent: PointerEvent
   dragging: boolean
+  /** Mouse grips are picked and placed with two separate clicks. */
+  clickToPlace: boolean
+  placing: boolean
   captured: boolean
   appliedDelta: CadPoint
   /** Original geometry snapshot of every affected entity, keyed by id. */
@@ -869,6 +872,7 @@ export class CadCanvas {
   private readonly eventEmitter = new CadEventEmitter()
   private interaction: Required<CadInteractionOptions>
   private selectionMode: CadSelectionMode = 'single'
+  private readonly clearSelectionOnBlankClick: boolean
   private readonly eventHandlers: CadCanvasEventHandlers
   private _id: string
   private _documentProperties: CadDocumentProperties
@@ -910,6 +914,7 @@ export class CadCanvas {
   private marqueePreview: { bounds: CadBounds; mode: CadBoxSelectMode } | null =
     null
   private ignoreClick = false
+  private suppressGripDoubleClick = false
   private lastPointerScreen: CadScreenPoint | null = null
 
   constructor(container: HTMLElement, options: CadCanvasOptions = {}) {
@@ -951,6 +956,15 @@ export class CadCanvas {
       options.selectionMode === undefined
         ? 'single'
         : validateSelectionMode(options.selectionMode)
+    const clearSelectionOnBlankClick = options.clearSelectionOnBlankClick
+    if (
+      clearSelectionOnBlankClick !== undefined &&
+      typeof clearSelectionOnBlankClick !== 'boolean'
+    ) {
+      throw new TypeError(
+        'CadCanvas clearSelectionOnBlankClick must be a boolean',
+      )
+    }
     const requestedViewport = parsePartialViewport(options.viewport)
     const background = options.background ?? '#ffffff'
     const backgroundRgb = parseCssColor(background)
@@ -1081,6 +1095,7 @@ export class CadCanvas {
     this.backgroundRgb = backgroundRgb
     this.interaction = interaction
     this.selectionMode = selectionMode
+    this.clearSelectionOnBlankClick = clearSelectionOnBlankClick ?? true
     this.eventHandlers = eventHandlers
     this.entityRenderer = entityRenderer
     this.blockDefinitions = organization.blocks
@@ -1270,6 +1285,7 @@ export class CadCanvas {
       entityRenderer: this.getEntityRenderer(),
       interaction: this.getInteractionOptions(),
       selectionMode: this.getSelectionMode(),
+      clearSelectionOnBlankClick: this.clearSelectionOnBlankClick,
       viewport: this.getViewport(),
       contextMenuButtons: this.contextMenuRegistry.list(),
     })
@@ -4290,7 +4306,7 @@ export class CadCanvas {
     }
     this.refreshCursor()
     this.renderEntities()
-    if (this.gesture === gesture)
+    if (this.gesture === gesture && !gesture.clickToPlace)
       this.dragGestureByPointer(gesture, originalEvent, pointer)
   }
 
@@ -4605,8 +4621,24 @@ export class CadCanvas {
   }
 
   private readonly onPointerDown = (event: PointerEvent): void => {
+    if (event.button !== 0) return
     this.ignoreClick = false
-    if (event.button !== 0 || this.gesture !== null) return
+    this.suppressGripDoubleClick = false
+    if (this.gesture !== null) {
+      const gesture = this.gesture
+      if (
+        gesture.kind === 'entity' &&
+        gesture.clickToPlace &&
+        gesture.dragging &&
+        gesture.pointerId === event.pointerId
+      ) {
+        gesture.placing = true
+        this.ignoreClick = true
+        this.suppressGripDoubleClick = true
+        this.captureGesturePointer(gesture)
+      }
+      return
+    }
 
     const pointer = this.pointerInfo(event.clientX, event.clientY)
     this.lastPointerScreen = pointer.screenPoint
@@ -4615,6 +4647,7 @@ export class CadCanvas {
     const grip = this.findGrip(pointer.screenPoint)
     let gesture: PointerGesture
     if (grip !== null) {
+      if (event.shiftKey || event.ctrlKey || event.metaKey) return
       const affectedIds =
         grip.entity.groupId === undefined &&
         grip.entity.blockInstanceId === undefined
@@ -4643,6 +4676,8 @@ export class CadCanvas {
         lastPointer: pointer,
         lastEvent: event,
         dragging: false,
+        clickToPlace: event.pointerType === 'mouse',
+        placing: false,
         captured: false,
         appliedDelta: [0, 0],
         originalData,
@@ -4667,9 +4702,13 @@ export class CadCanvas {
     }
 
     this.gesture = gesture
+    this.captureGesturePointer(gesture)
+  }
+
+  private captureGesturePointer(gesture: PointerGesture): void {
     try {
-      this.host.setPointerCapture(event.pointerId)
-      gesture.captured = this.host.hasPointerCapture(event.pointerId)
+      this.host.setPointerCapture(gesture.pointerId)
+      gesture.captured = this.host.hasPointerCapture(gesture.pointerId)
     } catch {
       // Pointer capture is an optional enhancement for out-of-host dragging.
     }
@@ -4694,7 +4733,10 @@ export class CadCanvas {
           this.dragGestureByPointer(gesture, event, pointer)
           return
         }
-        if (travel >= gesture.interaction.dragThreshold) {
+        if (
+          !gesture.clickToPlace &&
+          travel >= gesture.interaction.dragThreshold
+        ) {
           this.tryBeginDrag(gesture, event, pointer)
         }
         if (
@@ -4729,6 +4771,27 @@ export class CadCanvas {
     gesture.lastEvent = event
 
     if (gesture.kind === 'entity') {
+      if (event.button !== 0) return
+      if (gesture.clickToPlace) {
+        this.ignoreClick = true
+        this.suppressGripDoubleClick = true
+        if (!gesture.dragging) {
+          const travel = Math.hypot(
+            pointer.screenPoint.x - gesture.startScreen.x,
+            pointer.screenPoint.y - gesture.startScreen.y,
+          )
+          this.releasePointerCapture(gesture)
+          if (travel > gesture.interaction.dragThreshold) {
+            this.endPendingGesture(gesture, true)
+            return
+          }
+          gesture.startPoint = pointer.point
+          gesture.shiftKey = event.shiftKey
+          this.tryBeginDrag(gesture, event, pointer)
+          return
+        }
+        if (!gesture.placing) return
+      }
       if (!gesture.dragging) {
         this.endPendingGesture(
           gesture,
@@ -4866,7 +4929,8 @@ export class CadCanvas {
       (toggle ? this.findGrip(pointer.screenPoint) : null) ??
       this.findHitTarget(pointer.point)
     if (target === null) {
-      if (this.selection.size > 0) this.updateSelection(new Set(), event)
+      if (this.clearSelectionOnBlankClick && this.selection.size > 0)
+        this.updateSelection(new Set(), event)
       return
     }
     if (!target.interaction.click) return
@@ -4887,7 +4951,7 @@ export class CadCanvas {
   }
 
   private readonly onDoubleClick = (event: MouseEvent): void => {
-    if (!this.interaction.doubleClick) return
+    if (this.suppressGripDoubleClick || !this.interaction.doubleClick) return
     const pointer = this.pointerInfo(event.clientX, event.clientY)
     const target = this.findHitTarget(pointer.point)
     if (target === null || !target.interaction.doubleClick) return

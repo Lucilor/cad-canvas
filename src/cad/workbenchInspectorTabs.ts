@@ -1,5 +1,8 @@
+import '@awesome.me/webawesome/dist/components/tab-group/tab-group.js'
+import type { WaTabShowEvent } from '@awesome.me/webawesome/dist/events/tab-show.js'
 import type { CadCanvas } from './CadCanvas'
-import { parseLayerColor, serializeCadColor } from './color'
+import { serializeCadColor, type CadColorInput } from './color'
+import { createCadColorField } from './workbenchColorPicker'
 import type { CadBounds } from './geometry'
 import { parseCadLineType } from './lineStyle'
 import {
@@ -8,6 +11,11 @@ import {
   readInspectorLineWeight,
 } from './workbenchInspector'
 import type { CadWorkbenchLocale } from './workbenchLocale'
+import {
+  workbenchInput,
+  workbenchOption,
+  workbenchSelect,
+} from './workbenchControls'
 
 const tabs = ['document', 'entity', 'layer'] as const
 export type CadInspectorTab = (typeof tabs)[number]
@@ -49,99 +57,57 @@ const labels = {
     locked: '锁定',
   },
 } as const
-let nextId = 0
-
 export function mountCadInspectorTabs(
   root: HTMLElement,
   canvas: CadCanvas,
   onTabChange: () => void,
   getBounds: () => CadBounds | null,
   report: (error: unknown) => void,
+  commonColors?: readonly CadColorInput[],
 ) {
   const doc = root.ownerDocument
-  const list = doc.createElement('div')
+  const list = doc.createElement('wa-tab-group')
   list.className = 'cad-inspector-tabs'
-  list.setAttribute('role', 'tablist')
-  const prefix = `cad-inspector-tabs-${++nextId}`
   let active: CadInspectorTab = 'entity'
+  list.active = active
+  list.withoutScrollControls = true
   let text: (typeof labels)[CadWorkbenchLocale] = labels.en
   const items = tabs.map((key) => {
-    const button = doc.createElement('button')
-    button.type = 'button'
-    button.id = `${prefix}-${key}`
-    button.setAttribute('role', 'tab')
-    button.addEventListener('click', () => select(key))
+    const button = doc.createElement('wa-tab')
+    button.panel = key
+    button.active = key === active
     list.append(button)
-    const panel = doc.createElement('div')
+    const panel = doc.createElement('wa-tab-panel')
     panel.className = 'cad-inspector-tab-panel'
-    panel.setAttribute('role', 'tabpanel')
-    panel.setAttribute('aria-labelledby', button.id)
+    panel.name = key
+    panel.active = key === active
+    panel.tabIndex = panel.active ? 0 : -1
     const builtIn = doc.createElement('div')
     const custom = doc.createElement('div')
     custom.className = 'cad-inspector-custom-forms'
     panel.append(builtIn, custom)
     return { key, button, panel, builtIn, custom }
   })
-  root.append(list, ...items.map(({ panel }) => panel))
-
-  function updateTabs() {
-    for (const { key, button, panel } of items) {
-      const selected = key === active
-      button.setAttribute('aria-selected', String(selected))
-      button.tabIndex = selected ? 0 : -1
-      panel.hidden = !selected
-      // Keep the beginning of each panel reachable, including read-only details.
-      panel.tabIndex = selected ? 0 : -1
-    }
-  }
-  function select(key: CadInspectorTab) {
-    if (active === key) return
-    active = key
-    updateTabs()
-    items
-      .find((item) => item.key === key)
-      ?.button.scrollIntoView({
-        block: 'nearest',
-        inline: 'nearest',
-        container: 'nearest',
-      } as ScrollIntoViewOptions)
+  list.append(...items.map(({ panel }) => panel))
+  root.append(list)
+  list.addEventListener('wa-tab-show', (event) => {
+    if (event.target !== list) return
+    const selected = items.find(
+      ({ key }) => key === (event as WaTabShowEvent).detail.name,
+    )
+    if (!selected || selected.key === active) return
+    active = selected.key
+    // Keep the beginning of each panel reachable, including read-only details.
+    for (const { key, panel } of items) panel.tabIndex = key === active ? 0 : -1
     onTabChange()
-  }
-  list.addEventListener('keydown', (event) => {
-    const index = tabs.indexOf(active)
-    let next: number
-    switch (event.key) {
-      case 'ArrowLeft':
-        next = (index + tabs.length - 1) % tabs.length
-        break
-      case 'ArrowRight':
-        next = (index + 1) % tabs.length
-        break
-      case 'Home':
-        next = 0
-        break
-      case 'End':
-        next = tabs.length - 1
-        break
-      default:
-        return
-    }
-    event.preventDefault()
-    event.stopPropagation()
-    select(items[next].key)
-    items[next].button.focus({ preventScroll: true })
   })
-  updateTabs()
 
   const [drawing, entity, layer] = items.map(({ builtIn }) => builtIn)
   const forms = new WeakMap<HTMLElement, () => void>()
-  const picker = doc.createElement('select')
-  const pickerLabel = doc.createElement('span')
-  const layerLabel = doc.createElement('label')
-  layerLabel.className = 'cad-inspector-field'
-  layerLabel.append(pickerLabel, picker)
+  const picker = workbenchSelect(doc)
+  picker.className = 'cad-inspector-field'
   const layerDetails = doc.createElement('div')
-  layer.append(layerLabel, layerDetails)
+  layer.append(picker, layerDetails)
 
   let lastSelection: string | undefined
   let layerId = ''
@@ -149,7 +115,7 @@ export function mountCadInspectorTabs(
   let drawingFields: ReturnType<typeof createDrawingFields> | undefined
   let layerFields: ReturnType<typeof createLayerFields> | undefined
   picker.addEventListener('change', () => {
-    layerId = picker.value
+    layerId = String(picker.value ?? '')
     refreshLayer()
   })
 
@@ -158,14 +124,6 @@ export function mountCadInspectorTabs(
     paragraph.className = 'cad-inspector-hint'
     paragraph.textContent = message
     return paragraph
-  }
-  function field(label: string, control: HTMLElement) {
-    const wrapper = doc.createElement('label')
-    wrapper.className = 'cad-inspector-field'
-    const caption = doc.createElement('span')
-    caption.textContent = label
-    wrapper.append(caption, control)
-    return wrapper
   }
   function section(title: string) {
     const group = doc.createElement('fieldset')
@@ -178,12 +136,15 @@ export function mountCadInspectorTabs(
     label: string,
     read: () => string,
     write?: (value: string) => void,
-    input: HTMLInputElement | HTMLSelectElement = doc.createElement('input'),
+    input: HTMLElementTagNameMap['wa-input' | 'wa-select'] = workbenchInput(
+      doc,
+    ),
   ) {
-    const select = input.tagName === 'SELECT'
+    const select = !('readonly' in input)
     if (select) input.disabled = !write
-    else (input as HTMLInputElement).readOnly = !write
-    const wrapper = field(label, input)
+    else input.readonly = !write
+    input.label = label
+    input.classList.add('cad-inspector-field')
     let baseline = read()
     input.value = baseline
     let failed: string | undefined
@@ -195,12 +156,12 @@ export function mountCadInspectorTabs(
     function commit() {
       if (!write || input.value === baseline || input.value === failed) return
       try {
-        write(input.value)
+        write(String(input.value ?? ''))
         baseline = read()
         input.value = baseline
         input.removeAttribute('aria-invalid')
       } catch (error) {
-        failed = input.value
+        failed = String(input.value ?? '')
         input.setAttribute('aria-invalid', 'true')
         report(error)
       }
@@ -222,7 +183,7 @@ export function mountCadInspectorTabs(
         })
       }
     }
-    return { wrapper, sync }
+    return { wrapper: input, sync }
   }
   function createDrawingFields() {
     const id = binding(text.drawingId, () => canvas.id)
@@ -271,18 +232,21 @@ export function mountCadInspectorTabs(
       () => current.name,
       current.name === '0' ? undefined : (name) => update({ name }),
     )
-    const color = binding(
-      text.color,
-      () => String(serializeCadColor(current.color)),
-      (value) => {
-        const normalized = value.trim()
-        update({
-          color: parseLayerColor(
-            /^\d+$/.test(normalized) ? Number(normalized) : normalized,
-          ),
-        })
+    const color = createCadColorField(doc, {
+      label: text.color,
+      locale,
+      commonColors,
+      value: serializeCadColor(current.color),
+      onChange(value) {
+        if (value === undefined) return
+        try {
+          update({ color: value })
+          color.sync(serializeCadColor(current.color))
+        } catch (error) {
+          report(error)
+        }
       },
-    )
+    })
     const lineText = inspectorLineText[locale]
     const typeControl = createInspectorLineTypeSelect(doc, locale, false)
     typeControl.name = 'line-type'
@@ -292,7 +256,7 @@ export function mountCadInspectorTabs(
       (value) => update({ lineType: parseCadLineType(value) }),
       typeControl,
     )
-    const weightControl = doc.createElement('input')
+    const weightControl = workbenchInput(doc)
     weightControl.name = 'line-weight'
     weightControl.spellcheck = false
     const lineWeight = binding(
@@ -305,16 +269,12 @@ export function mountCadInspectorTabs(
       },
       weightControl,
     )
-    const weightHint = hint(
-      `${lineText.weightHint} ${lineText.layerWeightHint}`,
-    )
-    weightHint.id = `${prefix}-layer-line-weight-hint`
-    weightControl.setAttribute('aria-describedby', weightHint.id)
+    weightControl.hint = `${lineText.weightHint} ${lineText.layerWeightHint}`
     function flag(key: 'visible' | 'locked') {
-      const input = doc.createElement('input')
-      input.type = 'checkbox'
-      const wrapper = field(text[key], input)
-      wrapper.className = 'cad-inspector-check'
+      const input = doc.createElement('wa-checkbox')
+      input.size = 's'
+      input.className = 'cad-inspector-field'
+      input.textContent = text[key]
       const sync = () => {
         input.checked = current[key]
       }
@@ -326,19 +286,21 @@ export function mountCadInspectorTabs(
         }
         sync()
       })
-      return { wrapper, sync }
+      return { wrapper: input, sync }
     }
     const fields = [
       id,
       name,
-      color,
+      {
+        wrapper: color.wrapper,
+        sync: () => color.sync(serializeCadColor(current.color)),
+      },
       lineType,
       lineWeight,
       flag('visible'),
       flag('locked'),
     ]
     layerDetails.replaceChildren(...fields.map(({ wrapper }) => wrapper))
-    lineWeight.wrapper.after(weightHint)
     return {
       id: initial.id,
       sync(next: typeof initial) {
@@ -371,17 +333,12 @@ export function mountCadInspectorTabs(
     const nextOptions = JSON.stringify(choices)
     if (nextOptions !== optionsSignature) {
       picker.replaceChildren(
-        ...choices.map(([id, name]) => {
-          const option = doc.createElement('option')
-          option.value = id
-          option.textContent = name
-          return option
-        }),
+        ...choices.map(([id, name]) => workbenchOption(doc, id, name)),
       )
       optionsSignature = nextOptions
     }
     picker.value = layerId
-    layerLabel.hidden = !layers.length
+    picker.hidden = !layers.length
     if (!current) {
       layerFields = undefined
       layerDetails.replaceChildren(hint(text.noLayer))
@@ -419,9 +376,13 @@ export function mountCadInspectorTabs(
       drawingFields = undefined
       layerFields = undefined
       root.setAttribute('aria-label', text.inspector)
-      list.setAttribute('aria-label', text.inspector)
+      void list.updateComplete.then(() => {
+        list.shadowRoot
+          ?.querySelector('[role="tablist"]')
+          ?.setAttribute('aria-label', text.inspector)
+      })
       for (const { key, button } of items) button.textContent = text[key]
-      pickerLabel.textContent = text.chooseLayer
+      picker.label = text.chooseLayer
     },
     refresh(renderEntity: (root: HTMLElement) => void) {
       if (active === 'document') refreshDrawing()

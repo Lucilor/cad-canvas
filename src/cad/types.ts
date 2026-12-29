@@ -582,7 +582,7 @@ export interface CadInteractionOptions {
   zoom?: boolean
   /** Extra hit-test tolerance around outlines, in CSS pixels. Defaults to `6`. */
   hitTolerance?: number
-  /** Pointer travel, in CSS pixels, required before a press becomes a drag. Defaults to `4`. */
+  /** Pointer travel threshold for box selection and touch/pen dragging, and maximum travel for a mouse grip pick. Defaults to `4` CSS pixels. */
   dragThreshold?: number
 }
 
@@ -963,6 +963,8 @@ export interface CadCanvasOptions {
    * existing selection. Modifier clicks still toggle, `Alt` still subtracts.
    */
   selectionMode?: CadSelectionMode
+  /** Whether clicking empty canvas clears the selection. Defaults to true. */
+  clearSelectionOnBlankClick?: boolean
   /** Initial event handlers; equivalent to calling `canvas.on(...)` for each entry. */
   on?: CadCanvasEventHandlers
   /** Extra buttons appended after the built-in entity context menu. Nested `children` create submenus. */

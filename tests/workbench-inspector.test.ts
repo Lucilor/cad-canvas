@@ -7,17 +7,27 @@ import { mountCadInspectorTabs } from '../src/cad/workbenchInspectorTabs'
 function selectionFixture(ids: string[]) {
   type Message = { textContent: string }
   const node = {
-    ownerDocument: { createElement: () => ({ textContent: '' }) },
+    ownerDocument: {
+      createElement: () => ({ textContent: '', setAttribute() {} }),
+    },
     lang: '',
     message: undefined as Message | undefined,
+    list: undefined as Message | undefined,
+    contains(message: Message) {
+      return this.list === message
+    },
     get childElementCount() {
       return this.message === undefined ? 0 : 1
     },
-    replaceChildren(message: Message) {
+    replaceChildren(message: Message, list?: Message) {
       this.message = message
+      this.list = list
     },
   }
-  const canvas = { getSelectedIds: () => ids } as CadCanvas
+  const canvas = {
+    getSelectedIds: () => ids,
+    getEntity: () => undefined,
+  } as unknown as CadCanvas
   const root = node as unknown as HTMLElement
   const report = (error: unknown) => {
     throw error
@@ -46,22 +56,21 @@ describe('workbench inspector locale', () => {
   test('reports the selected entity count in the selected language', () => {
     const { canvas, node, report, root } = selectionFixture(['A', 'B', 'C'])
     renderCadInspector(root, canvas, [], report, false, 'zh-CN')
-    expect(node.message?.textContent).toBe(
-      '已选择 3 个实体。请选择单个实体查看详情。',
-    )
+    expect(node.message?.textContent).toBe('已选择 3 个实体。')
     renderCadInspector(root, canvas, [], report, false, 'en')
-    expect(node.message?.textContent).toBe(
-      '3 entities selected. Select one entity to view its details.',
-    )
+    expect(node.message?.textContent).toBe('3 entities selected.')
   })
 })
 
 test('property tabs show localized live drawing and layer details', () => {
   class Node {
     ownerDocument = { createElement: (tag: string) => new Node(tag) }
+    readonly classList = { add() {} }
+    readonly updateComplete = Promise.resolve(true)
     readonly tag: string
     constructor(tag = 'div') {
       this.tag = tag
+      if (tag === 'wa-input') this.readonly = false
     }
     get tagName() {
       return this.tag.toUpperCase()
@@ -72,7 +81,10 @@ test('property tabs show localized live drawing and layer details', () => {
     listeners = new Map<string, (event?: unknown) => void>()
     hidden = false
     checked = false
-    readOnly = false
+    declare readonly: boolean
+    label = ''
+    active = false
+    tabIndex = 0
     value = ''
     textContent = ''
     append(...nodes: Node[]) {
@@ -114,7 +126,11 @@ test('property tabs show localized live drawing and layer details', () => {
     }
     scrollIntoView() {}
     get text(): string {
-      return this.textContent + this.children.map((node) => node.text).join(' ')
+      return (
+        this.label +
+        this.textContent +
+        this.children.map((node) => node.text).join(' ')
+      )
     }
   }
   let properties: ReturnType<CadCanvas['getDocumentProperties']> = {
@@ -166,21 +182,24 @@ test('property tabs show localized live drawing and layer details', () => {
   )
   controller.setLocale('zh-CN')
   controller.refresh(renderEntity)
-  const [list, document, entity, layer] = root.children
-  expect(list.children.map(({ textContent }) => textContent)).toEqual([
-    '图纸属性',
-    '实体属性',
-    '图层属性',
-  ])
-  expect(entity.hidden).toBe(false)
+  const [list] = root.children
+  expect(list.tag).toBe('wa-tab-group')
+  const [drawingTab, , layerTab, document, entity, layer] = list.children
+  const selectTab = (name: string) =>
+    list.listeners.get('wa-tab-show')?.({ target: list, detail: { name } })
+  expect(
+    list.children.slice(0, 3).map(({ textContent }) => textContent),
+  ).toEqual(['图纸属性', '实体属性', '图层属性'])
+  expect(drawingTab.tag).toBe('wa-tab')
+  expect(layerTab.tag).toBe('wa-tab')
+  expect(entity.active).toBe(true)
   expect(entity.children[0].textContent).toBe('entity renderer')
-  list.children[0].listeners.get('click')?.()
-  expect(entity.hidden).toBe(true)
+  selectTab('document')
+  expect(entity.tabIndex).toBe(-1)
+  expect(document.tabIndex).toBe(0)
   const [builtInDrawing, extensions] = document.children
   const [general] = builtInDrawing.children
-  const [id, name, size] = general.children
-    .slice(1)
-    .map((field) => field.children[1])
+  const [, id, name, size] = general.children
   expect(general.text).toContain('常规')
   expect(builtInDrawing.children).toEqual([general])
   expect(general.children).toHaveLength(4)
@@ -194,7 +213,7 @@ test('property tabs show localized live drawing and layer details', () => {
   )
   expect(extensions.children[0]).toBe(form)
   expect(id.value).toBe('cad-id')
-  expect(id.readOnly).toBe(true)
+  expect(id.readonly).toBe(true)
   expect(size.value).toBe('22 × 7')
   name.value = 'New name'
   name.listeners.get('keydown')?.(enter)
@@ -206,17 +225,17 @@ test('property tabs show localized live drawing and layer details', () => {
     sheet: { scale: 1, printable: true, tags: ['A3'] },
   })
   controller.refresh(renderEntity)
-  expect(general.children[2].children[1]).toBe(name)
-  list.children[2].listeners.get('click')?.()
+  expect(general.children[2]).toBe(name)
+  selectTab('layer')
   const [builtInLayer, layerForms] = layer.children
-  const picker = builtInLayer.children[0].children[1]
+  const picker = builtInLayer.children[0]
   expect(picker.value).toBe('walls')
   layers = [layers[0], layers[1].clone({ locked: true })]
   controller.refresh(renderEntity)
   const details = builtInLayer.children[1]
-  expect(details.children).toHaveLength(8)
-  const [, layerName, layerColor, lineType, lineWeight, , , locked] =
-    details.children.map((field) => field.children[1])
+  expect(details.children).toHaveLength(7)
+  const [, layerName, layerColor, lineType, lineWeight, , locked] =
+    details.children
   expect(details.text).toContain('线型')
   expect(details.text).toContain('线宽（毫米）')
   expect(
@@ -234,13 +253,12 @@ test('property tabs show localized live drawing and layer details', () => {
   expect(locked.checked).toBe(true)
   layerName.value = 'Partition'
   layerName.listeners.get('blur')?.()
-  layerColor.value = '6'
-  layerColor.listeners.get('keydown')?.(enter)
+  expect(layerColor.text).toContain('ACI 4')
   locked.checked = false
   locked.listeners.get('change')?.()
   expect(layers[1].toObject()).toMatchObject({
     name: 'Partition',
-    color: 6,
+    color: 4,
     locked: false,
     lineType: 'Dotted',
     lineWeight: 'ByLayer',
@@ -252,9 +270,9 @@ test('property tabs show localized live drawing and layer details', () => {
   controller.refresh(renderEntity)
   expect(picker.value).toBe('default')
   expect(layer.text).toContain('Layer ID')
-  expect(details.children[0].children[1].value).toBe('default')
-  expect(details.children[1].children[1].readOnly).toBe(true)
-  list.children[0].listeners.get('click')?.()
+  expect(details.children[0].value).toBe('default')
+  expect(details.children[1].readonly).toBe(true)
+  selectTab('document')
   expect(extensions.children[0]).toBe(form)
   expect(form.value).toBe('draft')
   const removeMoved = controller.addForm(

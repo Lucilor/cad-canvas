@@ -1,7 +1,12 @@
 import { Leafer } from 'leafer-ui'
 import { HTML } from '@leafer-in/html'
+import '@awesome.me/webawesome/dist/components/callout/callout.js'
+import { installCadWebAwesomeTheme } from '../webAwesomeTheme'
 import type { CadCanvas } from './CadCanvas'
+import type { CadColorInput } from './color'
 import type { CadBounds } from './geometry'
+import { normalizeCommonColors } from './workbenchColorPicker'
+import { workbenchButton } from './workbenchControls'
 import {
   renderCadInspector,
   type CadInspectorField,
@@ -52,6 +57,8 @@ export interface CadWorkbenchOptions extends CadWorkbenchMenuOptions {
     visible: boolean,
   ) => void
   inspectorFields?: readonly CadInspectorField[]
+  /** Replace the preset swatches with concrete ACI indices (1–255) or RGB colors. */
+  commonColors?: readonly CadColorInput[]
   /** The workbench also displays an inline error when an operation fails. */
   onError?: (error: unknown) => void
 }
@@ -87,6 +94,7 @@ export function mountCadWorkbench(
   options: CadWorkbenchOptions,
 ): CadWorkbench & { destroy(): void } {
   let locale = resolveCadWorkbenchLocale(options.locale)
+  const commonColors = normalizeCommonColors(options.commonColors)
   const modules = new Map(
     (['menu', 'inspector', 'statusBar'] as const).map((module) => {
       const config = options.modules?.[module]
@@ -115,6 +123,13 @@ export function mountCadWorkbench(
   const html = new HTML({ hittable: false })
   html.dom.className = 'cad-workbench-chrome'
   const theme = createCadWorkbenchTheme(html.dom.style)
+  installCadWebAwesomeTheme(shell)
+  function setTheme(next?: CadWorkbenchTheme) {
+    theme.setTheme(next)
+    const dark = theme.getTheme().colorScheme === 'dark'
+    shell.classList.toggle('wa-dark', dark)
+    shell.classList.toggle('wa-light', !dark)
+  }
   const menu = document.createElement('nav')
   const inspector = document.createElement('aside')
   inspector.className = 'cad-workbench-inspector'
@@ -125,17 +140,19 @@ export function mountCadWorkbench(
         scheduleInspector,
         getBounds,
         report,
+        commonColors,
       )
     : undefined
-  const status = document.createElement('div')
+  const status = document.createElement('wa-callout')
+  status.variant = 'danger'
+  status.size = 's'
   status.className = 'cad-workbench-error'
   status.setAttribute('role', 'alert')
   const summary = document.createElement('span')
   const message = document.createElement('span')
   const errorText = document.createElement('span')
   errorText.append(summary, ' ', message)
-  const dismiss = document.createElement('button')
-  dismiss.type = 'button'
+  const dismiss = workbenchButton(document)
   status.hidden = true
   dismiss.onclick = () => {
     status.hidden = true
@@ -155,22 +172,28 @@ export function mountCadWorkbench(
   let forceInspector = false
   let mountedMenu: ReturnType<typeof renderCadWorkbenchMenu> | undefined
   let bottomBar: ReturnType<typeof mountCadWorkbenchStatus> | undefined
-  const menuSize = new ResizeObserver(() => {
-    if (menu.hidden || menu.offsetHeight === 0) return
-    shell.style.setProperty(
-      '--cad-measured-menu-height',
-      `${menu.offsetHeight}px`,
-    )
+  let chromeSizeFrame: number | undefined
+  const chromeSize = new ResizeObserver(() => {
+    if (chromeSizeFrame !== undefined) return
+    // These offsets resize the observed canvas host. Write them in the next
+    // frame rather than invalidating a shallower observer during delivery.
+    chromeSizeFrame = requestAnimationFrame(() => {
+      chromeSizeFrame = undefined
+      const menuHeight = menu.hidden ? 0 : menu.offsetHeight
+      const statusHeight = statusBar.hidden ? 0 : statusBar.offsetHeight
+      updateChromeHeight('--cad-measured-menu-height', menuHeight)
+      updateChromeHeight('--cad-measured-status-height', statusHeight)
+    })
   })
-  if (isModuleEnabled('menu')) menuSize.observe(menu)
-  const statusSize = new ResizeObserver(() => {
-    if (statusBar.hidden || statusBar.offsetHeight === 0) return
-    shell.style.setProperty(
-      '--cad-measured-status-height',
-      `${statusBar.offsetHeight}px`,
-    )
-  })
-  if (isModuleEnabled('statusBar')) statusSize.observe(statusBar)
+  function updateChromeHeight(property: string, height: number) {
+    if (height === 0) return
+    const value = `${height}px`
+    if (shell.style.getPropertyValue(property) !== value)
+      shell.style.setProperty(property, value)
+  }
+  if (isModuleEnabled('menu')) chromeSize.observe(menu, { box: 'border-box' })
+  if (isModuleEnabled('statusBar'))
+    chromeSize.observe(statusBar, { box: 'border-box' })
   const listeners: (() => void)[] = []
   function updateLanguageLabels() {
     const messages = workbenchMessages[locale]
@@ -214,6 +237,7 @@ export function mountCadWorkbench(
               report,
               force,
               locale,
+              commonColors,
             )
           } catch (error) {
             fields.replaceChildren()
@@ -268,15 +292,15 @@ export function mountCadWorkbench(
   function destroy() {
     if (destroyed) return
     destroyed = true
-    menuSize.disconnect()
-    statusSize.disconnect()
+    chromeSize.disconnect()
+    if (chromeSizeFrame !== undefined) cancelAnimationFrame(chromeSizeFrame)
     bottomBar?.destroy()
     mountedMenu?.destroy()
     for (const dispose of listeners) dispose()
     leafer.destroy(true)
   }
   try {
-    theme.setTheme(options.theme)
+    setTheme(options.theme)
     updateLanguageLabels()
     for (const [module, config] of modules) {
       setModuleVisible(module, config.visible !== false, false)
@@ -298,7 +322,7 @@ export function mountCadWorkbench(
   return {
     getTheme: theme.getTheme,
     setTheme(next) {
-      if (!destroyed) theme.setTheme(next)
+      if (!destroyed) setTheme(next)
     },
     getLocale: () => locale,
     setLocale(next) {
@@ -309,17 +333,23 @@ export function mountCadWorkbench(
       updateLanguageLabels()
       bottomBar?.setLocale(locale)
       if (!menu.hidden) {
-        const active = menu.ownerDocument.activeElement
+        const active = (menu.getRootNode() as Document | ShadowRoot)
+          .activeElement
         const focusedGroup = menu.contains(active)
           ? active?.closest<HTMLElement>('[data-menu-group]')?.dataset.menuGroup
           : undefined
         mountedMenu?.destroy()
         mountMenu()
         if (focusedGroup) {
-          Array.from(menu.querySelectorAll<HTMLElement>('[data-menu-group]'))
+          const trigger = Array.from(
+            menu.querySelectorAll<HTMLElement>('[data-menu-group]'),
+          )
             .find((group) => group.dataset.menuGroup === focusedGroup)
-            ?.querySelector('button')
-            ?.focus({ preventScroll: true })
+            ?.querySelector('wa-button')
+          if (trigger)
+            void trigger.updateComplete.then(() => {
+              if (trigger.isConnected) trigger.focus({ preventScroll: true })
+            })
         }
       }
       forceInspector = true

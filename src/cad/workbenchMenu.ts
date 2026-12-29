@@ -1,3 +1,5 @@
+import '@awesome.me/webawesome/dist/components/divider/divider.js'
+import '@awesome.me/webawesome/dist/components/dropdown-item/dropdown-item.js'
 import type { CadCanvas } from './CadCanvas'
 import {
   CAD_BUILT_IN_ACTION_SHORTCUTS as shortcuts,
@@ -8,6 +10,11 @@ import { MAX_CAD_ZOOM, MIN_CAD_ZOOM } from './viewport'
 import type { CadWorkbenchLocale } from './workbenchLocale'
 import { createCadMenuIcon } from './workbenchMenuIcons'
 import type { CadWorkbenchModule } from './workbench'
+import {
+  setWorkbenchButtonAria,
+  workbenchButton,
+  workbenchInput,
+} from './workbenchControls'
 
 /** Stable built-in item IDs for `menuOverrides` and DOM data attributes. */
 export const CAD_WORKBENCH_MENU_IDS = {
@@ -430,11 +437,15 @@ function value<T>(input: CadMenuValue<T>, context: CadMenuContext): T {
     : input
 }
 
+type MenuButton = HTMLElementTagNameMap['wa-button']
+type MenuItem = HTMLElementTagNameMap['wa-dropdown-item']
+type MenuTrigger = MenuButton | MenuItem
+
 interface Disclosure {
-  trigger: HTMLButtonElement
+  trigger: MenuTrigger
   panel: HTMLDivElement
   parent?: Disclosure
-  rows: HTMLButtonElement[]
+  rows: MenuItem[]
   refresh(): void
 }
 
@@ -477,25 +488,22 @@ export function renderCadWorkbenchMenu(
   settings.setAttribute('aria-labelledby', settingsTitle.id)
   settingsTitle.textContent = zh ? '线宽设置' : 'Lineweight Settings'
   settingsForm.noValidate = true
-  const visible = doc.createElement('input')
-  visible.type = 'checkbox'
+  const visible = doc.createElement('wa-checkbox')
+  visible.size = 's'
   visible.name = 'visible'
-  const toggle = doc.createElement('label')
-  toggle.className = 'cad-workbench-lineweight-toggle'
-  toggle.append(visible, zh ? '显示线宽' : 'Show Lineweights')
-  function numberField(name: string, text: string): HTMLInputElement {
-    const input = doc.createElement('input')
+  visible.textContent = zh ? '显示线宽' : 'Show Lineweights'
+  function numberField(name: string, text: string) {
+    const input = workbenchInput(doc)
     input.type = 'number'
     input.name = name
     input.step = 'any'
-    input.min = '0'
+    input.min = 0
     input.required = true
-    const label = doc.createElement('label')
-    label.append(text, input)
-    settingsForm.append(label)
+    input.label = text
+    settingsForm.append(input)
     return input
   }
-  settingsForm.append(toggle)
+  settingsForm.append(visible)
   const weight = numberField(
     'defaultLayerWeight',
     zh ? '默认图层线宽（毫米）' : 'Default Layer Lineweight (mm)',
@@ -506,21 +514,21 @@ export function renderCadWorkbenchMenu(
   validation.setAttribute('role', 'alert')
   const actions = doc.createElement('div')
   actions.className = 'cad-workbench-lineweight-actions'
-  const cancel = doc.createElement('button')
-  cancel.type = 'button'
+  const cancel = workbenchButton(doc, 'outlined')
   cancel.textContent = zh ? '取消' : 'Cancel'
-  const apply = doc.createElement('button')
+  const apply = workbenchButton(doc, 'outlined')
   apply.type = 'submit'
+  apply.variant = 'brand'
   apply.textContent = zh ? '应用' : 'Apply'
   actions.append(cancel, apply)
   settingsForm.append(validation, actions)
   settings.append(settingsTitle, settingsForm)
-  let settingsAnchor: HTMLButtonElement | undefined
+  let settingsAnchor: MenuTrigger | undefined
   function clearValidation(): void {
     validation.textContent = ''
     for (const input of [weight, scale]) {
       input.removeAttribute('aria-invalid')
-      input.removeAttribute('aria-describedby')
+      input.hint = ''
     }
   }
   function closeSettings(restore = false): void {
@@ -530,7 +538,7 @@ export function renderCadWorkbenchMenu(
     if (restore) anchor?.focus({ preventScroll: true })
   }
   const openLineWeightSettings: CadMenuItem['action'] = ({ originalEvent }) => {
-    const opener = originalEvent.currentTarget as HTMLButtonElement
+    const opener = originalEvent.currentTarget as MenuItem
     const menu = topMenus.find(({ panel }) => panel.contains(opener))
     if (!menu) return
     const current = canvas.getLineWeightSettings()
@@ -541,7 +549,12 @@ export function renderCadWorkbenchMenu(
     settingsAnchor = menu.trigger
     settings.hidden = false
     positionPanels()
-    visible.focus({ preventScroll: true })
+    void visible.updateComplete.then(() => {
+      if (!disposed && !settings.hidden) {
+        positionPanels()
+        visible.focus({ preventScroll: true })
+      }
+    })
   }
   settingsForm.addEventListener('input', clearValidation, { signal })
   settingsForm.addEventListener(
@@ -549,8 +562,8 @@ export function renderCadWorkbenchMenu(
     (event) => {
       event.preventDefault()
       if (disposed || settings.hidden) return
-      const defaultLayerWeight = weight.valueAsNumber
-      const displayScale = scale.valueAsNumber
+      const defaultLayerWeight = weight.input.valueAsNumber
+      const displayScale = scale.input.valueAsNumber
       clearValidation()
       const invalid =
         !Number.isFinite(defaultLayerWeight) || defaultLayerWeight < 0
@@ -560,8 +573,7 @@ export function renderCadWorkbenchMenu(
             : undefined
       if (invalid) {
         invalid.setAttribute('aria-invalid', 'true')
-        invalid.setAttribute('aria-describedby', validation.id)
-        validation.textContent =
+        const errorText =
           invalid === weight
             ? zh
               ? '请输入大于或等于 0 的线宽。'
@@ -569,7 +581,11 @@ export function renderCadWorkbenchMenu(
             : zh
               ? '请输入大于 0 的显示比例。'
               : 'Enter a display scale greater than 0.'
-        positionPanels()
+        invalid.hint = errorText
+        validation.textContent = errorText
+        void invalid.updateComplete.then(() => {
+          if (!disposed && !settings.hidden) positionPanels()
+        })
         invalid.focus()
         return
       }
@@ -587,6 +603,18 @@ export function renderCadWorkbenchMenu(
     { signal },
   )
   cancel.addEventListener('click', () => closeSettings(true), { signal })
+  for (const input of [weight, scale]) {
+    input.addEventListener(
+      'keydown',
+      (event) => {
+        if (event.key !== 'Enter' || event.isComposing || event.keyCode === 229)
+          return
+        event.preventDefault()
+        settingsForm.requestSubmit()
+      },
+      { signal },
+    )
+  }
 
   function download(href: string, extension: string): void {
     const drawingNumber = canvas.getDocumentProperties().drawingNumber
@@ -637,11 +665,22 @@ export function renderCadWorkbenchMenu(
     if (hover !== undefined) clearTimeout(hover)
     hover = undefined
   }
+  function triggerAria(
+    trigger: MenuTrigger,
+    name: `aria-${string}`,
+    value: string,
+  ) {
+    if (trigger.tagName === 'WA-BUTTON')
+      setWorkbenchButtonAria(trigger as MenuButton, name, value)
+    else trigger.setAttribute(name, value)
+  }
+  const activeElement = () =>
+    (root.getRootNode() as Document | ShadowRoot).activeElement
   function closeFrom(level: number, restore = false): void {
     cancelHover()
     const closing = open.splice(level)
     for (const { trigger, panel } of closing) {
-      trigger.setAttribute('aria-expanded', 'false')
+      triggerAria(trigger, 'aria-expanded', 'false')
       panel.hidden = true
     }
     if (restore) closing[0]?.trigger.focus({ preventScroll: true })
@@ -671,7 +710,7 @@ export function renderCadWorkbenchMenu(
           level,
           open
             .slice(level)
-            .some(({ panel }) => panel.contains(doc.activeElement)),
+            .some(({ panel }) => panel.contains(activeElement())),
         )
         break
       }
@@ -721,7 +760,7 @@ export function renderCadWorkbenchMenu(
       menu.trigger.focus({ preventScroll: true })
       return
     }
-    const current = rows.findIndex((row) => row === doc.activeElement)
+    const current = rows.findIndex((row) => row === activeElement())
     let index = 0
     if (direction === 'last' || (direction === 'prev' && current < 0))
       index = rows.length - 1
@@ -740,7 +779,7 @@ export function renderCadWorkbenchMenu(
       if (disposed || !menu.rows.some((row) => !row.hidden)) return
       open.push(menu)
       menu.panel.hidden = false
-      menu.trigger.setAttribute('aria-expanded', 'true')
+      triggerAria(menu.trigger, 'aria-expanded', 'true')
       positionPanels()
     }
     if (focus) focusItem(menu, focus)
@@ -762,10 +801,12 @@ export function renderCadWorkbenchMenu(
   const panelsFragment = doc.createDocumentFragment()
   const mounted: HTMLElement[] = []
   const topMenus: Disclosure[] = []
-  const submenus = new Map<HTMLButtonElement, Disclosure>()
+  // Keep our sibling flyouts: WA dropdown positioning uses viewport bounds rather
+  // than the CAD shell, and its selection event doesn't retain the real MouseEvent.
+  const submenus = new Map<MenuItem, Disclosure>()
   function buildPanel(
     groupId: string,
-    trigger: HTMLButtonElement,
+    trigger: MenuTrigger,
     entries: readonly CadMenuEntry[],
     parent?: Disclosure,
   ): Disclosure {
@@ -779,12 +820,12 @@ export function renderCadWorkbenchMenu(
     panel.hidden = true
     panel.setAttribute('role', 'menu')
     panel.setAttribute('aria-labelledby', trigger.id)
-    trigger.setAttribute('aria-controls', panel.id)
-    trigger.setAttribute('aria-haspopup', 'menu')
-    trigger.setAttribute('aria-expanded', 'false')
+    triggerAria(trigger, 'aria-controls', panel.id)
+    triggerAria(trigger, 'aria-haspopup', 'menu')
+    triggerAria(trigger, 'aria-expanded', 'false')
     const rows: {
       entry: Exclude<CadMenuEntry, { type: 'separator' }>
-      button: HTMLButtonElement
+      button: MenuItem
       label: HTMLElement
     }[] = []
     const menu: Disclosure = {
@@ -795,20 +836,14 @@ export function renderCadWorkbenchMenu(
       refresh() {
         const state = context()
         for (const { entry, button, label } of rows) {
-          const focused = doc.activeElement === button
+          const focused = activeElement() === button
           try {
             button.hidden = !value(entry.visible ?? true, state)
             if (!button.hidden) {
               label.textContent = value(entry.label, state)
-              button.setAttribute(
-                'aria-disabled',
-                String(value(entry.disabled ?? false, state)),
-              )
+              button.disabled = value(entry.disabled ?? false, state)
               if (entry.type !== 'submenu' && entry.checked !== undefined)
-                button.setAttribute(
-                  'aria-checked',
-                  String(value(entry.checked, state)),
-                )
+                button.checked = value(entry.checked, state)
             }
           } catch (error) {
             button.hidden = true
@@ -818,12 +853,12 @@ export function renderCadWorkbenchMenu(
           if (
             child &&
             open.includes(child) &&
-            (button.hidden || button.getAttribute('aria-disabled') === 'true')
+            (button.hidden || button.disabled)
           ) {
             const level = open.indexOf(child)
             const childFocused = open
               .slice(level)
-              .some(({ panel }) => panel.contains(doc.activeElement))
+              .some(({ panel }) => panel.contains(activeElement()))
             closeFrom(level, childFocused && !button.hidden)
             if (childFocused && button.hidden) focusItem(menu, 'first')
           }
@@ -833,7 +868,7 @@ export function renderCadWorkbenchMenu(
         let separator: HTMLElement | undefined
         for (const node of panel.children) {
           const child = node as HTMLElement
-          if (child.getAttribute('role') === 'separator') {
+          if (child.localName === 'wa-divider') {
             child.hidden = true
             separator = child
           } else if (!child.hidden) {
@@ -849,28 +884,27 @@ export function renderCadWorkbenchMenu(
     mounted.push(panel)
     for (const entry of entries) {
       if (entry.type === 'separator') {
-        const separator = doc.createElement('hr')
+        const separator = doc.createElement('wa-divider')
         separator.className = 'cad-workbench-menu-separator'
         separator.setAttribute('role', 'separator')
         panel.append(separator)
         continue
       }
-      const button = doc.createElement('button')
-      button.type = 'button'
+      const button = doc.createElement('wa-dropdown-item')
+      button.size = 's'
       button.tabIndex = -1
       button.className = 'cad-workbench-menu-item'
       button.dataset.menuItem = entry.id
-      button.setAttribute(
-        'role',
+      button.type =
         entry.type !== 'submenu' && entry.checked !== undefined
-          ? 'menuitemcheckbox'
-          : 'menuitem',
-      )
+          ? 'checkbox'
+          : 'normal'
       if (entry.type !== 'submenu' && entry.action === openLineWeightSettings) {
         button.setAttribute('aria-haspopup', 'dialog')
         button.setAttribute('aria-controls', settings.id)
       }
       const icon = doc.createElement('span')
+      icon.slot = 'icon'
       icon.className = 'cad-workbench-menu-icon'
       icon.setAttribute('aria-hidden', 'true')
       const svg =
@@ -884,6 +918,7 @@ export function renderCadWorkbenchMenu(
       if (entry.type === 'submenu') {
         button.classList.add('cad-workbench-menu-submenu')
         const arrow = doc.createElement('span')
+        arrow.slot = 'details'
         arrow.className = 'cad-workbench-menu-arrow'
         arrow.setAttribute('aria-hidden', 'true')
         arrow.textContent = '›'
@@ -891,6 +926,7 @@ export function renderCadWorkbenchMenu(
         submenus.set(button, buildPanel(groupId, button, entry.items, menu))
       } else if (entry.shortcut) {
         const shortcut = doc.createElement('span')
+        shortcut.slot = 'details'
         shortcut.className = 'cad-workbench-menu-shortcut'
         shortcut.setAttribute('aria-hidden', 'true')
         shortcut.textContent = entry.shortcut
@@ -907,11 +943,10 @@ export function renderCadWorkbenchMenu(
             if (level < 0 || !button.matches(':hover')) return
             const childFocused = open
               .slice(level + 1)
-              .some(({ panel }) => panel.contains(doc.activeElement))
+              .some(({ panel }) => panel.contains(activeElement()))
             if (childFocused) button.focus({ preventScroll: true })
             const child = submenus.get(button)
-            if (child && button.getAttribute('aria-disabled') !== 'true')
-              show(child)
+            if (child && !button.disabled) show(child)
             else closeFrom(level + 1)
           }, 140)
         },
@@ -924,7 +959,7 @@ export function renderCadWorkbenchMenu(
             disposed ||
             !open.includes(menu) ||
             button.hidden ||
-            button.getAttribute('aria-disabled') === 'true'
+            button.disabled
           )
             return
           if (entry.type === 'submenu') {
@@ -965,8 +1000,7 @@ export function renderCadWorkbenchMenu(
     const group = doc.createElement('div')
     group.className = 'cad-workbench-menu-group'
     group.dataset.menuGroup = definition.id
-    const trigger = doc.createElement('button')
-    trigger.type = 'button'
+    const trigger = workbenchButton(doc)
     trigger.className = 'cad-workbench-menu-trigger'
     trigger.textContent = label
     const menu = buildPanel(definition.id, trigger, definition.items)
@@ -1017,18 +1051,24 @@ export function renderCadWorkbenchMenu(
         event.metaKey
       )
         return
-      const active = doc.activeElement
+      const active = activeElement()
       const top = topMenus.find((menu) => menu.trigger === active)
       const current = open.find((menu) => menu.panel.contains(active))
       const submenu = current?.rows.find(
-        (row) => row === active && row.getAttribute('aria-disabled') !== 'true',
+        (row) => row === active && !row.disabled,
       )
       const child = submenu && submenus.get(submenu)
       if (event.key === 'Tab' && open.length) {
         closeFrom(0, true)
         return // Let Tab leave the command list using normal focus order.
       }
-      if (event.key === 'Escape' && open.length) {
+      if (
+        current &&
+        current.rows.includes(active as MenuItem) &&
+        (event.key === 'Enter' || event.key === ' ')
+      ) {
+        if (submenu && !event.repeat) submenu.click()
+      } else if (event.key === 'Escape' && open.length) {
         closeFrom(current ? open.indexOf(current) : 0, true)
       } else if (
         top &&

@@ -5,10 +5,26 @@ import {
   type CadColorInput,
   type CadEntity,
   type CadEntityType,
+  type CadSerializedColor,
   type CadStyle,
 } from '../index'
 
 export const FIT_PADDING = 50
+
+export const demoCommonColors = [
+  7,
+  1,
+  2,
+  3,
+  4,
+  5,
+  6,
+  '#147ca5',
+  '#238060',
+  '#a16c0f',
+  '#b53858',
+  '#7858c7',
+] as const satisfies readonly CadSerializedColor[]
 
 export type TransformAction = 'translate' | 'rotate' | 'scale' | 'mirror'
 export type StylePresetId = 'neon' | 'blueprint' | 'contrast'
@@ -210,30 +226,6 @@ export function applyEntityStylePreset(
   entity.style = next
 }
 
-export function layerColorCycle(
-  layerName: string,
-  color: CadColorInput,
-): readonly CadColorInput[] {
-  return (
-    demoLayers.find((layer) => layer.id === layerName)?.colorCycle ?? [
-      color,
-      1,
-      4,
-      7,
-    ]
-  )
-}
-
 export function layerColorHex(color: CadColorInput): string {
   return rgbToHex(resolveCadColor(color))
-}
-
-export function formatLayerColor(color: CadColorInput): string {
-  const resolved = resolveCadColor(color)
-  if (typeof resolved === 'number') {
-    if (resolved === 0) return 'ByBlock'
-    if (resolved === 256) return 'ByLayer'
-    return `ACI ${resolved}`
-  }
-  return rgbToHex(resolved)
 }

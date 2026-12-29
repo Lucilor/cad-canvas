@@ -10,8 +10,8 @@ export interface CanvasHudModules {
 }
 
 const hintLines = [
-  '先选中，再拖动夹点；按住 Shift 临时正交。',
-  '滚轮缩放 · 中键平移 · 空白处拖动框选 · 右键菜单',
+  '单击夹点开始移动，再单击放置；Esc 取消。',
+  '滚轮缩放 · 中键拖动平移 · 双击中键适应视图 · 空白处拖动框选',
 ]
 export const CAD_HUD_HINT = hintLines.join(' ')
 
@@ -112,11 +112,11 @@ export function CanvasHud({ demo, modules, hintId }: CanvasHudProps) {
   const localizedHints = [
     t(
       hintLines[0],
-      'Select an entity, then drag a grip. Hold Shift for temporary ortho.',
+      'Click a grip to move it, then click to place. Esc cancels.',
     ),
     t(
       hintLines[1],
-      'Scroll to zoom · Middle-drag to pan · Drag empty space to select · Right-click for commands',
+      'Scroll to zoom · Middle-drag to pan · Middle double-click to fit · Drag empty space to select',
     ),
   ]
   const canvasRef = useRef<HTMLCanvasElement>(null)

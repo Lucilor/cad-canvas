@@ -71,6 +71,7 @@
     "typescript": "~7.0.2"
   },
   "dependencies": {
+    "@awesome.me/webawesome": "3.16.0",
     "@leafer-in/export": "2.3.5",
     "@leafer-in/html": "2.3.5",
     "@leafer-in/scale-fixed": "2.3.5",

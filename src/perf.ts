@@ -1,5 +1,9 @@
 import './perf-base.css'
 import './perf.css'
+import '@awesome.me/webawesome/dist/components/badge/badge.js'
+import '@awesome.me/webawesome/dist/components/button/button.js'
+import '@awesome.me/webawesome/dist/components/input/input.js'
+import '@awesome.me/webawesome/dist/components/switch/switch.js'
 import { CadCanvas } from './cad/CadCanvas'
 import type {
   CadEntityInput,
@@ -15,6 +19,7 @@ import {
   parsePerfBatchCount,
   removeRandomPerfEntities,
 } from './perf-data'
+import { installCadWebAwesomeTheme } from './webAwesomeTheme'
 
 const DEFAULT_BATCH_LABEL = PERF_BATCH_SIZE.toLocaleString('en-US')
 const PRESET_BATCH_COUNTS = [1_000, 5_000, 10_000, 25_000, 50_000] as const
@@ -76,6 +81,8 @@ const icons = {
 
 const root = document.querySelector<HTMLDivElement>('#perf-app')
 if (!root) throw new Error('Missing #perf-app root element')
+root.classList.add('wa-dark')
+installCadWebAwesomeTheme(root)
 
 root.innerHTML = `
   <div class="app-shell perf-shell">
@@ -119,29 +126,30 @@ root.innerHTML = `
       <section class="perf-controls" aria-label="性能测试操作">
         <div class="perf-controls-top">
           <div class="perf-actions">
-            <button id="add-batch" class="perf-button perf-button--add" type="button">
-              <span class="perf-button-icon">${icons.plus}</span>
+            <wa-button id="add-batch" class="perf-button" variant="brand" appearance="filled-outlined">
+              <span slot="start" class="perf-button-icon">${icons.plus}</span>
               <span class="perf-button-copy">
                 <strong>随机新增 <span data-add-count>${DEFAULT_BATCH_LABEL}</span></strong>
                 <small>五种实体 · 随机几何与颜色</small>
               </span>
-            </button>
-            <button
+            </wa-button>
+            <wa-button
               id="delete-batch"
-              class="perf-button perf-button--remove"
-              type="button"
+              class="perf-button"
+              variant="danger"
+              appearance="filled-outlined"
               disabled
             >
-              <span class="perf-button-icon">${icons.minus}</span>
+              <span slot="start" class="perf-button-icon">${icons.minus}</span>
               <span class="perf-button-copy">
                 <strong>随机删除 <span data-remove-count>${DEFAULT_BATCH_LABEL}</span></strong>
                 <small>从当前实体中无放回抽样</small>
               </span>
-            </button>
-            <button id="clear-scene" class="perf-button perf-button--ghost" type="button" disabled>
-              <span class="perf-button-icon">${icons.clear}</span>
+            </wa-button>
+            <wa-button id="clear-scene" class="perf-button perf-button--ghost" appearance="outlined" disabled>
+              <span slot="start" class="perf-button-icon">${icons.clear}</span>
               <span>清空</span>
-            </button>
+            </wa-button>
           </div>
           <div class="perf-progress" aria-live="polite">
             <span>BATCH <strong id="batch-count">000</strong></span>
@@ -153,46 +161,47 @@ root.innerHTML = `
         <div class="perf-options">
           <div class="perf-option-group perf-quantities" role="group" aria-labelledby="quantity-caption">
             <span class="perf-option-caption" id="quantity-caption">每次数量</span>
-            <label class="perf-number">
-              <span>新增</span>
-              <input
+            <wa-input
+                class="perf-number"
                 id="add-count"
+                label="每次新增个数"
                 type="number"
+                size="s"
                 min="${PERF_MIN_BATCH_SIZE}"
                 max="${PERF_MAX_BATCH_SIZE}"
                 step="1"
                 value="${PERF_BATCH_SIZE}"
                 inputmode="numeric"
                 autocomplete="off"
-                aria-label="每次新增个数"
                 aria-describedby="quantity-hint"
-              />
-            </label>
-            <label class="perf-number">
-              <span>删除</span>
-              <input
+                without-spin-buttons
+              ><span slot="start" aria-hidden="true">新增</span></wa-input>
+            <wa-input
+                class="perf-number"
                 id="remove-count"
+                label="每次删除个数"
                 type="number"
+                size="s"
                 min="${PERF_MIN_BATCH_SIZE}"
                 max="${PERF_MAX_BATCH_SIZE}"
                 step="1"
                 value="${PERF_BATCH_SIZE}"
                 inputmode="numeric"
                 autocomplete="off"
-                aria-label="每次删除个数"
                 aria-describedby="quantity-hint"
-              />
-            </label>
+                without-spin-buttons
+              ><span slot="start" aria-hidden="true">删除</span></wa-input>
             <div class="perf-presets" role="group" aria-label="快捷数量">
               ${PRESET_BATCH_COUNTS.map(
-                (count) => `<button
+                (count) => `<wa-button
                   class="perf-preset"
-                  type="button"
+                  appearance="plain"
+                  size="xs"
                   data-batch-preset="${count}"
                   aria-label="同时将新增和删除个数设为 ${formatCount(count)}"
                   aria-pressed="false"
                   title="新增和删除都设为 ${formatCount(count)}"
-                >${count / 1_000}k</button>`,
+                >${count / 1_000}k</wa-button>`,
               ).join('')}
             </div>
             <span id="quantity-hint" class="perf-option-hint" role="alert" hidden></span>
@@ -203,20 +212,18 @@ root.innerHTML = `
               实体交互 <small id="interaction-summary">全关</small>
             </span>
             ${INTERACTIONS.map(
-              ({ key, label }) => `<label class="perf-switch">
-                <input type="checkbox" data-interaction="${key}" />
-                <span class="perf-switch-track" aria-hidden="true"></span>
-                <span>${label}</span>
-              </label>`,
+              ({ key, label }) =>
+                `<wa-switch class="perf-switch" size="s" data-interaction="${key}">${label}</wa-switch>`,
             ).join('')}
-            <button
+            <wa-button
               id="clear-interactions"
               class="perf-clear-interactions"
-              type="button"
+              appearance="outlined"
+              size="xs"
               aria-label="关闭全部实体交互"
               title="关闭全部实体交互"
               disabled
-            >全关</button>
+            >全关</wa-button>
           </div>
         </div>
       </section>
@@ -262,7 +269,7 @@ root.innerHTML = `
           <section class="perf-card perf-run" aria-labelledby="run-title">
             <header>
               <h2 id="run-title">最近一次操作</h2>
-              <span id="run-badge" class="perf-run-badge" data-kind="ready">待运行</span>
+              <wa-badge id="run-badge" pill>待运行</wa-badge>
             </header>
             <dl>
               <div>
@@ -302,48 +309,50 @@ root.innerHTML = `
   </div>
 `
 
-function getElement<T extends HTMLElement>(id: string): T {
+function getElement<K extends keyof HTMLElementTagNameMap>(
+  id: string,
+  tag: K,
+): HTMLElementTagNameMap[K] {
   const element = document.getElementById(id)
-  if (!(element instanceof HTMLElement))
-    throw new Error(`Missing element #${id}`)
-  return element as T
+  if (element?.localName !== tag) throw new Error(`Missing ${tag}#${id}`)
+  return element as HTMLElementTagNameMap[K]
 }
 
-const canvasHost = getElement<HTMLDivElement>('perf-canvas')
-const stageHost = getElement<HTMLElement>('perf-stage')
-const addButton = getElement<HTMLButtonElement>('add-batch')
-const deleteButton = getElement<HTMLButtonElement>('delete-batch')
-const clearButton = getElement<HTMLButtonElement>('clear-scene')
-const emptyState = getElement<HTMLDivElement>('empty-state')
-const aggregateBatch = getElement<HTMLElement>('batch-count')
-const controlNote = getElement<HTMLElement>('control-note')
-const stageCount = getElement<HTMLElement>('stage-count')
-const metricCount = getElement<HTMLElement>('metric-count')
-const metricActions = getElement<HTMLElement>('metric-actions')
-const metricRender = getElement<HTMLElement>('metric-render')
-const metricPrepare = getElement<HTMLElement>('metric-prepare')
-const runBadge = getElement<HTMLElement>('run-badge')
-const runActionLabel = getElement<HTMLElement>('run-action')
-const runRender = getElement<HTMLElement>('run-render')
-const runTotal = getElement<HTMLElement>('run-total')
-const runMemory = getElement<HTMLElement>('run-memory')
-const zoomReadout = getElement<HTMLElement>('perf-zoom')
-const addCountInput = getElement<HTMLInputElement>('add-count')
-const removeCountInput = getElement<HTMLInputElement>('remove-count')
-const quantityHint = getElement<HTMLElement>('quantity-hint')
-const interactionSummary = getElement<HTMLElement>('interaction-summary')
-const clearInteractionsButton =
-  getElement<HTMLButtonElement>('clear-interactions')
+const canvasHost = getElement('perf-canvas', 'div')
+const stageHost = getElement('perf-stage', 'div')
+const addButton = getElement('add-batch', 'wa-button')
+const deleteButton = getElement('delete-batch', 'wa-button')
+const clearButton = getElement('clear-scene', 'wa-button')
+const emptyState = getElement('empty-state', 'div')
+const aggregateBatch = getElement('batch-count', 'strong')
+const controlNote = getElement('control-note', 'span')
+const stageCount = getElement('stage-count', 'span')
+const metricCount = getElement('metric-count', 'dd')
+const metricActions = getElement('metric-actions', 'dd')
+const metricRender = getElement('metric-render', 'span')
+const metricPrepare = getElement('metric-prepare', 'span')
+const runBadge = getElement('run-badge', 'wa-badge')
+const runActionLabel = getElement('run-action', 'dd')
+const runRender = getElement('run-render', 'dd')
+const runTotal = getElement('run-total', 'dd')
+const runMemory = getElement('run-memory', 'dd')
+const zoomReadout = getElement('perf-zoom', 'span')
+const addCountInput = getElement('add-count', 'wa-input')
+const removeCountInput = getElement('remove-count', 'wa-input')
+const quantityHint = getElement('quantity-hint', 'span')
+const interactionSummary = getElement('interaction-summary', 'small')
+const clearInteractionsButton = getElement('clear-interactions', 'wa-button')
 const presetButtons = Array.from(
-  document.querySelectorAll<HTMLButtonElement>('[data-batch-preset]'),
+  root.querySelectorAll<HTMLElementTagNameMap['wa-button']>(
+    '[data-batch-preset]',
+  ),
 )
 const interactionInputs = Array.from(
-  document.querySelectorAll<HTMLInputElement>('input[data-interaction]'),
+  root.querySelectorAll<HTMLElementTagNameMap['wa-switch']>(
+    'wa-switch[data-interaction]',
+  ),
 )
-const interactionSwitches = Array.from(
-  document.querySelectorAll<HTMLElement>('.perf-switch'),
-)
-const batchInputs: Record<PerfBatchKey, HTMLInputElement> = {
+const batchInputs = {
   add: addCountInput,
   remove: removeCountInput,
 }
@@ -423,13 +432,15 @@ function updateQuantityLabels(): void {
     const pressed =
       bothValid && batchSizes.add === preset && batchSizes.remove === preset
     button.setAttribute('aria-pressed', String(pressed))
+    button.appearance = pressed ? 'filled' : 'plain'
+    button.variant = pressed ? 'brand' : 'neutral'
   }
 }
 
 function refreshBatchSizes(): void {
   for (const key of ['add', 'remove'] as const) {
     const input = batchInputs[key]
-    const parsed = parsePerfBatchCount(input.value)
+    const parsed = parsePerfBatchCount(input.value ?? '')
     if (parsed === null) {
       invalidBatchKeys.add(key)
       input.classList.add('is-invalid')
@@ -461,16 +472,6 @@ function updateInteractionUi(): void {
   for (const input of interactionInputs) {
     const key = input.dataset.interaction
     if (isPerfInteractionKey(key)) input.checked = interactionState[key]
-  }
-  for (const switchElement of interactionSwitches) {
-    const input = switchElement.querySelector<HTMLInputElement>(
-      'input[data-interaction]',
-    )
-    const key = input?.dataset.interaction
-    switchElement.classList.toggle(
-      'is-active',
-      isPerfInteractionKey(key) && interactionState[key],
-    )
   }
   const activeLabels = INTERACTIONS.filter(
     ({ key }) => interactionState[key],
@@ -540,7 +541,8 @@ function publishResult(
   }
   const label = labels[action]
   runBadge.textContent = label.badge
-  runBadge.dataset.kind = action
+  runBadge.variant =
+    action === 'add' ? 'success' : action === 'remove' ? 'danger' : 'neutral'
   runActionLabel.textContent = label.action
   runRender.textContent = `${formatMs(renderMs)} ms`
   runTotal.textContent = `${formatMs(totalMs)} ms`

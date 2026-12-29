@@ -181,7 +181,7 @@ const angle = new CadDimension({
 
 `textOverride` 可覆盖自动生成的数值。`arrow.type` 支持 `closed`、`open` 和 `tick`，`arrow.size` 使用 CAD 单位。`extensionLineOffset`、`extensionLineOvershoot` 和 `textOffset` 可调整尺寸界线间隙、超出量与文字偏移。线性标注的 `rotation` 描述测量基准旋转，便于在旋转或镜像后保持其线性语义；`axis: 'vertical'` 在该旋转基础上再偏转 90°。
 
-先选中独立标注，文字中心会显示拖动夹点。按住该夹点拖动只改变文字位置，不会改变尺寸线、尺寸界线、箭头或测量值。拖动支持对象捕捉与正交，按 `Escape` 可还原。新位置以 CAD 坐标写入 `textPosition` 并随文档保存；设置 `dimension.textPosition = undefined` 可恢复自动排布。编组与块实例仍然只支持整体夹点拖动。
+先选中独立标注，文字中心会显示拖动夹点。用鼠标单击该夹点开始移动，再单击放置，只改变文字位置，不会改变尺寸线、尺寸界线、箭头或测量值。拖动支持对象捕捉与正交，按 `Escape` 可还原。新位置以 CAD 坐标写入 `textPosition` 并随文档保存；设置 `dimension.textPosition = undefined` 可恢复自动排布。编组与块实例仍然只支持整体夹点拖动。
 
 ```ts
 type CadPoint = [x: number, y: number]
@@ -440,7 +440,7 @@ canvas.renameLayer('WALLS', 'WALLS-STR') // 也可用 updateLayer('CENTER', { na
 
 ## 内置工作台：菜单栏、实体详情与状态栏
 
-`ui: true` 启用包内置的工作台，不需要 React 或额外导入样式。省略 `ui` 或设为 `false` 时，维持纯画布行为。顶部菜单、右侧属性栏与底部状态栏使用 [Leafer HTML 元素](https://github.com/leaferjs/ai-docs/blob/cd9ef87bf0e0a1b2abfc66799ea919c9ee964dc7/plugin/in/html/HTML.md) 挂载在独立的屏幕坐标层，不随图纸缩放或移动，不会出现在图片或文档导出里。
+`ui: true` 启用包内置的工作台。界面使用 [Web Awesome](https://webawesome.com/) 组件，主题由库在工作台范围内加载，不需要 React 或额外导入样式。省略 `ui` 或设为 `false` 时，维持纯画布行为。顶部菜单、右侧属性栏与底部状态栏使用 [Leafer HTML 元素](https://github.com/leaferjs/ai-docs/blob/cd9ef87bf0e0a1b2abfc66799ea919c9ee964dc7/plugin/in/html/HTML.md) 挂载在独立的屏幕坐标层，不随图纸缩放或移动，不会出现在图片或文档导出里。
 
 ```ts
 import { CadCanvas, CAD_WORKBENCH_MENU_IDS } from '@lucilor/cad-canvas'
@@ -448,6 +448,7 @@ import { CadCanvas, CAD_WORKBENCH_MENU_IDS } from '@lucilor/cad-canvas'
 const canvas = new CadCanvas(host, {
   ui: {
     locale: 'zh-CN',
+    commonColors: [7, 1, '#2f80ed', { r: 18, g: 160, b: 115 }],
     modules: {
       menu: { enabled: true },
       inspector: { enabled: true, visible: false },
@@ -496,7 +497,8 @@ canvas.workbench?.setLocale('en')
 - 内置分组 ID 为 `file`、`edit`、`view`、`drafting`。用相同分组 ID 追加操作，或创建新分组。`items` 支持动作、`{ type: 'separator' }` 分隔线和 `{ type: 'submenu', id, label, items }` 级联子菜单，例如「查看 → 缩放」。动作和子菜单可用 `icon` 指定内置图标。`CAD_WORKBENCH_MENU_IDS` 包含内置条目 ID；`menuOverrides` 可以更换标签、启用条件或动作回调，也可设为 `false` 隐藏条目。覆盖只作用于顶部菜单，不会改写同类操作的快捷键或右键菜单。
 - 属性栏包含「图纸属性」「实体属性」「图层属性」三个标签页，默认打开实体属性。图纸页显示只读的画布 ID 和可见图形包围盒宽 × 高，以及可编辑的名字（存入 `document.properties.name`）。图层页可编辑名称、颜色、可见性和锁定状态；图层 ID 和默认图层 `0` 的名称只读。单选实体时会定位到它所在的图层。
 - 内置文本字段按 Enter 或失去焦点时保存；下拉选择和复选框在值改变时保存。不再根据图纸或图层的自定义数据自动生成字段，也不再显示图层 JSON 编辑框；自定义数据仍保留在 CAD 文档中。
-- 实体属性页保留原有编辑功能，随选择更新；自定义 `render` 返回原生 HTML 元素，或返回 `null` 不显示。`update` 基于当前实体快照写回，并检查编辑时选择是否仍有效。扩展状态不属于 CAD 数据时，可调用 `canvas.workbench?.refreshInspector()` 刷新表单。
+- 点击实体或图层的颜色字段可打开选择器，按「常用颜色」「索引颜色（ACI 1–255）」「真彩颜色（RGB）」选择，再点「应用」保存。实体还可选择「默认」「随图层」「随块」。`ui.commonColors` 可替换常用色板，接受 ACI 编号、`#RGB` / `#RRGGBB` 或 `{ r, g, b }`；传 `[]` 可清空常用色板，不影响另外两种模式。相同外观的 ACI 和 RGB 会保留各自的数据类型。
+- 实体属性页在单选时直接显示属性；多选时在顶部显示选中数量，按选择顺序列出默认折叠的实体。可同时展开多个实体，并分别编辑。自定义 `render` 返回原生 HTML 元素，或返回 `null` 不显示。`update` 基于当前实体快照写回，并检查对应实体是否仍被选中。扩展状态不属于 CAD 数据时，可调用 `canvas.workbench?.refreshInspector()` 刷新表单。
 - 底部状态栏依次显示指针 CAD 坐标、单选/多选开关、可见图纸大小、适应视图与缩放控件。图纸大小是与 `fitToView()` 一致的可见实体几何包围盒宽 × 高，以图纸单位而非屏幕像素表示；无可见实体时显示占位符。
 - `ui.modules` 为 `menu`、`inspector`、`statusBar` 分别设置 `enabled`（是否启用）和 `visible`（初始是否显示），两者默认均为 `true`。旧的布尔写法只设置初始显示状态，`false` 等同于 `{ visible: false }`。已启用的属性栏和底部状态栏可在「查看」菜单中勾选或取消；`enabled: false` 的模块不挂载，也不提供对应选项。
 - `isModuleEnabled()` 查询模块是否启用，`isModuleVisible()` 查询当前是否显示。`setModuleVisible(module, visible)` 只改变已启用模块的显示状态；实际变化时触发 `ui.onModuleVisibilityChange(module, visible)`。包本身不持久化；演示页会记住通过「查看」或「界面设置」做出的选择。工作台随 `canvas.destroy()` 一同销毁。
@@ -776,7 +778,7 @@ interface CadInteractionOptions {
   pan?: boolean // 按住鼠标中键拖拽平移，默认 true
   zoom?: boolean // 滚轮缩放，默认 true
   hitTolerance?: number // 轮廓额外命中容差，CSS 像素，默认 6
-  dragThreshold?: number // 开始拖动的指针移动阈值，CSS 像素，默认 4
+  dragThreshold?: number // 框选和触控/笔拖动阈值，也限制鼠标点选夹点时的移动距离；默认 4 CSS 像素
 }
 ```
 
@@ -787,7 +789,7 @@ interface CadInteractionOptions {
 - **悬停**：指针进入实体时，命中实体及其编组/块实例成员一起应用悬停样式并触发 `hover`；切换到另一个实体或离开画布时，旧实体触发 `hoverEnd`。多个成员同时悬停时只触发一次事件，`affectedIds` 会包含全部成员。
 - **单击**：先触发 `click`，未调用 `preventDefault()` 时执行默认选择：单选模式（默认）下普通单击只选中命中的实体单元（编组或块实例会整体选中）；多选模式（`selectionMode: 'multiple'`）下普通单击会把命中的实体单元加入当前选择，再次点击已选实体保持不变。两种模式下 `Shift`/`Ctrl`/`Cmd` + 单击都会切换整个单元的选中状态（全选则取消，否则加入），点击空白处清空选择；`selectionChange` 在状态实际变化后触发。
 - **双击**：在实体上触发 `doubleClick`，不附带内置的复位行为；演示页用它把所选对象还原为初始几何，同时保留编组/块归属。
-- **夹点编辑（拖动）**：先选中实体，再把主键按在蓝色/青色夹点上并移动超过该夹点解析出的 `dragThreshold`（CSS 像素）后开始；阈值取夹点处覆盖的自定义部件配置，否则取实体配置，最后回退到画布。在普通实体主体上按住拖动不会平移实体。可拖动的夹点会在 6 CSS 像素命中半径内选取最近的候选项；`drag: false`、隐藏图层或隐藏/锁定成员上的夹点不会出现。拖动沿用 `dragStart` / `drag` / `dragEnd` 事件与 `affectedIds`，`delta` 是相对夹点起点的累计 CAD 位移；`dragStart` 的 `preventDefault()` 可以取消，拖动前不会改变选择或几何。夹点移动时只按有效位移更新几何，启用对象捕捉或正交时可在同一个夹点上改变约束并再次派发 `drag`。松开后触发 `dragEnd`（最终位移），有位移时触发 `entitiesChange`；按 `Escape`、`pointercancel`、丢失指针捕获或窗口失焦会还原本次所有几何并以 `canceled: true`、`delta: [0, 0]` 结束。各实体的夹点位置、编组规则与移动范围见“夹点编辑与绘图辅助”。
+- **夹点编辑（拖动）**：先选中实体，再用鼠标单击蓝色/青色夹点开始移动，不必按住鼠标；移动到目标位置后再单击一次放置。鼠标选择夹点时，按下到松开的移动不能超过 `dragThreshold`；触控或笔仍使用按住移动、松开放置的方式。阈值取夹点处覆盖的自定义部件配置，否则取实体配置，最后回退到画布。在普通实体主体上按住拖动不会平移实体。可拖动的夹点会在 6 CSS 像素命中半径内选取最近的候选项；`drag: false`、隐藏图层或隐藏/锁定成员上的夹点不会出现。拖动沿用 `dragStart` / `drag` / `dragEnd` 事件与 `affectedIds`，`delta` 是相对夹点起点的累计 CAD 位移；`dragStart` 的 `preventDefault()` 可以取消。放置时触发 `dragEnd`，有位移时触发 `entitiesChange`；按 `Escape`、`pointercancel`、异常丢失指针捕获或窗口失焦会还原几何，并以 `canceled: true`、`delta: [0, 0]` 结束。
 - **右键**：在实体上先触发 `contextMenu`，监听器 `preventDefault()` 可阻止后续菜单数据请求；否则发出 `contextMenuRequest`，其负载含完整菜单数据，外部界面据此自行渲染。在空白处右键不触发 `contextMenu`，直接发出 `contextMenuRequest`，`targetIds` 取当前选择。若 `items` 中没有非分隔线条目，画布不阻止浏览器原生菜单；只要存在可显示条目且监听器没有调用 `preventDefault()`，画布会阻止原生菜单。监听器也可主动调用 `event.preventDefault()` 以接管原生菜单。`button`/`buttons` 与修饰键状态会随事件提供，右键本身不改变当前选择。
 - **框选**：在空白处按住主键并移动超过 `dragThreshold` 后激活。指针从左向右移动是 `window`（窗口）模式，用实线矩形选中被完全包围的实体；从右向左是 `crossing`（交叉）模式，用虚线矩形选中与矩形接触（相交或位于其内）的实体。单选模式下框选结果替换当前选择；多选模式下不带 `Alt` 的框选默认把匹配结果并入当前选择。`Shift`/`Ctrl`/`Cmd` 始终把匹配结果加入当前选择，`Alt` 从当前选择中移除匹配项（`Alt` 优先）；匹配结果会自动扩展到完整编组/块实例。松开后触发 `boxSelect`，其 `additive` 表示本次是否累加（修饰键或非 `Alt` 的多选框选），`selectionMode` 为当时的模式；`Escape`、`pointercancel`、丢失指针捕获或窗口失焦会取消框选并保持原选择，不触发 `boxSelect`。`interaction.boxSelect: false` 可关闭此功能。
 - **各能力的独立性**：关闭 `hover` 只影响悬停样式和悬停事件，不关闭命中检测，实体仍可点击。关闭 `click` 会同时关闭默认选择（包括空白处清空选择），但拖动仍可单独启用。`doubleClick`、`contextMenu`、`drag`、`boxSelect` 分别控制对应事件或手势；关闭某目标的能力不会把输入转交给下层目标。`boxSelect` 在实体级控制该实体是否进入框选结果，在画布级控制是否允许从空白处开始框选；自定义部件不改变按 CAD 几何框选的规则。
@@ -827,7 +829,7 @@ unsubscribe()
 | ----------------------- | --------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
 | `hover` / `hoverEnd`    | `CadEntityInteractionEvent` | 进入实体 / 离开实体；`hoverEnd` 的 `entity` 是离开的那个实体                                                                  |
 | `click` / `doubleClick` | `CadEntityInteractionEvent` | 单击与双击；`click` 可用 `preventDefault()` 阻止默认选择                                                                      |
-| `dragStart`             | `CadEntityInteractionEvent` | 越过阈值、开始夹点拖动前触发；可用 `preventDefault()` 阻止拖动；`grip` 携带本次拖动的夹点 `{ kind, point, index? }`              |
+| `dragStart`             | `CadEntityInteractionEvent` | 鼠标点击夹点或触控/笔越过拖动阈值时触发；可用 `preventDefault()` 阻止拖动；`grip` 携带本次拖动的夹点 `{ kind, point, index? }` |
 | `drag`                  | `CadEntityInteractionEvent` | 夹点拖动产生有效几何更新时触发，`entity` 为实时内部实例，`grip` 携带当前夹点                                                  |
 | `dragEnd`               | `CadEntityInteractionEvent` | 正常结束或取消；用 `canceled` 区分；`grip` 携带本次拖动的夹点                                                                |
 | `contextMenu`           | `CadEntityInteractionEvent` | 右键命中实体时触发（空白处右键不触发）；可用 `preventDefault()` 阻止后续 `contextMenuRequest`                                  |
@@ -932,7 +934,7 @@ interface CadResolvedContextMenuDataItem {
 
 `getContextMenuData(context)` 可直接取得同样形状的 `{ context, items }`；纯函数 `resolveCadContextMenuData(context, customButtons?)` 可在不创建画布时求值，`resolveCadContextMenuItems()` 则仍返回不含分隔线的精简视图。界面应保存右键时的 `context`，并在用户选择条目后调用 `canvas.invokeContextMenuAction(id, context)`（或纯函数 `invokeCadContextMenuAction(id, context, customButtons?)`）。执行时会按当前上下文、自定义按钮注册表和动作配置重新求值，缺失、隐藏、禁用或没有动作的条目返回 `false`，执行成功返回 `true`；同步异常和异步 Promise 拒绝会通过 `console.error` 报告。`close()` 在外部菜单动作上下文中是空操作——请由外部界面在调用前后自行关闭菜单。右键本身不会改变当前选择。
 
-菜单布局、样式、定位、键盘导航、焦点恢复和点击外部关闭都完全由外部实现。完整演示见 `src/demo/ContextMenu.tsx`：它使用 Portal 渲染多级菜单，支持鼠标悬停、方向键、`Home`/`End`、`Escape`/`Tab`，并处理视口边缘翻转。动作对象由 `targetIds` 给出：实体右键命中当前已选中的实体时是全部 `selectedIds`，否则是命中实体所属的完整编组或块实例；空白右键时 `targetIds` 等于当前 `selectedIds`（可为空），`entity` / `entityId` 为 `undefined`。`selectedIds` 始终是当前选择快照。内置条目按顺序为：
+菜单布局、样式、定位、键盘导航、焦点恢复和点击外部关闭都完全由外部实现。完整演示见 `src/demo/ContextMenu.tsx`：它使用 Web Awesome 下拉菜单渲染多级条目，并处理指针处定位、键盘导航与关闭。动作对象由 `targetIds` 给出：实体右键命中当前已选中的实体时是全部 `selectedIds`，否则是命中实体所属的完整编组或块实例；空白右键时 `targetIds` 等于当前 `selectedIds`（可为空），`entity` / `entityId` 为 `undefined`。`selectedIds` 始终是当前选择快照。内置条目按顺序为：
 
 | id                | 文本         | 默认快捷键 | 动作                                                                                                                          |
 | ----------------- | ------------ | ---------- | ----------------------------------------------------------------------------------------------------------------------------- |
@@ -1183,17 +1185,17 @@ bun run preview    # Bun.serve 预览 dist-demo/（默认 :4173）
 
 `bun run dev` 由 `scripts/dev.ts` 使用 `Bun.serve({ development: true })` 直接托管 `index.html` 和 `perf.html`，源文件改动后自动热更新。`bun run preview` 需要先执行 `bun run build:demo`；同样支持 `PORT` 环境变量，并以 `dist-demo/` 为根目录、拒绝路径穿越。
 
-演示页（`index.html` + `src/main.tsx` + `src/demo/` + `src/index.css`）使用 React 19 与 Tailwind CSS v4 实现：`App.tsx` 负责整体布局，各面板拆分为独立组件，`useCadDemo.ts` 负责挂载 `CadCanvas`、桥接其事件并保存 `contextMenuRequest` 返回的菜单数据，`ContextMenu.tsx` 作为外部界面用 Portal 渲染多级右键菜单，`model.ts` 保存纯函数展示模型；样式全部采用 Tailwind 工具类（主题变量与基础层在 `src/index.css` 中定义，跨组件复用的类名集中在 `src/demo/styles.ts`）。Bun 开发服务器与 `build:demo` 都通过 `bun-plugin-tailwind` 直接编译 Tailwind，无需额外的 CSS 构建步骤。性能测试页仍保持纯 DOM 实现，使用重命名后的 `src/perf-base.css` 与 `src/perf.css`。演示页展示：
+演示页（`index.html` + `src/main.tsx` + `src/demo/` + `src/index.css`）使用 React 19 构建界面，使用 Web Awesome 提供控件，Tailwind CSS v4 负责布局等应用样式。`useCadDemo.ts` 负责挂载 `CadCanvas`、桥接其事件并保存 `contextMenuRequest` 返回的菜单数据，多级右键菜单由演示页渲染。Bun 开发服务器与 `build:demo` 都通过 `bun-plugin-tailwind` 直接编译 Tailwind，无需额外的 CSS 构建步骤。性能测试页使用纯 DOM 和 Web Awesome 控件，样式位于 `src/perf-base.css` 和 `src/perf.css`。演示页展示：
 
 - 初始场景来自 `src/demo-data.ts` 的 9 个演示图层（含初始为空的“块实例”层；画布还会自动提供默认 `'0'` 层）、23 个初始实体；“样条曲线”层包含一条开放波浪样条和一个闭合填充样条示例；此后画布是场景、图层、实体 id 和块引用的唯一事实来源；
 - 图层独立显示/隐藏与“全部隐藏/显示”；点击图层左侧色块循环切换 ACI 颜色，点击锁头在显示与锁定之间切换；演示默认锁定“图纸边框”图层；对象选择器可以选择任意实体，自动解除其图层的隐藏/锁定并选中它；
 - ByLayer 实体跟随图层颜色变化；插入到“块实例”层的块副本默认使用 ByBlock 颜色，可用色块统一改色，分解后仍保留最终颜色；
 - 直接操作画布中的实体：悬停高亮、单击选择、`Shift` + 单击切换选择、双击还原所选单元（保留编组/块归属）；底部工具栏的 `选择 多选` 按钮可切换单选/多选模式并以 `aria-pressed` 显示状态，多选模式下普通单击和框选会把新命中的实体累加到已选实体；先选中再拖动夹点，独立线段拖动端点可拉伸、拖动中点可平移，折线/样条/圆/圆弧/椭圆/多行文字/标注各有对应编辑夹点，编组与块实例通过合并包围盒中心的整体平移夹点移动。拖动中按 `Escape` 取消并还原；底部状态栏的「对象捕捉」和「正交模式」按钮可切换模式并以 `aria-pressed` 显示持久状态，拖动夹点时按住 `Shift` 临时正交、松开恢复 `F8` 设置；在实体或空白处右键后，`CadCanvas` 派发 `contextMenuRequest`，演示页自绘的 React 菜单根据 `{ context, items }` 打开并渲染内置条目（复制 `Ctrl+C`、粘贴 `Ctrl+V`、删除 `Delete`、组合 `G`/取消组合 `G`、选择整个组合、分解块实例、选择全部 `Ctrl+A`、取消选中全部 `Esc`），以及演示页通过 `registerAction()` 注册的“水平镜像”动作——该动作的菜单项用配置对象声明了可见条件，有作用目标时在菜单数据中显示并自动展示快捷键 `Shift+H`，也可以选中实体后直接按 `Shift+H` 触发水平镜像。选择条目通过 `invokeContextMenuAction` 执行；演示菜单支持子菜单展开、方向键、`Home`/`End`、`Escape`/`Tab` 与视口边缘翻转。直接在画布上按 `Ctrl+C`、`Ctrl+V`、`Delete`、`G`、`Ctrl+A`、`Esc` 同样触发这些内置动作。空白处没有选择时复制、删除、组合等按钮不返回，剪贴板也为空时“粘贴”同样隐藏；若连可选实体也没有，“选择全部”也不返回，因此整个 `items` 为空，演示菜单不打开并保留浏览器原生菜单。右键不改变当前选择，粘贴按右键位置落位并选中副本；
-- 空白处按住拖动框选：从左向右为窗口选择、从右向左为交叉选择，`Shift` 追加、`Alt` 减去（多选模式下普通框选即追加），`Escape` 取消预览；
+- 演示画布背景为黑色，默认使用多选。单击空白处保留当前选中项，可按 `Esc` 清空；库的默认行为不变，接入方可传入 `clearSelectionOnBlankClick: false` 来保留选中项。空白处拖动仍可框选：从左向右为窗口选择、从右向左为交叉选择，`Shift` 追加、`Alt` 减去（多选模式下普通框选即追加），`Escape` 取消预览；
 - 编组与 CAD 块面板：把选中实体组合/取消组合；用所选实体创建命名块定义、选择定义并插入副本（演示页默认附带 15° 旋转与 0.9 缩放）、分解块实例；块成员可通过合并包围盒中心的整体平移夹点移动或重置；
 - 实体样式切换：`霓虹`、`蓝图`、`高对比` 三套基础样式，选中、悬停、拖动状态使用独立的强调样式；
 - 交互与变形面板：选择任意一种实体类，执行平移、旋转、放大或镜像，并可将所选对象重置为初始几何；
-- 底部状态栏提供放大、缩小、适应视图（快捷键 `+`/`-`/`F`）以及「对象捕捉」（`F3`）和「正交模式」（`F8`）开关；演示动作“水平镜像”的快捷键为 `Shift+H`；
+- 底部状态栏提供放大（`+`）、缩小（`-`）、适应视图（双击鼠标中键）以及「对象捕捉」（`F3`）和「正交模式」（`F8`）开关；演示动作“水平镜像”的快捷键为 `Shift+H`；
 - 侧栏的“导出 JSON”“导入 JSON”“导出图片”：JSON 导出下载当前完整画布（含 id、业务属性、图层、块和组织结构）；导入只读取本地 `.json` 文件，先解析校验，成功后才询问是否替换。取消或失败不会调用导入，错误显示在可访问的状态区域，可重新选择同一文件；文件不会上传或写入浏览器本地存储。“导出图片”按当前视口下载 2× 像素密度的 PNG，不包含选框、悬停高亮等交互覆盖层，也不会改变画布内容、选择或实时样式；
 - 光标下的实时 CAD 坐标，以及当前缩放百分比；桌面、平板（820px）、手机（390px、320px）下的响应式布局。
 
@@ -1237,12 +1239,13 @@ bun run prepack      # lint + 完整类库构建（打包前自动执行）
 
 类库会输出到 `dist/`，入口为 `dist/index.js`，类型入口为 `dist/index.d.ts`；`package.json` 的 `files` 仅包含 `dist/`。类库由 `scripts/build-lib.ts` 调用 `Bun.build` 生成（关闭 tree-shaking 以保留 Leafer 插件的副作用导入），声明文件由 `tsc -p tsconfig.lib.json` 生成。演示页与性能测试页以 HTML 为入口由 `scripts/build-demo.ts` 一次性构建，资源带 hash 并拆分共享 chunk。
 
-类库构建将 Leafer 与 `color` 导入标记为 external，不会打进产物。运行时依赖如下（Leafer 相关包固定为 `2.3.5`）：
+类库构建将 Leafer、`color` 与 Web Awesome 组件导入标记为 external；工作台使用的 Web Awesome 主题样式随产物提供。主要运行时依赖如下（Leafer 相关包固定为 `2.3.5`）：
 
 - `leafer-ui`
 - `@leafer-in/viewport`（视口平移/缩放）
 - `@leafer-in/scale-fixed`（缩放时保持线宽）
 - `color`（CSS 颜色解析、对比度计算与颜色调整）
+- `@awesome.me/webawesome`（内置工作台与演示页控件）
 
 ### Git hooks
 

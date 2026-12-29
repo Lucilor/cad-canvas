@@ -7,6 +7,7 @@ import {
   type WorkbenchModules,
 } from './workbenchModules'
 import type { DemoWorkbenchTheme } from './workbenchTheme'
+import { Button, Option, Popover } from './controls'
 
 interface TopBarProps {
   locale: CadWorkbenchLocale
@@ -56,64 +57,62 @@ export function TopBar({
           >
             Leafer UI <ArrowIcon />
           </a>
-          <button
-            type="button"
-            popoverTarget={settingsId}
-            className="workbench-view-button"
-          >
+          <Button id={settingsId} appearance="filled-outlined">
             {t('界面设置', 'Settings')}
-          </button>
+          </Button>
         </nav>
-        <div
-          id={settingsId}
-          popover="auto"
+        <Popover
+          for={settingsId}
+          placement="bottom-end"
+          distance={10}
+          withoutArrow
           aria-label={t('界面设置', 'Settings')}
           className="workbench-settings"
         >
           <div className="workbench-settings-heading">
             <strong>{t('界面设置', 'Settings')}</strong>
-            <button
-              type="button"
-              popoverTarget={settingsId}
-              popoverTargetAction="hide"
+            <Button
+              appearance="plain"
+              className="workbench-close"
+              data-popover="close"
               aria-label={t('关闭界面设置', 'Close settings')}
             >
-              ×
-            </button>
+              <span aria-hidden="true">×</span>
+            </Button>
           </div>
-          <label className="workbench-locale">
-            <span>{t('语言', 'Language')}</span>
-            <select
-              value={locale}
-              onChange={(event) =>
-                onSetLocale(event.target.value === 'en' ? 'en' : 'zh-CN')
-              }
-            >
-              <option value="zh-CN" lang="zh-CN">
-                简体中文
-              </option>
-              <option value="en" lang="en">
-                English
-              </option>
-            </select>
-          </label>
-          <label className="workbench-locale">
-            <span>{t('工作台配色', 'Workbench theme')}</span>
-            <select
-              value={theme.colorScheme}
-              onChange={(event) =>
-                onSetTheme({
-                  ...theme,
-                  colorScheme:
-                    event.target.value === 'light' ? 'light' : 'dark',
-                })
-              }
-            >
-              <option value="dark">{t('深色', 'Dark')}</option>
-              <option value="light">{t('浅色', 'Light')}</option>
-            </select>
-          </label>
-          <label className="workbench-locale">
+          <wa-select
+            size="xs"
+            className="workbench-inline-select"
+            label={t('语言', 'Language')}
+            value={locale}
+            onchange={(event) =>
+              onSetLocale(event.currentTarget.value === 'en' ? 'en' : 'zh-CN')
+            }
+          >
+            <Option value="zh-CN" lang="zh-CN">
+              简体中文
+            </Option>
+            <Option value="en" lang="en">
+              English
+            </Option>
+          </wa-select>
+          <wa-select
+            size="xs"
+            className="workbench-inline-select"
+            label={t('工作台配色', 'Workbench theme')}
+            value={theme.colorScheme}
+            onchange={(event) =>
+              onSetTheme({
+                ...theme,
+                colorScheme:
+                  event.currentTarget.value === 'light' ? 'light' : 'dark',
+              })
+            }
+          >
+            <Option value="dark">{t('深色', 'Dark')}</Option>
+            <Option value="light">{t('浅色', 'Light')}</Option>
+          </wa-select>
+          <label className="workbench-color-setting">
             <span>{t('强调色', 'Accent color')}</span>
             <input
               type="color"
@@ -127,37 +126,34 @@ export function TopBar({
             />
           </label>
           {theme.accent && (
-            <button
-              type="button"
-              className="workbench-reset"
+            <Button
+              appearance="outlined"
               onClick={() => onSetTheme({ ...theme, accent: '' })}
             >
               {t('恢复默认强调色', 'Reset accent color')}
-            </button>
+            </Button>
           )}
           {workbenchModuleGroups.map(({ label, english, modules: group }) => (
             <fieldset key={label}>
               <legend>{t(label, english)}</legend>
               {group.map(([id, name, en]) => (
-                <label key={id}>
-                  <input
-                    type="checkbox"
-                    checked={modules[id]}
-                    onChange={(event) => onSetModule(id, event.target.checked)}
-                  />
+                <wa-checkbox
+                  key={id}
+                  size="s"
+                  checked={modules[id]}
+                  onchange={(event) =>
+                    onSetModule(id, event.currentTarget.checked)
+                  }
+                >
                   {t(name, en)}
-                </label>
+                </wa-checkbox>
               ))}
             </fieldset>
           ))}
-          <button
-            type="button"
-            className="workbench-reset"
-            onClick={onResetModules}
-          >
+          <Button appearance="outlined" onClick={onResetModules}>
             {t('恢复默认布局', 'Restore default layout')}
-          </button>
-        </div>
+          </Button>
+        </Popover>
       </div>
     </header>
   )

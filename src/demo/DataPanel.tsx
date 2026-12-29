@@ -1,13 +1,8 @@
 import { useRef, type ChangeEvent } from 'react'
 import type { DataFeedback } from './model'
 import { useDemoText } from './locale'
-import {
-  dataButton,
-  panel,
-  sectionHead,
-  sectionHeading,
-  sectionKicker,
-} from './styles'
+import { Button } from './controls'
+import { panel, sectionHead, sectionHeading, sectionKicker } from './styles'
 
 interface DataPanelProps {
   feedback: DataFeedback
@@ -18,9 +13,9 @@ interface DataPanelProps {
 }
 
 const feedbackTone: Record<DataFeedback['state'], string> = {
-  idle: 'text-[#71879e]',
-  success: 'text-[#7bdcc1]',
-  error: 'text-[#ff9b9b]',
+  idle: 'workbench-muted',
+  success: 'workbench-success',
+  error: 'workbench-error',
 }
 
 export function DataPanel({
@@ -46,7 +41,7 @@ export function DataPanel({
     >
       <div className={`${sectionHead} mb-1.5`}>
         <div>
-          <p className={`${sectionKicker} text-[#6a89a8]`}>PORTABLE DOCUMENT</p>
+          <p className={sectionKicker}>PORTABLE DOCUMENT</p>
           <h2 id="data-heading" className={sectionHeading}>
             {t('数据与图片', 'Data and images')}
           </h2>
@@ -61,42 +56,40 @@ export function DataPanel({
         )}
         className="grid grid-cols-2 gap-1.5"
       >
-        <button
-          type="button"
+        <Button
+          variant="brand"
           title={t(
             '把当前画布下载为版本化 JSON 文档',
             'Download the drawing as a versioned JSON document',
           )}
-          className={dataButton}
           disabled={importing}
           onClick={onExport}
         >
           {t('导出 JSON', 'Export JSON')}
-        </button>
-        <button
-          type="button"
+        </Button>
+        <Button
+          variant="brand"
           title={t(
             '从 JSON 文件替换当前画布，校验失败时保持原画布不变',
             'Replace the drawing with a valid JSON document',
           )}
-          className={dataButton}
           disabled={importing}
           onClick={() => fileInputRef.current?.click()}
         >
           {t('导入 JSON', 'Import JSON')}
-        </button>
-        <button
-          type="button"
+        </Button>
+        <Button
+          variant="brand"
           title={t(
             '按当前视口下载 2× 像素密度的 PNG 图片，不含选框、悬停高亮等交互样式',
             'Download the current view as a 2× PNG without interaction overlays',
           )}
-          className={`${dataButton} col-span-2`}
+          className="col-span-2"
           disabled={importing}
           onClick={onExportImage}
         >
           {t('导出图片', 'Export image')}
-        </button>
+        </Button>
         <input
           ref={fileInputRef}
           type="file"
@@ -106,13 +99,13 @@ export function DataPanel({
         />
       </div>
 
-      <p className="mx-0.5 mt-1.75 mb-0 text-[10px] leading-[1.45] text-[#6c859f]">
+      <p className="workbench-muted mx-0.5 mt-1.75 mb-0 text-[10px] leading-[1.45]">
         {t(
           'JSON 保留图层、实体、块、分组、样式与自定义属性',
           'JSON retains layers, entities, blocks, groups, styles, and custom properties.',
         )}
       </p>
-      <p className="mx-0.5 mt-0.5 mb-0 text-[10px] leading-[1.45] text-[#6c859f]">
+      <p className="workbench-muted mx-0.5 mt-0.5 mb-0 text-[10px] leading-[1.45]">
         {t(
           'PNG 导出当前视口 · 2× 像素密度 · 不含交互高亮与选框',
           'PNG captures the current view at 2× density without highlights or selection boxes.',

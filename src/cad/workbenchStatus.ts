@@ -1,8 +1,15 @@
+import '@awesome.me/webawesome/dist/components/slider/slider.js'
 import type { CadCanvas } from './CadCanvas'
 import type { CadBounds } from './geometry'
 import { MAX_CAD_ZOOM, MIN_CAD_ZOOM } from './viewport'
 import type { CadWorkbenchLocale } from './workbenchLocale'
 import { createCadMenuIcon } from './workbenchMenuIcons'
+import {
+  setWorkbenchButtonAria,
+  workbenchButton,
+  workbenchOption,
+  workbenchSelect,
+} from './workbenchControls'
 
 const presets = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 2, 4]
 const zoomStep = 1.25
@@ -43,16 +50,15 @@ export function mountCadWorkbenchStatus(
   const sizeText = doc.createElement('span')
   const fit = button('fit', 'fit')
   const zoom = doc.createElement('div')
-  const preset = doc.createElement('select')
+  const preset = workbenchSelect(doc)
+  preset.size = 'xs'
   const minus = button('minus', 'zoom-out')
-  const slider = doc.createElement('input')
+  const slider = doc.createElement('wa-slider')
+  slider.size = 'xs'
   const plus = button('plus', 'zoom-in')
-  const custom = doc.createElement('option')
-  const options = presets.map((level) => {
-    const option = doc.createElement('option')
-    option.value = String(level)
-    return option
-  })
+  const options = presets.map((level) =>
+    workbenchOption(doc, String(level), ''),
+  )
   let locale = initialLocale
   let number = new Intl.NumberFormat(locale, { maximumFractionDigits: 2 })
   let coordinate = createCoordinateFormatter(locale)
@@ -77,37 +83,36 @@ export function mountCadWorkbenchStatus(
   coordinates.append(coordinateText)
   mode.append(modeText)
   objectSnap.append(objectSnapText)
-  objectSnap.setAttribute('aria-keyshortcuts', 'F3')
+  setWorkbenchButtonAria(objectSnap, 'aria-keyshortcuts', 'F3')
   ortho.append(orthoText)
-  ortho.setAttribute('aria-keyshortcuts', 'F8')
+  setWorkbenchButtonAria(ortho, 'aria-keyshortcuts', 'F8')
   size.append(sizeText)
-  slider.type = 'range'
-  slider.min = '0'
-  slider.max = String(sliderMax)
+  slider.min = 0
+  slider.max = sliderMax
   slider.setAttribute('focusgroup', 'none')
   preset.setAttribute('focusgroup', 'none')
-  custom.value = ''
-  custom.disabled = true
-  preset.append(custom, ...options)
+  preset.append(...options)
   zoom.append(preset, minus, slider, plus)
   root.append(coordinates, mode, objectSnap, ortho, size, fit, zoom)
 
   function t(zh: string, en: string): string {
     return locale === 'zh-CN' ? zh : en
   }
-  function icon(node: HTMLElement, key: string) {
+  function icon(node: HTMLElement, key: string, slot?: string) {
     const item = createCadMenuIcon(doc, key)
-    if (item) node.append(item)
+    if (item) {
+      if (slot) item.setAttribute('slot', slot)
+      node.append(item)
+    }
   }
   function button(key: string, symbol: string) {
-    const node = doc.createElement('button')
-    node.type = 'button'
+    const node = workbenchButton(doc)
     node.className = `cad-workbench-status-${key}`
-    icon(node, symbol)
+    icon(node, symbol, 'start')
     return node
   }
-  function label(node: HTMLElement, text: string) {
-    node.setAttribute('aria-label', text)
+  function label(node: HTMLElementTagNameMap['wa-button'], text: string) {
+    setWorkbenchButtonAria(node, 'aria-label', text)
     node.title = text
   }
   function createCoordinateFormatter(locale: CadWorkbenchLocale) {
@@ -139,7 +144,7 @@ export function mountCadWorkbenchStatus(
     sizeText.textContent = bounds
       ? `${number.format(bounds.maxX - bounds.minX)} × ${number.format(bounds.maxY - bounds.minY)}`
       : '— × —'
-    fit.setAttribute('aria-disabled', String(bounds === null))
+    setWorkbenchButtonAria(fit, 'aria-disabled', String(bounds === null))
   }
   function refreshBounds() {
     bounds = getBounds()
@@ -158,32 +163,39 @@ export function mountCadWorkbenchStatus(
     modeText.textContent = multi
       ? t('多选', 'Multi-select')
       : t('单选', 'Single-select')
-    mode.setAttribute('aria-pressed', String(multi))
+    setWorkbenchButtonAria(mode, 'aria-pressed', String(multi))
   }
   function updateDraftingModes() {
-    objectSnap.setAttribute(
+    setWorkbenchButtonAria(
+      objectSnap,
       'aria-pressed',
       String(canvas.getObjectSnapEnabled()),
     )
-    ortho.setAttribute('aria-pressed', String(canvas.getOrthoEnabled()))
+    setWorkbenchButtonAria(
+      ortho,
+      'aria-pressed',
+      String(canvas.getOrthoEnabled()),
+    )
   }
   function updateZoom() {
     const level = canvas.getViewport().zoom
     const text = percent.format(level)
     const isPreset = presets.includes(level)
-    custom.hidden = isPreset
-    custom.textContent = text
-    preset.value = isPreset ? String(level) : ''
-    slider.value = String(cadZoomToSlider(level))
-    slider.setAttribute('aria-valuetext', text)
-    minus.setAttribute('aria-disabled', String(level <= MIN_CAD_ZOOM))
-    plus.setAttribute('aria-disabled', String(level >= MAX_CAD_ZOOM))
+    preset.placeholder = text
+    preset.value = isPreset ? String(level) : null
+    slider.value = cadZoomToSlider(level)
+    setWorkbenchButtonAria(
+      minus,
+      'aria-disabled',
+      String(level <= MIN_CAD_ZOOM),
+    )
+    setWorkbenchButtonAria(plus, 'aria-disabled', String(level >= MAX_CAD_ZOOM))
   }
   function setZoom(level: number) {
     if (Number.isFinite(level) && level > 0)
       canvas.setViewport({ ...canvas.getViewport(), zoom: level })
   }
-  function action(node: HTMLButtonElement, run: () => void) {
+  function action(node: HTMLElementTagNameMap['wa-button'], run: () => void) {
     node.addEventListener(
       'click',
       () => {
@@ -214,7 +226,7 @@ export function mountCadWorkbenchStatus(
   })
   slider.addEventListener(
     'input',
-    () => setZoom(cadSliderToZoom(slider.valueAsNumber)),
+    () => setZoom(cadSliderToZoom(slider.value)),
     { signal },
   )
   host.addEventListener(
@@ -280,9 +292,12 @@ export function mountCadWorkbenchStatus(
     ortho.title = `${orthoText.textContent} (F8)`
     label(fit, t('适应视图', 'Fit to view'))
     zoom.setAttribute('aria-label', t('缩放控制', 'Zoom controls'))
-    label(preset, t('缩放比例', 'Zoom level'))
+    preset.label = t('缩放比例', 'Zoom level')
+    preset.title = preset.label
     label(minus, t('缩小', 'Zoom out'))
-    label(slider, t('缩放滑块', 'Zoom slider'))
+    slider.label = t('缩放滑块', 'Zoom slider')
+    slider.title = slider.label
+    slider.valueFormatter = (value) => percent.format(cadSliderToZoom(value))
     label(plus, t('放大', 'Zoom in'))
     for (const [index, option] of options.entries())
       option.textContent = percent.format(presets[index])

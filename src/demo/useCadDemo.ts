@@ -11,8 +11,7 @@ import {
   CAD_WORKBENCH_MENU_IDS,
   CadCanvas,
   parseCadDocument,
-  rgbToHex,
-  resolveCadColor,
+  serializeCadColor,
   type CadBoxSelectEvent,
   type CadCanvasEventHandlers,
   type CadCanvasEventName,
@@ -21,6 +20,7 @@ import {
   type CadEntity,
   type CadPoint,
   type CadSelectionChangeEvent,
+  type CadSerializedColor,
   type CadWorkbenchLocale,
   isCadResolvedContextMenuSeparatorData,
 } from '../index'
@@ -30,16 +30,15 @@ import type { WorkbenchModules } from './workbenchModules'
 import {
   applyEntityStylePreset,
   createRegistry,
+  demoCommonColors,
   demoLayerLabel,
   entityClassNames,
   entityStatus,
   FIT_PADDING,
   formatCoordinate,
-  formatLayerColor,
   formatSigned,
   getEntityLabel,
   isDisplayedLayer,
-  layerColorCycle,
   layerColorHex,
   layerMetaText,
   stylePresets,
@@ -58,6 +57,7 @@ export interface LayerRow {
   meta: string
   visible: boolean
   locked: boolean
+  color: CadSerializedColor
   colorHex: string
   entityCount: number
 }
@@ -105,7 +105,7 @@ export interface CadDemoActions {
   applyTransform(action: TransformAction): void
   resetSelected(): void
   applyStylePreset(id: StylePresetId): void
-  toggleLayerColor(layerId: string): void
+  setLayerColor(layerId: string, color: CadSerializedColor): void
   toggleLayerLock(layerId: string): void
   toggleLayerVisibility(layerId: string): void
   toggleAllLayers(): void
@@ -170,7 +170,6 @@ export function useCadDemo(
   const activeStylePresetRef = useRef<StylePresetId>('neon')
   const activeDragIdRef = useRef<string | null>(null)
   const nextBlockNumberRef = useRef(1)
-  const layerColorIndicesRef = useRef(new Map<string, number>())
   const pillTimerRef = useRef<number | null>(null)
   const pillTextRef = useRef('')
   const contextMenuRef = useRef<ContextMenuState | null>(null)
@@ -183,7 +182,7 @@ export function useCadDemo(
   const [targetGroups, setTargetGroups] = useState<TargetOptionGroup[]>([])
   const [selectedTargetId, setSelectedTargetId] = useState('')
   const [transformStatus, setTransformStatus] = useState(
-    'CadPolyline · 已选中 · 拖动夹点编辑',
+    'CadPolyline · 已选中 · 单击夹点编辑',
   )
   const [stylePreset, setStylePreset] = useState<StylePresetId>('neon')
   const [selection, setSelection] = useState<SelectionInfo>({
@@ -230,10 +229,14 @@ export function useCadDemo(
         entities: demoLayers.flatMap((layer) => layer.entities),
         layers: demoCadLayers,
         documentProperties: demoDocumentProperties,
-        background: '#f7f9fb',
+        background: '#000000',
+        autoInvertColor: true,
+        selectionMode: 'multiple',
+        clearSelectionOnBlankClick: false,
         stateStyles: demoStateStyles,
         ui: {
           locale: initialLocale.current,
+          commonColors: demoCommonColors,
           modules: {
             menu: initialModules.current.ribbon,
             inspector: initialModules.current.inspector,
@@ -310,7 +313,6 @@ export function useCadDemo(
     activeStylePresetRef.current = 'neon'
     activeDragIdRef.current = null
     nextBlockNumberRef.current = 1
-    layerColorIndicesRef.current.clear()
     setStylePreset('neon')
     setFeedback({ message: '尚未导入或导出', state: 'idle' })
     setImporting(false)
@@ -386,14 +388,11 @@ export function useCadDemo(
       if (target) setStatus(target.entity, detail)
     }
 
-    function ensureLayerVisible(layerId: string): boolean {
+    function ensureLayerVisible(layerId: string): void {
       const layer = canvas.getLayer(layerId)
-      if (!layer) return false
-      const visible = layer.visible
-      const locked = layer.locked
-      if (!visible) canvas.updateLayer(layerId, { visible: true })
-      if (locked) canvas.updateLayer(layerId, { locked: false })
-      return !visible || locked
+      if (layer && (!layer.visible || layer.locked)) {
+        canvas.updateLayer(layerId, { visible: true, locked: false })
+      }
     }
 
     function refreshBlockOptions(preferredName?: string): void {
@@ -469,6 +468,7 @@ export function useCadDemo(
           ),
           visible: layer.visible,
           locked: layer.locked,
+          color: serializeCadColor(layer.color),
           colorHex: layerColorHex(layer.color),
           entityCount: counts.get(layer.name) ?? 0,
         })),
@@ -555,13 +555,13 @@ export function useCadDemo(
     }
 
     function selectTransformTarget(target: TransformTarget): void {
-      if (ensureLayerVisible(target.layerId)) syncLayers()
+      ensureLayerVisible(target.layerId)
       const selectedIds = canvas.getSelectedIds()
       if (selectedIds.length !== 1 || selectedIds[0] !== target.id) {
         canvas.setSelectedIds([target.id])
       }
       chooseTarget(target.id)
-      setStatus(target.entity, '已选择 · 拖动夹点编辑')
+      setStatus(target.entity, '已选择 · 单击夹点编辑')
       showPill(`当前对象 · ${target.label}`)
     }
 
@@ -872,7 +872,7 @@ export function useCadDemo(
                   target.entity,
                   event.selectedIds.length > 1
                     ? `多选 ${event.selectedIds.length} 个 · 当前 ${target.label}`
-                    : '已选择 · 拖动夹点编辑',
+                    : '已选择 · 单击夹点编辑',
                 )
               }
             }
@@ -979,6 +979,7 @@ export function useCadDemo(
           refreshTransformOptions()
           syncLayers()
         },
+        layersChange: syncLayers,
         boxSelect: (event: CadBoxSelectEvent) => {
           const label = event.mode === 'window' ? '窗口' : '交叉'
           const count = event.entityIds.length
@@ -1010,6 +1011,7 @@ export function useCadDemo(
       subscribe('boxSelect', handlers.boxSelect)
       subscribe('selectionChange', handlers.selectionChange)
       subscribe('entitiesChange', handlers.entitiesChange)
+      subscribe('layersChange', handlers.layersChange)
     }
 
     function setDataFeedback(message: string, state: DataFeedbackState): void {
@@ -1093,7 +1095,6 @@ export function useCadDemo(
       registry.originalTargets.clear()
       registry.initialStyles.clear()
       registry.styleGroupById.clear()
-      layerColorIndicesRef.current.clear()
       activeStylePresetRef.current = 'neon'
       setStylePreset('neon')
       activeDragIdRef.current = null
@@ -1142,23 +1143,13 @@ export function useCadDemo(
       }
     }
 
-    function toggleLayerColor(layerName: string): void {
+    function setLayerColor(layerName: string, color: CadSerializedColor): void {
+      if (disposed) return
       const layer = canvas.getLayer(layerName)
-      if (!layer) return
-      const cycle = layerColorCycle(
-        layerName,
-        rgbToHex(resolveCadColor(layer.color)),
-      )
-      const nextIndex =
-        ((layerColorIndicesRef.current.get(layerName) ?? 0) + 1) % cycle.length
-      const color = cycle[nextIndex] ?? cycle[0]
-      if (color === undefined) return
-      layerColorIndicesRef.current.set(layerName, nextIndex)
+      if (!layer || serializeCadColor(layer.color) === color) return
       canvas.updateLayer(layerName, { color })
-      syncLayers()
-      announceLayerAction(
-        `图层颜色 · ${demoLayerLabel(layerName)} · ${formatLayerColor(color)}`,
-      )
+      const detail = typeof color === 'number' ? `ACI ${color}` : color
+      announceLayerAction(`图层颜色 · ${demoLayerLabel(layerName)} · ${detail}`)
     }
 
     function toggleLayerLock(layerId: string): void {
@@ -1166,7 +1157,6 @@ export function useCadDemo(
       if (!layer) return
       const locked = !layer.locked
       canvas.updateLayer(layerId, { locked })
-      syncLayers()
       announceLayerAction(
         `${locked ? '锁定图层' : '解锁图层'} · ${demoLayerLabel(layerId)}`,
       )
@@ -1177,7 +1167,6 @@ export function useCadDemo(
       if (!layer) return
       const visible = !layer.visible
       canvas.updateLayer(layerId, { visible })
-      syncLayers()
       announceLayerAction(
         `${visible ? '显示图层' : '隐藏图层'} · ${demoLayerLabel(layerId)}`,
       )
@@ -1195,9 +1184,10 @@ export function useCadDemo(
         )
       const anyVisible = states.some((layer) => layer.visible)
       for (const layer of states) {
-        canvas.updateLayer(layer.name, { visible: !anyVisible })
+        if (layer.visible === anyVisible) {
+          canvas.updateLayer(layer.name, { visible: !anyVisible })
+        }
       }
-      syncLayers()
       announceLayerAction(anyVisible ? '已隐藏全部图层' : '已显示全部图层')
     }
 
@@ -1219,7 +1209,7 @@ export function useCadDemo(
         showPill(`重置对象 · ${target.label}`)
       },
       applyStylePreset,
-      toggleLayerColor,
+      setLayerColor,
       toggleLayerLock,
       toggleLayerVisibility,
       toggleAllLayers,
@@ -1268,7 +1258,7 @@ export function useCadDemo(
     syncLayers()
     const defaultTarget = registry.targetById.get(selectedTargetIdRef.current)
     if (defaultTarget) {
-      setStatus(defaultTarget.entity, '已选中 · 拖动夹点编辑')
+      setStatus(defaultTarget.entity, '已选中 · 单击夹点编辑')
     }
     setActions(controller)
 
@@ -1287,7 +1277,9 @@ export function useCadDemo(
         target instanceof HTMLTextAreaElement ||
         target instanceof HTMLSelectElement ||
         (target instanceof Element &&
-          target.closest('.cad-workbench-chrome')) ||
+          target.closest(
+            '.cad-workbench-chrome, .workbench-header, .workbench-inspector',
+          )) ||
         (target instanceof HTMLElement && target.isContentEditable)
       ) {
         return
@@ -1298,15 +1290,89 @@ export function useCadDemo(
       } else if (event.key === '-' || event.key === '_') {
         zoomBy(0.8)
         event.preventDefault()
-      } else if (event.key === '0' || event.key.toLowerCase() === 'f') {
-        fitVisible()
-        event.preventDefault()
       }
     }
     window.addEventListener('keydown', onKeyDown)
 
+    const drawingHost =
+      container.querySelector<HTMLElement>('[data-cad-canvas]')
+    const middleFit = new AbortController()
+    const listen = { capture: true, signal: middleFit.signal }
+    const clickSlop = 4
+    let down: PointerEvent | undefined
+    let previous: PointerEvent | undefined
+    const distance = (a: PointerEvent, b: PointerEvent) =>
+      Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY)
+    function resetMiddleClick() {
+      down = undefined
+      previous = undefined
+    }
+    drawingHost?.addEventListener(
+      'mousedown',
+      (event) => {
+        // Prevent browser autoscroll; Leafer still receives pointer events for panning.
+        if (event.button === 1) event.preventDefault()
+      },
+      listen,
+    )
+    drawingHost?.addEventListener(
+      'pointerdown',
+      (event) => {
+        if (event.button === 1 && event.pointerType === 'mouse') down = event
+        else resetMiddleClick()
+      },
+      listen,
+    )
+    drawingHost?.addEventListener(
+      'pointermove',
+      (event) => {
+        if (
+          down &&
+          event.pointerId === down.pointerId &&
+          distance(down, event) > clickSlop
+        )
+          resetMiddleClick()
+      },
+      listen,
+    )
+    drawingHost?.addEventListener(
+      'pointerup',
+      (event) => {
+        if (!down || event.pointerId !== down.pointerId || event.button !== 1)
+          return
+        const start = down
+        down = undefined
+        if (
+          distance(start, event) > clickSlop ||
+          event.timeStamp - start.timeStamp > 500
+        ) {
+          resetMiddleClick()
+          return
+        }
+        if (
+          previous &&
+          event.timeStamp - previous.timeStamp <= 500 &&
+          distance(previous, event) <= clickSlop
+        ) {
+          resetMiddleClick()
+          fitVisible()
+        } else previous = event
+      },
+      listen,
+    )
+    drawingHost?.addEventListener(
+      'pointerleave',
+      (event) => {
+        if (event.target === drawingHost) resetMiddleClick()
+      },
+      listen,
+    )
+    drawingHost?.addEventListener('pointercancel', resetMiddleClick, listen)
+    window.addEventListener('blur', resetMiddleClick, listen)
+
     return () => {
       disposed = true
+      middleFit.abort()
       window.removeEventListener('keydown', onKeyDown)
       if (pillTimerRef.current !== null) {
         window.clearTimeout(pillTimerRef.current)
