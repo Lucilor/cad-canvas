@@ -187,18 +187,17 @@ export function useCadDemo(
   const [layerCount, setLayerCount] = useState(7)
   const [targetGroups, setTargetGroups] = useState<TargetOptionGroup[]>([])
   const [selectedTargetId, setSelectedTargetId] = useState('')
-  const [transformStatus, setTransformStatus] = useState(
-    'CadPolyline · 已选中 · 单击夹点编辑',
-  )
+  const [transformStatus, setTransformStatus] =
+    useState('CadCanvas · 未选中对象')
   const [stylePreset, setStylePreset] = useState<StylePresetId>('neon')
   const [selection, setSelection] = useState<SelectionInfo>({
-    selectedCount: 1,
+    selectedCount: 0,
     groupCount: 0,
     blockCount: 0,
     canGroup: false,
     canUngroup: false,
     canExplode: false,
-    canCreateBlock: true,
+    canCreateBlock: false,
   })
   const [blocks, setBlocks] = useState<BlockOption[]>([])
   const [selectedBlockName, setSelectedBlockName] = useState('')
@@ -252,6 +251,7 @@ export function useCadDemo(
           commonColors: demoCommonColors,
           modules: {
             menu: initialModules.current.ribbon,
+            toolbar: initialModules.current.toolbar,
             inspector: initialModules.current.inspector,
             statusBar: initialModules.current.statusBar,
           },
@@ -1262,7 +1262,6 @@ export function useCadDemo(
       canvas.getEntities()[0]?.id
     if (defaultTargetId && registry.targetById.has(defaultTargetId)) {
       chooseTarget(defaultTargetId)
-      canvas.setSelectedIds([defaultTargetId])
     }
     canvas.registerAction({
       id: 'demo-mirror-horizontal',
@@ -1277,10 +1276,7 @@ export function useCadDemo(
     })
     bindCanvasEvents()
     syncLayers()
-    const defaultTarget = registry.targetById.get(selectedTargetIdRef.current)
-    if (defaultTarget) {
-      setStatus(defaultTarget.entity, '已选中 · 单击夹点编辑')
-    }
+    setTransformStatus('CadCanvas · 未选中对象')
     setActions(controller)
 
     const onKeyDown = (event: KeyboardEvent): void => {
@@ -1411,6 +1407,7 @@ export function useCadDemo(
 
   useEffect(() => {
     canvasRef.current?.workbench?.setModuleVisible('menu', modules.ribbon)
+    canvasRef.current?.workbench?.setModuleVisible('toolbar', modules.toolbar)
     canvasRef.current?.workbench?.setModuleVisible(
       'inspector',
       modules.inspector,
@@ -1419,7 +1416,7 @@ export function useCadDemo(
       'statusBar',
       modules.statusBar,
     )
-  }, [modules.ribbon, modules.inspector, modules.statusBar])
+  }, [modules.ribbon, modules.toolbar, modules.inspector, modules.statusBar])
 
   useEffect(() => {
     canvasRef.current?.workbench?.setLocale(locale)

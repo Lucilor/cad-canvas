@@ -1,7 +1,7 @@
 export const cadWorkbenchStatusStyles = `
 .cad-workbench-status {
   --cad-module-highlight: var(--cad-workbench-status-hover, var(--cad-ui-highlight));
-  grid-area: 3 / 1 / 4 / 3;
+  grid-area: 4 / 1 / 5 / 3;
   box-sizing: border-box;
   display: flex;
   align-self: end;

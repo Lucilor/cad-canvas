@@ -438,9 +438,23 @@ canvas.renameLayer('WALLS', 'WALLS-STR') // 也可用 updateLayer('CENTER', { na
 - **背景自适应翻转**：构造选项 `autoInvertColor` 默认为 `false`（关闭）；设为 `true` 可启用，也可传入 `CadAutoInvertColorOptions` 详细配置。每个实体最终生效的 `stroke` 和 `fill`（包括状态样式以及标注的各子组件）会与参考颜色比较 WCAG 对比度；低于阈值时自动翻转：先取 RGB 补色（`#ffffff` ↔ `#000000`），若补色对比度仍不足则选择与参考颜色对比度更高的黑或白。`referenceColor` 可指定其他不透明 CSS 颜色作为参考（省略时使用画布 `background`）；`threshold` 是大于等于 1 的有限数（默认 `CAD_COLOR_CONTRAST_THRESHOLD`，即 1.2）。对象的空字段分别回退到上述默认值，传入非法参考颜色或阈值会抛出 `TypeError`。无法解析的 CSS 颜色、`none`、`transparent` 和带透明度的实体颜色保持原样。该配置在 `clone()` 中保留，并可通过 `getAutoInvertColor()` / `setAutoInvertColor(value)` 读写和重新渲染。
 - **颜色工具与类型**：`CadColor` 是规范化后的 ACI 数字或冻结的 `{ r, g, b }`；`CadColorInput` 额外接受 `#rgb`/`#rrggbb`、`'ByLayer'`/`'ByBlock'` 字符串（大小写不敏感）。`parseCadColor`、`parseLayerColor` 会校验并规范化；`resolveCadColor(color, { layerColor, blockColor })` 解析继承色；`serializeCadColor` 将任意颜色输入转换为导出格式（ACI 索引数字或小写 `#rrggbb`，返回类型为 `CadSerializedColor`）；`CAD_ACI_RGB`、`aciToRgb`、`rgbToAci`、`rgbToHex` 和常量 `CAD_COLOR_BY_BLOCK`、`CAD_COLOR_BY_LAYER`、`CAD_DEFAULT_ACI_COLOR` 可用于外部转换。`rgbToAci` 使用欧氏 RGB 距离匹配最近的调色板项，重复 RGB 返回最小 ACI 索引。CSS 颜色解析（`parseCssColor`）、WCAG 对比度（`getColorContrast`）、RGB 补色（`invertRgbColor`）以及背景自适应调整均基于 [`color`](https://www.npmjs.com/package/color) 库；ACI 调色板与 ByLayer/ByBlock 继承属于 CAD 专用逻辑，仍在本地处理。
 
-## 内置工作台：菜单栏、实体详情与状态栏
+## 内置工作台：菜单栏、工具栏、实体详情与状态栏
 
-`ui: true` 启用包内置的工作台。界面使用 [Web Awesome](https://webawesome.com/) 组件，主题由库在工作台范围内加载，不需要 React 或额外导入样式。省略 `ui` 或设为 `false` 时，维持纯画布行为。顶部菜单、右侧属性栏与底部状态栏使用 [Leafer HTML 元素](https://github.com/leaferjs/ai-docs/blob/cd9ef87bf0e0a1b2abfc66799ea919c9ee964dc7/plugin/in/html/HTML.md) 挂载在独立的屏幕坐标层，不随图纸缩放或移动，不会出现在图片或文档导出里。
+`ui: true` 启用包内置的工作台。界面使用 [Web Awesome](https://webawesome.com/) 组件，主题由库在工作台范围内加载，不需要 React 或额外导入样式。省略 `ui` 或设为 `false` 时，维持纯画布行为。顶部菜单、工具栏、右侧属性栏与底部状态栏使用 [Leafer HTML 元素](https://github.com/leaferjs/ai-docs/blob/cd9ef87bf0e0a1b2abfc66799ea919c9ee964dc7/plugin/in/html/HTML.md) 挂载在独立的屏幕坐标层，不随图纸缩放或移动，不会出现在图片或文档导出里。
+
+工具栏位于菜单栏下方，默认显示，可在「查看 → 工具栏」切换，包含「绘图」「修改」「注释」三个分组。视图与绘图辅助命令仍可从菜单栏或状态栏使用。「修改」分组提供移动、复制、旋转、镜像、修剪和延伸。编辑菜单中的剪贴板复制与粘贴保持独立。
+
+移动和复制先选对象，再指定基点和目标点；复制可以连续放置，按 `Enter` 结束。旋转以指定基点为中心，可取方向点或输入角度；镜像取轴上两点，再决定是否保留源对象。修剪和延伸先选边界并按 `Enter`（未选则采用所有可见边界），再点击对象要修改的一侧。支持直线、折线和圆弧作为目标，并支持修剪闭合多段线和圆；块内实体不能单独修剪或延伸。按 `Esc` 退出当前命令，已完成的连续操作会保留。
+
+点击绘图或注释工具后，按画布上的提示取点。多段线可连续取点，选取至少两个顶点后按 `Enter` 或「完成」。文字先输入内容再指定插入点，引线依次指定箭头、折点与终点（保存为带箭头线段的多段线）。
+
+「标注」下拉菜单支持线性、对齐（默认）和角度标注。线性和对齐标注依次指定两个测量点与尺寸线位置；线性标注根据尺寸线位置自动选方向，放在测量点上方或下方时测量水平距离，放在左侧或右侧时测量垂直距离。若两个测量点本身水平或垂直排列，则直接沿该方向标注。角度标注依次指定顶点、两条边上各一点，再指定标注圆弧位置。
+
+命令面板会随当前步骤显示可输入的参数，并自动聚焦第一个输入框。取点时可单击画布，也可输入图纸绝对坐标 `X`、`Y` 后按 `Enter` 确认；移动和复制也可用距离，旋转角度以度为单位。连续绘制多段线或复制时，留空参数再按 `Enter` 即可结束。
+
+圆和圆弧的下拉箭头可切换构造方式。圆支持圆心＋半径、圆心＋直径、两点、三点、相切＋相切＋半径和三相切；相切工具可拾取直线、多段线线段、圆或圆弧，按其延长直线或完整圆计算。圆弧支持三点、起点／圆心／端点的不同组合，以及角度、弦长、切线方向、半径和连续构造。「连续」沿最近绘制的直线、开放多段线或圆弧的末端切线继续绘制。
+
+取点时会显示实时预览，并支持对象捕捉；多段线绘制中也可捕捉已落点的线段。直线、多段线、引线及非角度标注的测量边支持正交约束。新绘制的闭合图形默认只有轮廓，不改变已有实体的填充。完成后会选中新实体，按 `Esc` 或「取消」则退出且不添加实体。
 
 ```ts
 import { CadCanvas, CAD_WORKBENCH_MENU_IDS } from '@lucilor/cad-canvas'
@@ -451,6 +465,7 @@ const canvas = new CadCanvas(host, {
     commonColors: [7, 1, '#2f80ed', { r: 18, g: 160, b: 115 }],
     modules: {
       menu: { enabled: true },
+      toolbar: { enabled: true, visible: true },
       inspector: { enabled: true, visible: false },
       statusBar: { enabled: true, visible: true },
     },

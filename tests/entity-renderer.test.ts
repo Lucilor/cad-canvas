@@ -23,6 +23,15 @@ class FakeEventTarget {
 
 class FakeHTMLElement extends FakeEventTarget {
   style: Record<string, string> = {}
+  classList = {
+    values: new Set<string>(),
+    add(name: string) {
+      this.values.add(name)
+    },
+    contains(name: string) {
+      return this.values.has(name)
+    },
+  }
   dataset: Record<string, string> = {}
   clientWidth = 800
   clientHeight = 600
@@ -1248,6 +1257,59 @@ test('renames layers across entities, blocks, references, and clipboard snapshot
   canvas.destroy()
 })
 
+test('keeps outline-only closed polylines unfilled during drag highlights', () => {
+  const observed = new Map<string, CadResolvedStyle>()
+  const cases = [
+    ['implicit', undefined],
+    ['none', 'none'],
+    ['transparent', 'transparent'],
+    ['filled', '#f59e0b'],
+  ] as const
+  const { canvas } = mount({
+    entities: cases.map(([id, fill]) => ({
+      type: 'polyline',
+      id,
+      closed: true,
+      points: [
+        [0, 0],
+        [40, 0],
+        [40, 40],
+      ],
+      style: { fill },
+    })),
+    stateStyles: {
+      hover: { color: '#16a34a' },
+      selected: { color: '#dc2626' },
+      dragging: { color: '#2563eb', strokeWidth: 4 },
+    },
+    entityRenderer: ({ entity, style }) => {
+      observed.set(entity.id, style)
+    },
+  })
+  const scene = internals(canvas)
+  canvas.setSelectedIds(cases.map(([id]) => id))
+  for (const [id] of cases) {
+    scene.hoveredIds.add(id)
+    scene.draggingIds.add(id)
+  }
+  ;(canvas as unknown as { renderEntities(): void }).renderEntities()
+
+  const views = scene.worldLayer.children as Array<{ fill?: unknown }>
+  expect(views.map(({ fill }) => fill)).toEqual([
+    undefined,
+    undefined,
+    undefined,
+    '#2563eb',
+  ])
+  for (const [id] of cases) {
+    expect(observed.get(id)).toMatchObject({
+      stroke: '#2563eb',
+      strokeWidth: 4,
+    })
+  }
+  canvas.destroy()
+})
+
 test('exports a clean, independent canvas and restores the live scene', () => {
   const line = makeLine('export-line', [-40, 0], [40, 0], '梁')
   const observedStyles: CadResolvedStyle[] = []
@@ -2402,6 +2464,28 @@ test('F3 and F8 toggle drawing aids through their window keyboard handler', () =
   expect(destroyed.defaultPrevented).toBe(false)
   expect(() => canvas.getOrthoEnabled()).toThrow()
   expect(() => scene.onKeyUp(draftingKey('Shift'))).not.toThrow()
+})
+
+test('drafting shortcuts remain available from the owning command panel', () => {
+  const { canvas, container } = mount({ entities: [] })
+  const scene = internals(canvas)
+  const panel = new FakeHTMLElement()
+  panel.classList.add('cad-create-panel')
+  const chrome = new FakeHTMLElement()
+  chrome.classList.add('cad-workbench-chrome')
+  const root = container.children[0]
+  const f3 = draftingKey('F3', {
+    composedPath: () => [panel, chrome, root] as unknown as EventTarget[],
+  })
+  scene.onKeyDown(f3)
+  expect(f3.defaultPrevented).toBe(true)
+  expect(canvas.getObjectSnapEnabled()).toBe(true)
+  const foreignF8 = draftingKey('F8', {
+    composedPath: () => [panel, chrome] as unknown as EventTarget[],
+  })
+  scene.onKeyDown(foreignF8)
+  expect(foreignF8.defaultPrevented).toBe(false)
+  expect(canvas.getOrthoEnabled()).toBe(false)
 })
 
 test('object snapping is opt-in, uses stationary geometry, and previews before release', () => {

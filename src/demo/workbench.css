@@ -276,6 +276,23 @@
   min-width: min(204px, 90vw);
 }
 
+/* Indicate the focused action without painting a ring over the menu edge. */
+.workbench-context-menu wa-dropdown-item {
+  border-inline-start: 3px solid transparent;
+}
+
+.workbench-context-menu wa-dropdown-item:focus-visible {
+  outline: none;
+  border-inline-start-color: var(--wa-color-focus);
+}
+
+@media (forced-colors: active) {
+  .workbench-context-menu wa-dropdown-item:focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+}
+
 .workbench-context-menu hr {
   margin: 3px 6px;
   border: 0;

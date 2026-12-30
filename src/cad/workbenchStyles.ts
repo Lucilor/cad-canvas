@@ -1,19 +1,23 @@
 export const cadWorkbenchStyles = `
 .cad-workbench-shell {
   --cad-menu-height: 0px;
+  --cad-toolbar-height: 0px;
   --cad-status-height: 0px;
   --cad-inspector-width: 0px;
   position: relative;
   width: 100%;
   height: 100%;
   display: grid;
-  grid-template: var(--cad-menu-height) minmax(0, 1fr) var(--cad-status-height) / minmax(0, 1fr) var(--cad-inspector-width);
+  grid-template: var(--cad-menu-height) var(--cad-toolbar-height) minmax(0, 1fr) var(--cad-status-height) / minmax(0, 1fr) var(--cad-inspector-width);
   isolation: isolate;
 }
 .cad-workbench-shell[data-menu-visible] { --cad-menu-height: var(--cad-measured-menu-height, var(--cad-workbench-menu-height, 36px)); }
+.cad-workbench-shell[data-toolbar-visible] { --cad-toolbar-height: var(--cad-measured-toolbar-height, 84px); }
 .cad-workbench-shell[data-status-bar-visible] { --cad-status-height: var(--cad-measured-status-height, var(--cad-workbench-status-height, 34px)); }
 .cad-workbench-shell[data-inspector-visible] { --cad-inspector-width: var(--cad-workbench-inspector-width, min(48%, 300px)); }
-.cad-workbench-shell > [data-cad-canvas] { grid-area: 2 / 1; min-width: 0; min-height: 0; }
+.cad-workbench-shell > [data-cad-canvas] { grid-area: 3 / 1; min-width: 0; min-height: 0; }
+/* The inner drawing surface is a programmatic focus target, not a Tab stop. */
+.cad-workbench-shell > [data-cad-canvas][tabindex="-1"]:focus { outline: none; }
 .cad-workbench-shell > .cad-workbench-overlay {
   position: absolute;
   inset: 0;
@@ -32,7 +36,7 @@ export const cadWorkbenchStyles = `
   width: 100%;
   height: 100%;
   display: grid;
-  grid-template: var(--cad-menu-height) minmax(0, 1fr) var(--cad-status-height) / minmax(0, 1fr) var(--cad-inspector-width);
+  grid-template: var(--cad-menu-height) var(--cad-toolbar-height) minmax(0, 1fr) var(--cad-status-height) / minmax(0, 1fr) var(--cad-inspector-width);
   color: var(--cad-ui-fg);
   font: 14px/1.4 var(--wa-font-family-body, system-ui, sans-serif);
 }
@@ -117,6 +121,10 @@ export const cadWorkbenchStyles = `
 .cad-workbench-menu-item:focus-visible { outline: 2px solid var(--cad-ui-accent); outline-offset: -2px; }
 .cad-workbench-menu-icon { display: inline-grid; place-items: center; flex: 0 0 16px; inline-size: 16px; block-size: 16px; }
 .cad-workbench-menu-icon svg { inline-size: 16px; block-size: 16px; }
+.cad-workbench-menu-item::part(checkmark) { display: none; }
+.cad-workbench-menu-icon > .cad-workbench-menu-check { display: none; }
+.cad-workbench-menu-item[aria-checked="true"] .cad-workbench-menu-icon > svg:not(.cad-workbench-menu-check) { display: none; }
+.cad-workbench-menu-item[aria-checked="true"] .cad-workbench-menu-icon > .cad-workbench-menu-check { display: block; }
 .cad-workbench-menu-label { min-width: 0; overflow-wrap: anywhere; }
 .cad-workbench-menu-shortcut, .cad-workbench-menu-arrow { margin-inline-start: auto; color: var(--cad-workbench-menu-hint, var(--cad-ui-muted)); font-size: .82em; white-space: nowrap; }
 .cad-workbench-menu-arrow { inline-size: 12px; flex: 0 0 12px; text-align: center; }
@@ -128,7 +136,7 @@ export const cadWorkbenchStyles = `
 .cad-workbench-lineweight-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
 .cad-workbench-inspector {
   --cad-module-highlight: var(--cad-workbench-inspector-hover, var(--cad-ui-highlight));
-  grid-area: 2 / 2;
+  grid-area: 3 / 2;
   min-width: 0;
   overflow: auto;
   overscroll-behavior: contain;

@@ -28,12 +28,14 @@ import {
 import { cadWorkbenchStyles } from './workbenchStyles'
 import { mountCadWorkbenchStatus } from './workbenchStatus'
 import { cadWorkbenchStatusStyles } from './workbenchStatusStyles'
+import { mountCadWorkbenchToolbar } from './workbenchToolbar'
+import { cadWorkbenchToolbarStyles } from './workbenchToolbarStyles'
 import {
   createCadWorkbenchTheme,
   type CadWorkbenchTheme,
 } from './workbenchTheme'
 
-export type CadWorkbenchModule = 'menu' | 'inspector' | 'statusBar'
+export type CadWorkbenchModule = 'menu' | 'toolbar' | 'inspector' | 'statusBar'
 
 export interface CadWorkbenchModuleOptions {
   /** Whether this module is available. Defaults to true. */
@@ -92,11 +94,12 @@ export function mountCadWorkbench(
   canvas: CadCanvas,
   getBounds: () => CadBounds | null,
   options: CadWorkbenchOptions,
+  drafting: import('./workbenchCreate').CadCreateDrafting,
 ): CadWorkbench & { destroy(): void } {
   let locale = resolveCadWorkbenchLocale(options.locale)
   const commonColors = normalizeCommonColors(options.commonColors)
   const modules = new Map(
-    (['menu', 'inspector', 'statusBar'] as const).map((module) => {
+    (['menu', 'toolbar', 'inspector', 'statusBar'] as const).map((module) => {
       const config = options.modules?.[module]
       return [
         module,
@@ -107,7 +110,8 @@ export function mountCadWorkbench(
   const isModuleEnabled = (module: CadWorkbenchModule) =>
     modules.get(module)?.enabled !== false
   const style = document.createElement('style')
-  style.textContent = cadWorkbenchStyles + cadWorkbenchStatusStyles
+  style.textContent =
+    cadWorkbenchStyles + cadWorkbenchStatusStyles + cadWorkbenchToolbarStyles
   const overlay = document.createElement('div')
   overlay.className = 'cad-workbench-overlay'
   shell.append(style, overlay)
@@ -131,6 +135,7 @@ export function mountCadWorkbench(
     shell.classList.toggle('wa-light', !dark)
   }
   const menu = document.createElement('nav')
+  const toolbar = document.createElement('div')
   const inspector = document.createElement('aside')
   inspector.className = 'cad-workbench-inspector'
   const inspectorTabs = isModuleEnabled('inspector')
@@ -159,7 +164,7 @@ export function mountCadWorkbench(
   }
   status.append(errorText, dismiss)
   const statusBar = document.createElement('div')
-  const elements = { menu, inspector, statusBar }
+  const elements = { menu, toolbar, inspector, statusBar }
   for (const [module] of modules) {
     elements[module].hidden = true
     if (isModuleEnabled(module)) html.dom.append(elements[module])
@@ -171,6 +176,7 @@ export function mountCadWorkbench(
   let pending = false
   let forceInspector = false
   let mountedMenu: ReturnType<typeof renderCadWorkbenchMenu> | undefined
+  let mountedToolbar: ReturnType<typeof mountCadWorkbenchToolbar> | undefined
   let bottomBar: ReturnType<typeof mountCadWorkbenchStatus> | undefined
   let chromeSizeFrame: number | undefined
   const chromeSize = new ResizeObserver(() => {
@@ -180,8 +186,10 @@ export function mountCadWorkbench(
     chromeSizeFrame = requestAnimationFrame(() => {
       chromeSizeFrame = undefined
       const menuHeight = menu.hidden ? 0 : menu.offsetHeight
+      const toolbarHeight = toolbar.hidden ? 0 : toolbar.offsetHeight
       const statusHeight = statusBar.hidden ? 0 : statusBar.offsetHeight
       updateChromeHeight('--cad-measured-menu-height', menuHeight)
+      updateChromeHeight('--cad-measured-toolbar-height', toolbarHeight)
       updateChromeHeight('--cad-measured-status-height', statusHeight)
     })
   })
@@ -192,6 +200,8 @@ export function mountCadWorkbench(
       shell.style.setProperty(property, value)
   }
   if (isModuleEnabled('menu')) chromeSize.observe(menu, { box: 'border-box' })
+  if (isModuleEnabled('toolbar'))
+    chromeSize.observe(toolbar, { box: 'border-box' })
   if (isModuleEnabled('statusBar'))
     chromeSize.observe(statusBar, { box: 'border-box' })
   const listeners: (() => void)[] = []
@@ -268,6 +278,19 @@ export function mountCadWorkbench(
       }
       menu.hidden = !visible
       shell.toggleAttribute('data-menu-visible', visible)
+    } else if (module === 'toolbar') {
+      if (visible && !mountedToolbar)
+        mountedToolbar = mountCadWorkbenchToolbar(
+          toolbar,
+          canvas,
+          options,
+          locale,
+          report,
+          { host, chrome: html.dom, drafting },
+        )
+      if (!visible) mountedToolbar?.cancelCreation()
+      toolbar.hidden = !visible
+      shell.toggleAttribute('data-toolbar-visible', visible)
     } else if (module === 'inspector') {
       inspector.hidden = !visible
       shell.toggleAttribute('data-inspector-visible', visible)
@@ -296,6 +319,7 @@ export function mountCadWorkbench(
     if (chromeSizeFrame !== undefined) cancelAnimationFrame(chromeSizeFrame)
     bottomBar?.destroy()
     mountedMenu?.destroy()
+    mountedToolbar?.destroy()
     for (const dispose of listeners) dispose()
     leafer.destroy(true)
   }
@@ -332,6 +356,7 @@ export function mountCadWorkbench(
       locale = resolved
       updateLanguageLabels()
       bottomBar?.setLocale(locale)
+      mountedToolbar?.setLocale(locale)
       if (!menu.hidden) {
         const active = (menu.getRootNode() as Document | ShadowRoot)
           .activeElement

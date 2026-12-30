@@ -31,6 +31,7 @@ export const CAD_WORKBENCH_MENU_IDS = {
   zoomIn: 'view.zoom-in',
   zoomOut: 'view.zoom-out',
   fit: 'view.fit',
+  toolbar: 'view.toolbar',
   inspector: 'view.inspector',
   statusBar: 'view.status-bar',
   lineWeightSettings: 'view.lineweight-settings',
@@ -144,6 +145,7 @@ const zhCN = {
   zoomOut: '缩小',
   resetZoom: '实际大小（100%）',
   inspector: '属性栏',
+  toolbar: '工具栏',
   statusBar: '底部状态栏',
   lineWeightSettings: '线宽设置…',
   objectSnap: '对象捕捉',
@@ -162,7 +164,7 @@ function builtInMenus(
   const noSelection = ({ selectedIds }: CadMenuContext) =>
     selectedIds.length === 0
   const moduleToggle = (
-    module: 'inspector' | 'statusBar',
+    module: 'toolbar' | 'inspector' | 'statusBar',
     english: string,
   ): CadMenuItem => ({
     id: ids[module],
@@ -314,6 +316,7 @@ function builtInMenus(
           ],
         },
         { type: 'separator' },
+        moduleToggle('toolbar', 'Toolbar'),
         moduleToggle('inspector', 'Properties Panel'),
         moduleToggle('statusBar', 'Bottom Status Bar'),
         {
@@ -373,6 +376,7 @@ export function resolveCadWorkbenchMenus(
     }
     itemIds.add(item.id)
     if (
+      (item.id === ids.toolbar && !isModuleEnabled('toolbar')) ||
       (item.id === ids.inspector && !isModuleEnabled('inspector')) ||
       (item.id === ids.statusBar && !isModuleEnabled('statusBar'))
     )
@@ -912,6 +916,11 @@ export function renderCadWorkbenchMenu(
           ? undefined
           : createCadMenuIcon(doc, entry.icon)
       if (svg) icon.append(svg)
+      if (button.type === 'checkbox') {
+        const check = createCadMenuIcon(doc, 'check')!
+        check.classList.add('cad-workbench-menu-check')
+        icon.append(check)
+      }
       const label = doc.createElement('span')
       label.className = 'cad-workbench-menu-label'
       button.append(icon, label)

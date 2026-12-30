@@ -148,6 +148,7 @@ describe('workbench menu configuration', () => {
           [ids.zoomOut]: false,
           [ids.resetZoom]: false,
           [ids.fit]: false,
+          [ids.toolbar]: false,
           [ids.inspector]: false,
           [ids.statusBar]: false,
           [ids.lineWeightSettings]: false,
@@ -175,6 +176,7 @@ describe('workbench menu configuration', () => {
     )
     const items = groups.find(({ id }) => id === 'view')?.items.filter(isAction)
     expect(items?.map(({ id, label }) => [id, label])).toEqual([
+      [ids.toolbar, '工具栏'],
       [ids.inspector, '属性栏'],
       [ids.lineWeightSettings, '线宽设置…'],
     ])
@@ -183,11 +185,23 @@ describe('workbench menu configuration', () => {
     expect(checked(context)).toBe(false)
     const event = { ...context, originalEvent: {} as MouseEvent }
     toggle?.action(event)
-    expect(setModuleVisible).toHaveBeenLastCalledWith('inspector', true)
+    expect(setModuleVisible).toHaveBeenLastCalledWith('toolbar', true)
     expect(checked(context)).toBe(true)
     toggle?.action(event)
-    expect(setModuleVisible).toHaveBeenLastCalledWith('inspector', false)
+    expect(setModuleVisible).toHaveBeenLastCalledWith('toolbar', false)
     expect(checked(context)).toBe(false)
+  })
+
+  test('omits the toolbar command when the toolbar module is disabled', () => {
+    const groups = resolveCadWorkbenchMenus(
+      {},
+      file,
+      'en',
+      (module) => module !== 'toolbar',
+    )
+    expect(
+      groups.flatMap(({ items }) => nodes(items)).map(({ id }) => id),
+    ).not.toContain(ids.toolbar)
   })
 
   test('opens lineweight settings from the localized View command', () => {

@@ -4,6 +4,7 @@ export const workbenchModuleGroups = [
     english: 'Workbench',
     modules: [
       ['ribbon', '顶部菜单栏', 'Top menu bar'],
+      ['toolbar', '工具栏', 'Toolbar'],
       ['inspector', '右侧实体详情', 'Right entity inspector'],
       ['statusBar', '底部状态栏', 'Bottom status bar'],
     ],
@@ -26,6 +27,7 @@ export type WorkbenchModules = Record<WorkbenchModule, boolean>
 export const workbenchStorageKey = 'cadcanvas:workbench-modules:v1'
 export const defaultWorkbenchModules: WorkbenchModules = {
   ribbon: true,
+  toolbar: true,
   inspector: true,
   statusBar: true,
   drawingInfo: true,

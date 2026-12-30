@@ -17,6 +17,7 @@ import { CadPolyline } from './entities/CadPolyline'
 import { CadSpline } from './entities/CadSpline'
 import { hitTestEntity } from './hit-test'
 import { findObjectSnaps, type CadObjectSnap } from './objectSnap'
+import { nearestTangentTarget } from './workbenchTangentPick'
 import {
   CadContextMenuRegistry,
   invokeCadContextMenuAction,
@@ -910,6 +911,7 @@ export class CadCanvas {
   private orthoEnabled = false
   private gesture: PointerGesture | null = null
   private draggingIds = new Set<string>()
+  private commandSelection = false
   private resettingIds = false
   private marqueePreview: { bounds: CadBounds; mode: CadBoxSelectMode } | null =
     null
@@ -1123,6 +1125,50 @@ export class CadCanvas {
           this,
           () => this.getVisibleSceneBounds(),
           ui === true ? {} : ui,
+          {
+            setCommandSelection: (active) => {
+              this.commandSelection = active
+            },
+            begin: () => {
+              const gesture = this.gesture
+              if (gesture)
+                this.cancelActiveGesture(
+                  gesture,
+                  gesture.lastEvent,
+                  gesture.lastPointer,
+                )
+            },
+            resolve: (x, y, anchor, shift, polylinePoints) => {
+              const { point } = this.pointerInfo(x, y)
+              const snap = this.objectSnapEnabled
+                ? findObjectSnaps(
+                    this.snapReferences(undefined, polylinePoints),
+                    point,
+                    SNAP_RADIUS / this.getViewport().zoom,
+                  )[0]
+                : undefined
+              if (snap) return { point: snap.point, snapped: true }
+              const constrained: CadPoint =
+                anchor && (this.orthoEnabled || shift)
+                  ? Math.abs(point[0] - anchor[0]) >=
+                    Math.abs(point[1] - anchor[1])
+                    ? [point[0], anchor[1]]
+                    : [anchor[0], point[1]]
+                  : point
+              return { point: constrained, snapped: false }
+            },
+            pickTangent: (x, y) =>
+              nearestTangentTarget(
+                this.tangentReferences(),
+                this.pointerInfo(x, y).point,
+                SNAP_RADIUS / this.getViewport().zoom,
+              ),
+            pickEntity: (x, y) => {
+              const { point } = this.pointerInfo(x, y)
+              const hit = this.findHitTarget(point)
+              return hit ? { id: hit.entity.id, point } : undefined
+            },
+          },
         )
         this.handleHostResize()
       }
@@ -3456,6 +3502,17 @@ export class CadCanvas {
         : undefined,
       ...this.getEntityStateStyleLayers(entity),
     ])
+    // Drag highlights (including the color shorthand) must not fill an
+    // outline-only polyline, even when hover or selection colors are active.
+    if (
+      entity instanceof CadPolyline &&
+      entity.closed &&
+      !this.exporting &&
+      this.draggingIds.has(entity.id) &&
+      !isFillVisible(base)
+    ) {
+      style.fill = 'none'
+    }
     if (lineType in lineDashes) {
       style.dashPattern =
         lineDashes[lineType as keyof typeof lineDashes].slice()
@@ -3631,8 +3688,16 @@ export class CadCanvas {
       entity.type === 'ellipse' ||
       (entity instanceof CadPolyline && entity.closed) ||
       (entity instanceof CadSpline && entity.closed)
+    // `none` is a CAD no-fill override, not a canvas fillStyle value.
     const fill =
-      style.fill === undefined || !fillable ? {} : { fill: style.fill }
+      fillable && style.fill !== undefined
+        ? {
+            fill:
+              style.fill.trim().toLowerCase() === 'none'
+                ? undefined
+                : style.fill,
+          }
+        : {}
     // A native Leafer clone keeps the entity's element separate from its view.
     const view = entity.element.clone() as unknown as CadEntityView
     view.updateLayout()
@@ -4463,12 +4528,34 @@ export class CadCanvas {
   }
 
   private *snapReferences(
-    gesture: EntityDragGesture,
+    gesture?: EntityDragGesture,
+    polylinePoints?: readonly CadPoint[],
   ): IterableIterator<CadEntityData> {
-    const affected = new Set(gesture.affectedIds)
+    // Draft vertices are not in the document yet, but participate in the same
+    // snap pass so their segments can intersect the rest of the drawing.
+    if (polylinePoints?.length) {
+      yield { type: 'polyline', id: '', points: [...polylinePoints] }
+    }
+    const affected = new Set(gesture?.affectedIds)
     for (const entity of this.entities) {
       if (!affected.has(entity.id) && this.isEntityRendered(entity))
         yield entity.toObject()
+    }
+  }
+
+  private *tangentReferences(): IterableIterator<CadEntityData> {
+    for (let index = this.entities.length - 1; index >= 0; index -= 1) {
+      const entity = this.entities[index]
+      if (
+        (entity.type === 'line' ||
+          entity.type === 'polyline' ||
+          entity.type === 'circle' ||
+          entity.type === 'arc') &&
+        this.isEntityRendered(entity) &&
+        this.isEntityInteractive(entity)
+      ) {
+        yield entity.toObject()
+      }
     }
   }
 
@@ -4685,7 +4772,9 @@ export class CadCanvas {
     this.lastPointerScreen = pointer.screenPoint
 
     this.updateHoverFromPointer(pointer, event)
-    const grip = this.findGrip(pointer.screenPoint)
+    const grip = this.commandSelection
+      ? null
+      : this.findGrip(pointer.screenPoint)
     let gesture: PointerGesture
     if (grip !== null) {
       if (event.shiftKey || event.ctrlKey || event.metaKey) return
@@ -4890,16 +4979,19 @@ export class CadCanvas {
       mode,
     )
     const matchedIds = expandSelectionUnitIds(this.entities, matched)
+    const modeForSelection = this.commandSelection
+      ? 'multiple'
+      : this.selectionMode
     const additive =
       event.shiftKey ||
       event.ctrlKey ||
       event.metaKey ||
-      (this.selectionMode === 'multiple' && !event.altKey)
+      (modeForSelection === 'multiple' && !event.altKey)
     const previous = this.selection
     const next = selectionAfterBoxSelectUnits([...previous], matchedIds, {
       additive,
       altKey: event.altKey,
-      selectionMode: this.selectionMode,
+      selectionMode: modeForSelection,
     })
 
     this.updateSelection(new Set(next), event)
@@ -4966,11 +5058,17 @@ export class CadCanvas {
 
     const pointer = this.pointerInfo(event.clientX, event.clientY)
     const toggle = event.shiftKey || event.ctrlKey || event.metaKey
+    const commandSelection = this.commandSelection
     const target =
-      (toggle ? this.findGrip(pointer.screenPoint) : null) ??
-      this.findHitTarget(pointer.point)
+      (toggle && !commandSelection
+        ? this.findGrip(pointer.screenPoint)
+        : null) ?? this.findHitTarget(pointer.point)
     if (target === null) {
-      if (this.clearSelectionOnBlankClick && this.selection.size > 0)
+      if (
+        !commandSelection &&
+        this.clearSelectionOnBlankClick &&
+        this.selection.size > 0
+      )
         this.updateSelection(new Set(), event)
       return
     }
@@ -4982,12 +5080,15 @@ export class CadCanvas {
       affectedIds: [...unitIds],
     })
     if (clickEvent.defaultPrevented) return
-    const next = selectionAfterClickUnits(
-      [...this.selection],
-      unitIds,
-      toggle,
-      this.selectionMode === 'multiple',
-    )
+    const next =
+      commandSelection && !toggle
+        ? [...new Set([...this.selection, ...unitIds])]
+        : selectionAfterClickUnits(
+            [...this.selection],
+            unitIds,
+            toggle,
+            commandSelection || this.selectionMode === 'multiple',
+          )
     this.updateSelection(new Set(next), event)
   }
 
@@ -5058,14 +5159,23 @@ export class CadCanvas {
   }
 
   private readonly onKeyDown = (event: KeyboardEvent): void => {
+    const path = event.composedPath?.()
+    const draftingKey = event.key === 'F3' || event.key === 'F8'
+    const inCommandPanel =
+      draftingKey &&
+      path?.includes(this.root) &&
+      path.some(
+        (target) =>
+          target instanceof HTMLElement &&
+          target.classList.contains('cad-create-panel'),
+      )
     if (
-      event
-        .composedPath?.()
-        .some(
-          (target) =>
-            target instanceof HTMLElement &&
-            target.classList.contains('cad-workbench-chrome'),
-        )
+      !inCommandPanel &&
+      path?.some(
+        (target) =>
+          target instanceof HTMLElement &&
+          target.classList.contains('cad-workbench-chrome'),
+      )
     )
       return
     const gesture = this.gesture
@@ -5084,13 +5194,13 @@ export class CadCanvas {
     }
     if (
       !this.destroyed &&
-      (event.key === 'F3' || event.key === 'F8') &&
+      draftingKey &&
       !event.defaultPrevented &&
       !event.isComposing &&
       !event.ctrlKey &&
       !event.metaKey &&
       !event.altKey &&
-      !isEditableTarget(event.target)
+      (inCommandPanel || !isEditableTarget(event.target))
     ) {
       event.preventDefault()
       if (!event.repeat) {
