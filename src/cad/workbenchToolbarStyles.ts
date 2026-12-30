@@ -142,7 +142,7 @@ export const cadWorkbenchToolbarStyles = `
 .cad-workbench-shell > [data-cad-modifying],
 .cad-workbench-shell > [data-cad-modifying] :where(canvas) { cursor: crosshair !important; }
 .cad-create-preview {
-  grid-area: 3 / 1;
+  grid-area: 3 / var(--cad-drawing-column);
   inline-size: 100%;
   block-size: 100%;
   min-inline-size: 0;
@@ -154,7 +154,7 @@ export const cadWorkbenchToolbarStyles = `
   fill: none;
 }
 .cad-create-panel {
-  grid-area: 3 / 1;
+  grid-area: 3 / var(--cad-drawing-column);
   align-self: start;
   justify-self: end;
   box-sizing: border-box;

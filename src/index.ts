@@ -1,4 +1,13 @@
 export { CadCanvas } from './cad/CadCanvas'
+export type {
+  CadCanvasPersistenceOptions,
+  CadCanvasSettings,
+  CadCanvasSettingsStorage,
+} from './cad/canvasSettings'
+export type {
+  CadInspectorDockSide,
+  CadInspectorLayout,
+} from './cad/workbenchInspectorLayout'
 export type { CadWorkbenchLocale } from './cad/workbenchLocale'
 export type {
   CadWorkbenchColors,

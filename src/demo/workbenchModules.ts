@@ -5,7 +5,7 @@ export const workbenchModuleGroups = [
     modules: [
       ['ribbon', '顶部菜单栏', 'Top menu bar'],
       ['toolbar', '工具栏', 'Toolbar'],
-      ['inspector', '右侧实体详情', 'Right entity inspector'],
+      ['inspector', '属性面板', 'Properties panel'],
       ['statusBar', '底部状态栏', 'Bottom status bar'],
     ],
   },

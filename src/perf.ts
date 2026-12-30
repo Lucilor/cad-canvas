@@ -360,6 +360,7 @@ const batchInputs = {
 const interactionState: PerfInteractionState = { ...DEFAULT_INTERACTION }
 
 const canvas = new CadCanvas(canvasHost, {
+  persistence: false,
   background: '#08111b',
   defaultStyle: { strokeWidth: 1.2, opacity: 0.92 },
   viewport: INITIAL_VIEWPORT,

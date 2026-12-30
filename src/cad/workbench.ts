@@ -12,6 +12,11 @@ import {
   type CadInspectorField,
 } from './workbenchInspector'
 import {
+  mountCadInspectorLayout,
+  type CadInspectorDockSide,
+  type CadInspectorLayoutOptions,
+} from './workbenchInspectorLayout'
+import {
   mountCadInspectorTabs,
   type CadInspectorFormOptions,
   type CadInspectorTab,
@@ -34,6 +39,11 @@ import {
   createCadWorkbenchTheme,
   type CadWorkbenchTheme,
 } from './workbenchTheme'
+
+export {
+  normalizeCadInspectorLayout,
+  type CadInspectorLayout,
+} from './workbenchInspectorLayout'
 
 export type CadWorkbenchModule = 'menu' | 'toolbar' | 'inspector' | 'statusBar'
 
@@ -86,6 +96,10 @@ export interface CadWorkbench {
   setModuleVisible(module: CadWorkbenchModule, visible: boolean): void
   /** Re-read inspector fields after external extension state changes. */
   refreshInspector(): void
+  /** Dock the inspector on the selected side. Has no effect when disabled. */
+  dockInspector(side: CadInspectorDockSide): void
+  /** Restore the inspector's default right-docked position and size. */
+  resetInspectorLayout(): void
 }
 
 export function mountCadWorkbench(
@@ -95,6 +109,11 @@ export function mountCadWorkbench(
   getBounds: () => CadBounds | null,
   options: CadWorkbenchOptions,
   drafting: import('./workbenchCreate').CadCreateDrafting,
+  settings?: {
+    inspectorLayout?: CadInspectorLayoutOptions
+    onLocaleChange?: (locale: CadWorkbenchLocale) => void
+    onThemeChange?: (theme: CadWorkbenchTheme) => void
+  },
 ): CadWorkbench & { destroy(): void } {
   let locale = resolveCadWorkbenchLocale(options.locale)
   const commonColors = normalizeCommonColors(options.commonColors)
@@ -138,16 +157,8 @@ export function mountCadWorkbench(
   const toolbar = document.createElement('div')
   const inspector = document.createElement('aside')
   inspector.className = 'cad-workbench-inspector'
-  const inspectorTabs = isModuleEnabled('inspector')
-    ? mountCadInspectorTabs(
-        inspector,
-        canvas,
-        scheduleInspector,
-        getBounds,
-        report,
-        commonColors,
-      )
-    : undefined
+  let inspectorLayout: ReturnType<typeof mountCadInspectorLayout> | undefined
+  let inspectorTabs: ReturnType<typeof mountCadInspectorTabs> | undefined
   const status = document.createElement('wa-callout')
   status.variant = 'danger'
   status.size = 's'
@@ -209,6 +220,7 @@ export function mountCadWorkbench(
     const messages = workbenchMessages[locale]
     html.dom.lang = locale
     menu.setAttribute('aria-label', messages.commands)
+    inspectorLayout?.setLocale(locale)
     inspectorTabs?.setLocale(locale)
     dismiss.textContent = messages.dismiss
     summary.textContent = messages.error
@@ -294,6 +306,7 @@ export function mountCadWorkbench(
     } else if (module === 'inspector') {
       inspector.hidden = !visible
       shell.toggleAttribute('data-inspector-visible', visible)
+      inspectorLayout?.setVisible(visible)
       if (visible) scheduleInspector()
     } else {
       if (visible && !bottomBar) {
@@ -317,6 +330,7 @@ export function mountCadWorkbench(
     destroyed = true
     chromeSize.disconnect()
     if (chromeSizeFrame !== undefined) cancelAnimationFrame(chromeSizeFrame)
+    inspectorLayout?.destroy()
     bottomBar?.destroy()
     mountedMenu?.destroy()
     mountedToolbar?.destroy()
@@ -324,6 +338,22 @@ export function mountCadWorkbench(
     leafer.destroy(true)
   }
   try {
+    if (isModuleEnabled('inspector')) {
+      inspectorLayout = mountCadInspectorLayout(
+        shell,
+        host,
+        inspector,
+        settings?.inspectorLayout,
+      )
+      inspectorTabs = mountCadInspectorTabs(
+        inspectorLayout.body,
+        canvas,
+        scheduleInspector,
+        getBounds,
+        report,
+        commonColors,
+      )
+    }
     setTheme(options.theme)
     updateLanguageLabels()
     for (const [module, config] of modules) {
@@ -346,7 +376,9 @@ export function mountCadWorkbench(
   return {
     getTheme: theme.getTheme,
     setTheme(next) {
-      if (!destroyed) setTheme(next)
+      if (destroyed) return
+      setTheme(next)
+      settings?.onThemeChange?.(theme.getTheme())
     },
     getLocale: () => locale,
     setLocale(next) {
@@ -379,6 +411,7 @@ export function mountCadWorkbench(
       }
       forceInspector = true
       scheduleInspector()
+      settings?.onLocaleChange?.(locale)
     },
     isModuleEnabled: (module) => !destroyed && isModuleEnabled(module),
     isModuleVisible: (module) => !destroyed && !elements[module].hidden,
@@ -390,6 +423,12 @@ export function mountCadWorkbench(
     refreshInspector() {
       forceInspector = true
       scheduleInspector()
+    },
+    dockInspector(side) {
+      if (!destroyed) inspectorLayout?.dock(side)
+    },
+    resetInspectorLayout() {
+      if (!destroyed) inspectorLayout?.reset()
     },
     destroy,
   }

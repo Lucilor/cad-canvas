@@ -511,12 +511,13 @@ canvas.workbench?.setLocale('en')
 
 - 内置分组 ID 为 `file`、`edit`、`view`、`drafting`。用相同分组 ID 追加操作，或创建新分组。`items` 支持动作、`{ type: 'separator' }` 分隔线和 `{ type: 'submenu', id, label, items }` 级联子菜单，例如「查看 → 缩放」。动作和子菜单可用 `icon` 指定内置图标。`CAD_WORKBENCH_MENU_IDS` 包含内置条目 ID；`menuOverrides` 可以更换标签、启用条件或动作回调，也可设为 `false` 隐藏条目。覆盖只作用于顶部菜单，不会改写同类操作的快捷键或右键菜单。
 - 属性栏包含「图纸属性」「实体属性」「图层属性」三个标签页，默认打开实体属性。图纸页显示只读的画布 ID 和可见图形包围盒宽 × 高，以及可编辑的名字（存入 `document.properties.name`）。图层页可编辑名称、颜色、可见性和锁定状态；图层 ID 和默认图层 `0` 的名称只读。单选实体时会定位到它所在的图层。
+- 属性栏默认停靠在右侧。点击标题栏的 `⇤` 或 `⇥` 可停靠在左侧或右侧；拖动标题可使面板浮动，拖动右下角可调整宽高。手柄支持方向键（按住 `Shift` 可加大步长），点击手柄也可打开方向按钮。停靠侧会随画布设置保存；可用 `canvas.workbench?.dockInspector('left')` 编程切换，或用 `resetInspectorLayout()` 恢复默认的右侧停靠。
 - 内置文本字段按 Enter 或失去焦点时保存；下拉选择和复选框在值改变时保存。不再根据图纸或图层的自定义数据自动生成字段，也不再显示图层 JSON 编辑框；自定义数据仍保留在 CAD 文档中。
 - 点击实体或图层的颜色字段可打开选择器，按「常用颜色」「索引颜色（ACI 1–255）」「真彩颜色（RGB）」选择，再点「应用」保存。实体还可选择「默认」「随图层」「随块」。`ui.commonColors` 可替换常用色板，接受 ACI 编号、`#RGB` / `#RRGGBB` 或 `{ r, g, b }`；传 `[]` 可清空常用色板，不影响另外两种模式。相同外观的 ACI 和 RGB 会保留各自的数据类型。
 - 实体属性页在单选时直接显示属性；多选时在顶部显示选中数量，按选择顺序列出默认折叠的实体。可同时展开多个实体，并分别编辑。自定义 `render` 返回原生 HTML 元素，或返回 `null` 不显示。`update` 基于当前实体快照写回，并检查对应实体是否仍被选中。扩展状态不属于 CAD 数据时，可调用 `canvas.workbench?.refreshInspector()` 刷新表单。
 - 底部状态栏依次显示指针 CAD 坐标、单选/多选开关、可见图纸大小、适应视图与缩放控件。图纸大小是与 `fitToView()` 一致的可见实体几何包围盒宽 × 高，以图纸单位而非屏幕像素表示；无可见实体时显示占位符。
 - `ui.modules` 为 `menu`、`inspector`、`statusBar` 分别设置 `enabled`（是否启用）和 `visible`（初始是否显示），两者默认均为 `true`。旧的布尔写法只设置初始显示状态，`false` 等同于 `{ visible: false }`。已启用的属性栏和底部状态栏可在「查看」菜单中勾选或取消；`enabled: false` 的模块不挂载，也不提供对应选项。
-- `isModuleEnabled()` 查询模块是否启用，`isModuleVisible()` 查询当前是否显示。`setModuleVisible(module, visible)` 只改变已启用模块的显示状态；实际变化时触发 `ui.onModuleVisibilityChange(module, visible)`。包本身不持久化；演示页会记住通过「查看」或「界面设置」做出的选择。工作台随 `canvas.destroy()` 一同销毁。
+- `isModuleEnabled()` 查询模块是否启用，`isModuleVisible()` 查询当前是否显示。`setModuleVisible(module, visible)` 只改变已启用模块的显示状态；实际变化时触发 `ui.onModuleVisibilityChange(module, visible)`。模块显示状态默认按下文的画布设置保存。工作台随 `canvas.destroy()` 一同销毁。
 - `ui.locale` 支持 `en`（包的默认值）和 `zh-CN`（简体中文）。可通过 `canvas.workbench?.getLocale()` 读取，或用 `setLocale()` 即时切换，不必重建画布。切换会重新渲染详情表单，请先提交需要保留的修改。自定义菜单标签和详情表单可从回调参数中读取 `locale`；图层名、实体文本等图纸数据不会被翻译。演示页默认使用简体中文，可在「界面设置 → 语言」中切换，并记住所选语言。
 
 ### 获取模块元素与添加属性表单
@@ -578,6 +579,30 @@ canvas.workbench?.setTheme() // 恢复默认配色
 
 `CadWorkbenchColors` 支持菜单、属性栏、状态栏、表单、提示消息及文字、边框、强调色等颜色项。`getTheme()` 返回当前配置的副本；`setTheme()` 替换整套配置，不重建画布，也不改变图纸背景、实体颜色或导出内容。演示页的「界面设置」可切换深浅色、调整强调色，并记住选择。
 
+### 画布设置持久化
+
+画布默认把修改过的设置保存到宿主窗口的 `localStorage`：背景、颜色反转、默认和交互状态样式、线宽、交互开关、选择模式、绘图辅助，以及内置工作台的模块显示状态、语言、配色和属性栏位置与尺寸。重建画布时，已保存的字段优先于构造选项；未保存的字段仍使用构造选项。图纸内容、当前选中的实体和视口不属于这些设置。浏览器存储不可用或读取到无效数据时，画布仍可使用。
+
+默认存储键依次使用构造时显式传入的画布 `id`、宿主元素的 `id`，两者都没有时使用共享键。页面中有多个画布且需要分别保存时，为它们设置不同的 `persistence.key`（或者不同的画布或宿主 `id`）。传 `persistence: false` 可关闭读写；`clone()` 不读取或写入设置存储。
+
+```ts
+import { CadCanvas, type CadCanvasSettings } from '@lucilor/cad-canvas'
+
+const preferences = new Map<string, CadCanvasSettings>()
+const canvas = new CadCanvas(host, {
+  ui: true,
+  persistence: {
+    key: 'my-editor:canvas',
+    storage: {
+      load: (key) => preferences.get(key),
+      save: (key, settings) => { preferences.set(key, settings) },
+    },
+  },
+})
+```
+
+`storage` 是可选的同步适配器：`load(key)` 返回已解析的设置（没有时返回 `undefined` 或 `null`），`save(key, settings)` 接收可序列化的独立快照。只指定 `key` 时仍使用 `localStorage`。适配器的读写异常不会中断画布操作。
+
 ## API
 
 ```ts
@@ -585,6 +610,7 @@ new CadCanvas(container: HTMLElement, options?: CadCanvasOptions)
 
 interface CadCanvasOptions {
   ui?: boolean | CadWorkbenchOptions // 可选内置工作台，默认关闭
+  persistence?: false | CadCanvasPersistenceOptions // 默认使用 localStorage
   id?: string // 画布 id；任意非空字符串，省略时自动生成 UUID
   documentProperties?: CadDocumentProperties // 自定义文档属性，与内置字段隔离
   entities?: readonly CadEntityInput[]
@@ -660,7 +686,7 @@ interface CadImageEncodeOptions extends CadImageExportOptions {
 - **`getDraftingOptions()` / `setDraftingOptions({ objectSnapEnabled?, orthoEnabled? })`**：一次性读取或更新两个绘图辅助状态；`getDraftingOptions()` 返回 `{ objectSnapEnabled, orthoEnabled }` 快照，`setDraftingOptions()` 省略的字段保持当前值，实际变化时派发 `draftingChange`（`originalEvent: null`）。传入非对象抛 `TypeError`。
 - **`findObjectSnaps(entities, point, tolerance)`**：纯函数形式的对象捕捉查询，返回按距离稳定排序的 `{ point, kind }[]`。`entities` 接受可见、静止的实体或实体数据；`tolerance` 是 CAD 单位、必须为非负有限数。它不知道选择或拖动单元，画布在夹点拖动时会自动过滤掉受影响单元、隐藏实体与隐藏图层。
 - **`getSelectedIds()` / `setSelectedIds(ids)` / `clearSelection()`**：读取按选择顺序排列的 id，或编程设置/清空选择。选中任一成员时会自动扩展到整个编组或块实例；未知 id 抛 `RangeError`。编程设置和组织操作引起的选择变化也会触发 `selectionChange`，其 `originalEvent` 为 `null`。
-- **`getSelectionMode()` / `setSelectionMode(mode)`**：读取或切换指针选择模式，默认 `'single'`。`'multiple'` 下普通单击和框选会把新命中的实体单元加入当前选择，`Shift`/`Ctrl`/`Cmd` 仍切换单元、`Alt` 仍从框选中减选；切换模式不会改写当前选择。构造选项 `selectionMode` 与 `setSelectionMode()` 只接受 `'single'` 和 `'multiple'`，其他值抛 `TypeError`；实际变化时派发 `selectionModeChange`，同值设置不派发。该模式是会话内的画布状态，不写入文档，克隆时按当前值复制。
+- **`getSelectionMode()` / `setSelectionMode(mode)`**：读取或切换指针选择模式，默认 `'single'`。`'multiple'` 下普通单击和框选会把新命中的实体单元加入当前选择，`Shift`/`Ctrl`/`Cmd` 仍切换单元、`Alt` 仍从框选中减选；切换模式不会改写当前选择。构造选项 `selectionMode` 与 `setSelectionMode()` 只接受 `'single'` 和 `'multiple'`，其他值抛 `TypeError`；实际变化时派发 `selectionModeChange`，同值设置不派发。该模式默认作为画布设置保存，不写入文档，克隆时按当前值复制。
 - **`on(type, listener)` / `once(type, listener)` / `off(type, listener?)` / `emit(type, payload?)`**：订阅、一次性订阅、移除监听器或派发自定义事件。`on()` / `once()` 返回幂等的取消订阅函数；`off(type)` 移除该类型的全部监听器，省略 `listener` 时不会报错。`destroy()` 之后不能再订阅或派发，也不能调用状态或绘制方法（`off()` 仍可安全调用）。详见“事件 API 与自定义事件”。
 - **`getViewport()` / `setViewport(viewport)`**：读取实时视口（包含用户平移、缩放的结果），或跳转到指定视口。
 - **`fitToView(padding = 32)`**：按可见实体的 CAD 包围盒等比适配，`padding` 为画布边缘的内边距（CSS 像素）；没有可见实体时保持当前视口不变。
@@ -877,7 +903,7 @@ unsubscribe()
 - **对象捕捉**：默认关闭；`setObjectSnapEnabled(true)` 或 `F3` 开启后，夹点会在 10 CSS 像素等价 CAD 容差内查找最近的静止特征点。支持 `endpoint`（线端、折线/样条端点、圆弧端点）、`midpoint`（线段、折线边、圆弧中点等）、`intersection`（可见线边与圆弧/圆之间的真实交点，不把相邻边共用的顶点当作独立交点）、`center`（圆心、圆弧/椭圆中心）、`quadrant`（圆/椭圆/圆弧的四象限点）、`insertion`（文本插入点）、`node`（样条节点、标注节点）。可见且未隐藏的实体才会提供捕捉点；正在拖动的整个单元被排除，所以不会吸附到自身或随本次拖动移动的同伴。`findObjectSnaps()` 是不会自动过滤这些状态的纯查询函数。
 - **正交**：默认关闭；`setOrthoEnabled(true)` 或 `F8` 开启后，整体平移以起始夹点为基准约束位移方向；拉伸端点也把自由端点约束在穿过起始夹点的水平或垂直轴上，因此线段会保持水平或垂直而不是保持原斜率。未约束的端点相对起始夹点的 `|dx|`、`|dy|` 决定主轴，相等时选择水平轴。精确捕捉优先：开启捕捉且容差内有候选点时直接吸附到该点；没有合适候选才沿起始夹点的 CAD X/Y 主轴约束落点。
 - **临时 `Shift`**：夹点手势进行时按住 `Shift` 会临时启用正交，松开后恢复为 `F8` 的持久设置——`F8` 已开启时松开仍保持正交；`getOrthoEnabled()` 和 `draftingChange` 只反映持久设置。指针按下时携带的 `Shift` 以及拖动中的按键/松开都会更新当前约束，无需移动指针。选择与框选中的修饰键语义不受影响。
-- **键盘与 API**：`F3` / `F8` 由画布窗口级键盘处理，在夹点拖动中也可切换；正在输入法组合、事件已 `preventDefault()`、带 `Ctrl`/`Meta`/`Alt`、焦点位于输入框/文本域/下拉框/可编辑元素、按键自动重复或画布已销毁时不处理。实际切换会阻止 `F3`/`F8` 的默认行为并派发 `draftingChange`，其 `originalEvent` 为对应的 `KeyboardEvent`；`setObjectSnapEnabled()` / `setOrthoEnabled()` 用相同载荷但 `originalEvent: null`，同值设置不派发事件。布尔参数非法时抛 `TypeError`。这两个模式是会话内的画布状态，不写入文档快照，克隆时恢复为关闭。
+- **键盘与 API**：`F3` / `F8` 由画布窗口级键盘处理，在夹点拖动中也可切换；正在输入法组合、事件已 `preventDefault()`、带 `Ctrl`/`Meta`/`Alt`、焦点位于输入框/文本域/下拉框/可编辑元素、按键自动重复或画布已销毁时不处理。实际切换会阻止 `F3`/`F8` 的默认行为并派发 `draftingChange`，其 `originalEvent` 为对应的 `KeyboardEvent`；`setObjectSnapEnabled()` / `setOrthoEnabled()` 用相同载荷但 `originalEvent: null`，同值设置不派发事件。布尔参数非法时抛 `TypeError`。这两个模式默认作为画布设置保存，不写入文档快照，克隆时恢复为关闭。
 
 #### 事件 API 与自定义事件
 

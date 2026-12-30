@@ -4,18 +4,26 @@ export const cadWorkbenchStyles = `
   --cad-toolbar-height: 0px;
   --cad-status-height: 0px;
   --cad-inspector-width: 0px;
+  --cad-workbench-columns: minmax(0, 1fr) var(--cad-inspector-width);
+  --cad-drawing-column: 1;
+  --cad-inspector-column: 2;
   position: relative;
   width: 100%;
   height: 100%;
   display: grid;
-  grid-template: var(--cad-menu-height) var(--cad-toolbar-height) minmax(0, 1fr) var(--cad-status-height) / minmax(0, 1fr) var(--cad-inspector-width);
+  grid-template: var(--cad-menu-height) var(--cad-toolbar-height) minmax(0, 1fr) var(--cad-status-height) / var(--cad-workbench-columns);
   isolation: isolate;
 }
 .cad-workbench-shell[data-menu-visible] { --cad-menu-height: var(--cad-measured-menu-height, var(--cad-workbench-menu-height, 36px)); }
 .cad-workbench-shell[data-toolbar-visible] { --cad-toolbar-height: var(--cad-measured-toolbar-height, 84px); }
 .cad-workbench-shell[data-status-bar-visible] { --cad-status-height: var(--cad-measured-status-height, var(--cad-workbench-status-height, 34px)); }
-.cad-workbench-shell[data-inspector-visible] { --cad-inspector-width: var(--cad-workbench-inspector-width, min(48%, 300px)); }
-.cad-workbench-shell > [data-cad-canvas] { grid-area: 3 / 1; min-width: 0; min-height: 0; }
+.cad-workbench-shell[data-inspector-visible]:not([data-inspector-floating]) { --cad-inspector-width: var(--cad-workbench-inspector-width, min(48%, 300px)); }
+.cad-workbench-shell[data-inspector-visible][data-inspector-dock-left] {
+  --cad-workbench-columns: var(--cad-inspector-width) minmax(0, 1fr);
+  --cad-drawing-column: 2;
+  --cad-inspector-column: 1;
+}
+.cad-workbench-shell > [data-cad-canvas] { grid-area: 3 / var(--cad-drawing-column); min-width: 0; min-height: 0; }
 /* The inner drawing surface is a programmatic focus target, not a Tab stop. */
 .cad-workbench-shell > [data-cad-canvas][tabindex="-1"]:focus { outline: none; }
 .cad-workbench-shell > .cad-workbench-overlay {
@@ -36,7 +44,7 @@ export const cadWorkbenchStyles = `
   width: 100%;
   height: 100%;
   display: grid;
-  grid-template: var(--cad-menu-height) var(--cad-toolbar-height) minmax(0, 1fr) var(--cad-status-height) / minmax(0, 1fr) var(--cad-inspector-width);
+  grid-template: var(--cad-menu-height) var(--cad-toolbar-height) minmax(0, 1fr) var(--cad-status-height) / var(--cad-workbench-columns);
   color: var(--cad-ui-fg);
   font: 14px/1.4 var(--wa-font-family-body, system-ui, sans-serif);
 }
@@ -71,7 +79,7 @@ export const cadWorkbenchStyles = `
 .cad-workbench-chrome > nav {
   --cad-module-highlight: var(--cad-workbench-menu-hover, var(--cad-ui-highlight));
   position: relative;
-  z-index: 1;
+  z-index: 2;
   grid-area: 1 / 1 / 2 / 3;
   display: flex;
   flex-wrap: wrap;
@@ -136,17 +144,95 @@ export const cadWorkbenchStyles = `
 .cad-workbench-lineweight-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
 .cad-workbench-inspector {
   --cad-module-highlight: var(--cad-workbench-inspector-hover, var(--cad-ui-highlight));
-  grid-area: 3 / 2;
+  box-sizing: border-box;
+  grid-area: 3 / var(--cad-inspector-column);
+  display: flex;
+  flex-direction: column;
   min-width: 0;
-  overflow: auto;
-  overscroll-behavior: contain;
-  touch-action: pan-y;
+  min-height: 0;
+  overflow: hidden;
   pointer-events: auto;
   background: var(--cad-workbench-inspector-background, var(--cad-ui-bg));
   border-inline-start: 1px solid var(--cad-ui-line);
-  padding: 12px;
   overflow-wrap: anywhere;
   user-select: text;
+}
+.cad-workbench-shell[data-inspector-dock-left] .cad-workbench-inspector {
+  border-inline-start: 0;
+  border-inline-end: 1px solid var(--cad-ui-line);
+}
+.cad-workbench-shell[data-inspector-floating] .cad-workbench-inspector {
+  position: absolute;
+  grid-area: auto;
+  z-index: 1;
+  border: 1px solid var(--cad-ui-line);
+  border-radius: var(--wa-border-radius-m);
+  box-shadow: var(--wa-shadow-l);
+}
+.cad-inspector-layout-header,
+.cad-inspector-layout-footer,
+.cad-inspector-layout-controls {
+  display: flex;
+  align-items: center;
+  flex: 0 0 auto;
+  gap: 2px;
+  padding-inline: 4px;
+}
+.cad-inspector-layout-header { border-block-end: 1px solid var(--cad-ui-line); }
+.cad-inspector-layout-footer { justify-content: end; border-block-start: 1px solid var(--cad-ui-line); }
+.cad-inspector-layout-controls { border-block-end: 1px solid var(--cad-ui-line); }
+.cad-workbench-inspector :is(.cad-inspector-move, .cad-inspector-resize) {
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.cad-workbench-inspector .cad-inspector-move {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: start;
+  font-weight: 600;
+  cursor: grab;
+}
+.cad-workbench-inspector .cad-inspector-move::before {
+  content: '';
+  display: inline-block;
+  width: 8px;
+  height: 12px;
+  margin-inline-end: 8px;
+  vertical-align: -.05em;
+  background: radial-gradient(circle, currentColor 1px, transparent 1.25px) 0 0 / 4px 4px;
+  opacity: .6;
+}
+.cad-workbench-inspector .cad-inspector-resize { cursor: nwse-resize; }
+.cad-workbench-inspector .cad-inspector-dock[aria-pressed="true"] { background: var(--cad-module-highlight); }
+.cad-workbench-inspector[data-inspector-gesture="move"] .cad-inspector-move { cursor: grabbing; }
+.cad-workbench-inspector :is(.cad-inspector-move, .cad-inspector-resize, .cad-inspector-dock, .cad-inspector-layout-arrow) {
+  min-height: 28px;
+  margin-block: 2px;
+}
+.cad-workbench-inspector :is(.cad-inspector-move, .cad-inspector-resize, .cad-inspector-dock, .cad-inspector-layout-arrow):focus-visible {
+  outline-offset: -2px;
+}
+.cad-inspector-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 12px;
+}
+.cad-inspector-layout-live {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+@media (pointer: coarse) {
+  .cad-workbench-inspector :is(.cad-inspector-move, .cad-inspector-resize, .cad-inspector-dock, .cad-inspector-layout-arrow) { min-height: 40px; }
+  .cad-workbench-inspector :is(.cad-inspector-resize, .cad-inspector-dock, .cad-inspector-layout-arrow) { min-width: 40px; }
 }
 .cad-inspector-tabs {
   --track-color: var(--cad-ui-line);

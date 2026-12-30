@@ -147,6 +147,7 @@ export interface CadDemoState {
 
 export interface CadDemoModel extends CadDemoState {
   hostRef: RefObject<HTMLDivElement | null>
+  resetInspectorLayout(): void
   actions: CadDemoActions | null
 }
 
@@ -235,6 +236,7 @@ export function useCadDemo(
     let canvas: CadCanvas
     try {
       canvas = new CadCanvas(container, {
+        persistence: { key: 'cadcanvas:demo-settings:v1' },
         entities,
         layers: demoCadLayers,
         documentProperties: demoDocumentProperties,
@@ -1446,6 +1448,8 @@ export function useCadDemo(
 
   return {
     hostRef,
+    resetInspectorLayout: () =>
+      canvasRef.current?.workbench?.resetInspectorLayout(),
     actions,
     errorMessage,
     layers,

@@ -80,7 +80,10 @@ export function App() {
           theme={theme}
           onSetTheme={setTheme}
           onSetModule={setModule}
-          onResetModules={() => setModules(defaultWorkbenchModules)}
+          onResetModules={() => {
+            demo.resetInspectorLayout()
+            setModules(defaultWorkbenchModules)
+          }}
         />
         <main
           className="workbench-main"

@@ -50,6 +50,11 @@ import {
 import { createCadUuid, readCadCloneOptions, readCadId } from './ids'
 import { CadDocumentError } from './errors'
 import { CadEventEmitter } from './events'
+import {
+  createCadSettingsPersistence,
+  readLineWeightSettings,
+  restoreWorkbenchOptions,
+} from './canvasSettings'
 import { mountCadWorkbench, type CadWorkbench } from './workbench'
 import {
   cloneInteractionConfig,
@@ -693,41 +698,7 @@ function cloneStateStyles(styles: CadStateStyles): CadStateStyles {
   return copy
 }
 
-const defaultLineWeightSettings: CadLineWeightSettings = {
-  visible: false,
-  defaultLayerWeight: 0.25,
-  scale: 1,
-}
-
 const lineDashes = { Dashed: [8, 4], Dotted: [1, 4], DashDot: [8, 4, 1, 4] }
-
-function readLineWeightSettings(
-  update: unknown,
-  current = defaultLineWeightSettings,
-): CadLineWeightSettings {
-  if (!isRecord(update))
-    throw new TypeError('Lineweight settings must be an object')
-  const {
-    visible = current.visible,
-    defaultLayerWeight = current.defaultLayerWeight,
-    scale = current.scale,
-  } = update
-  if (typeof visible !== 'boolean')
-    throw new TypeError('Lineweight visibility must be a boolean')
-  if (
-    typeof defaultLayerWeight !== 'number' ||
-    !Number.isFinite(defaultLayerWeight) ||
-    defaultLayerWeight < 0
-  ) {
-    throw new RangeError(
-      'Default layer lineweight must be finite and non-negative',
-    )
-  }
-  if (typeof scale !== 'number' || !Number.isFinite(scale) || scale <= 0) {
-    throw new RangeError('Lineweight scale must be finite and positive')
-  }
-  return { visible, defaultLayerWeight, scale }
-}
 
 function resolveLineProperty<T extends string | number>(
   value: T | 'ByLayer' | 'ByBlock' | undefined,
@@ -858,6 +829,7 @@ export class CadCanvas {
   private readonly host: HTMLDivElement
   private readonly root: HTMLDivElement
   private readonly workbenchMount?: ReturnType<typeof mountCadWorkbench>
+  private readonly persistence: ReturnType<typeof createCadSettingsPersistence>
   private readonly leafer: Leafer
   private readonly viewportLayer: Group
   private readonly worldLayer: Group
@@ -941,6 +913,12 @@ export class CadCanvas {
       options.id === undefined
         ? createCadUuid()
         : readCadId(options.id, 'CadCanvas id')
+    this.persistence = createCadSettingsPersistence(
+      container,
+      options.id === undefined ? undefined : id,
+      options.persistence,
+    )
+    const saved = this.persistence?.initial
     const documentProperties = cloneCadProperties(
       options.documentProperties ?? {},
       'document properties',
@@ -953,7 +931,10 @@ export class CadCanvas {
         : options.lineWeightSettings,
     )
     const stateStyles = validateStateStyles(options.stateStyles)
-    const interaction = validateInteractionOptions(options.interaction)
+    const configuredInteraction = validateInteractionOptions(
+      options.interaction,
+    )
+    const interaction = saved?.interaction ?? configuredInteraction
     const selectionMode =
       options.selectionMode === undefined
         ? 'single'
@@ -995,6 +976,9 @@ export class CadCanvas {
       this.objectSnapEnabled = objectSnapEnabled === true
       this.orthoEnabled = orthoEnabled === true
     }
+    this.objectSnapEnabled =
+      saved?.drafting?.objectSnapEnabled ?? this.objectSnapEnabled
+    this.orthoEnabled = saved?.drafting?.orthoEnabled ?? this.orthoEnabled
     for (const action of createCadBuiltInActions()) {
       this.actionRegistry.register(action)
     }
@@ -1020,6 +1004,18 @@ export class CadCanvas {
     )
     const entities = organization.entities
 
+    const restoredBackground = saved?.background ?? background
+    const restoredBackgroundRgb =
+      saved?.background === undefined
+        ? backgroundRgb
+        : parseCssColor(restoredBackground)
+    const restoredAutoInvertColor =
+      saved?.autoInvertColor === undefined && saved?.background === undefined
+        ? autoInvertColor
+        : validateAutoInvertColor(
+            saved.autoInvertColor ?? autoInvertColor.option,
+            restoredBackgroundRgb,
+          )
     const host = document.createElement('div')
     host.dataset.cadCanvas = 'true'
     host.style.position = 'relative'
@@ -1028,7 +1024,7 @@ export class CadCanvas {
     host.style.overflow = 'hidden'
     host.style.userSelect = 'none'
     host.style.touchAction = 'none'
-    host.style.backgroundColor = background
+    host.style.backgroundColor = restoredBackground
 
     const hasUi = ui === true || (ui !== undefined && ui !== false)
     const root = hasUi ? document.createElement('div') : host
@@ -1047,7 +1043,7 @@ export class CadCanvas {
         view: host,
         width: size.width,
         height: size.height,
-        fill: background,
+        fill: restoredBackground,
         type: 'design',
         zoom: {
           min: MIN_CAD_ZOOM,
@@ -1088,15 +1084,15 @@ export class CadCanvas {
     this.bindIdentityListeners(entities)
     this.layers = layers
     this.blockReferences = new Map(organization.blockInstances)
-    this.defaultStyle = defaultStyle
-    this.lineWeightSettings = lineWeightSettings
-    this.stateStyles = stateStyles
-    this.autoInvertColor = autoInvertColor.option
-    this.autoInvertReferenceRgb = autoInvertColor.referenceRgb
-    this.autoInvertThreshold = autoInvertColor.threshold
-    this.backgroundRgb = backgroundRgb
+    this.defaultStyle = saved?.defaultStyle ?? defaultStyle
+    this.lineWeightSettings = saved?.lineWeightSettings ?? lineWeightSettings
+    this.stateStyles = saved?.stateStyles ?? stateStyles
+    this.autoInvertColor = restoredAutoInvertColor.option
+    this.autoInvertReferenceRgb = restoredAutoInvertColor.referenceRgb
+    this.autoInvertThreshold = restoredAutoInvertColor.threshold
+    this.backgroundRgb = restoredBackgroundRgb
     this.interaction = interaction
-    this.selectionMode = selectionMode
+    this.selectionMode = saved?.selectionMode ?? selectionMode
     this.clearSelectionOnBlankClick = clearSelectionOnBlankClick ?? true
     this.eventHandlers = eventHandlers
     this.entityRenderer = entityRenderer
@@ -1124,7 +1120,7 @@ export class CadCanvas {
           host,
           this,
           () => this.getVisibleSceneBounds(),
-          ui === true ? {} : ui,
+          restoreWorkbenchOptions(ui === true ? {} : ui, this.persistence),
           {
             setCommandSelection: (active) => {
               this.commandSelection = active
@@ -1168,6 +1164,15 @@ export class CadCanvas {
               const hit = this.findHitTarget(point)
               return hit ? { id: hit.entity.id, point } : undefined
             },
+          },
+          {
+            inspectorLayout: {
+              initial: saved?.inspectorLayout,
+              onChange: (inspectorLayout) =>
+                this.persistence?.update({ inspectorLayout }),
+            },
+            onLocaleChange: (locale) => this.persistence?.update({ locale }),
+            onThemeChange: (theme) => this.persistence?.update({ theme }),
           },
         )
         this.handleHostResize()
@@ -1307,6 +1312,7 @@ export class CadCanvas {
     if (resetId) document = resetCadDocumentIds(document)
     const copy = new CadCanvas(container, {
       id: document.canvasId,
+      persistence: false,
       documentProperties: document.properties,
       // A live clone keeps rendering styles that are not in drawing files.
       entities: this.entities.map((entity, index) => ({
@@ -2256,6 +2262,7 @@ export class CadCanvas {
     const next = validateDefaultStyle(style)
     this.defaultStyle = next
     this.renderEntities()
+    this.persistence?.update({ defaultStyle: this.defaultStyle })
     this.emit('styleChange', {
       type: 'styleChange',
       defaultStyle: { ...this.defaultStyle },
@@ -2294,6 +2301,7 @@ export class CadCanvas {
       this.lineWeightSettings = previous
       throw error
     }
+    this.persistence?.update({ lineWeightSettings: next })
   }
 
   /** Replaces the canvas-level hover, selected, and dragging styles. */
@@ -2302,6 +2310,7 @@ export class CadCanvas {
     const previousStateStyles = cloneStateStyles(this.stateStyles)
     this.stateStyles = validateStateStyles(styles)
     this.renderEntities()
+    this.persistence?.update({ stateStyles: this.stateStyles })
     this.emit('styleChange', {
       type: 'styleChange',
       defaultStyle: { ...this.defaultStyle },
@@ -2358,6 +2367,7 @@ export class CadCanvas {
     if (!sameRgbColor(previousReference, this.autoInvertReferenceRgb)) {
       this.renderEntities()
     }
+    this.persistence?.update({ background })
   }
 
   /** Returns the active boolean or detailed automatic color-inversion setting. */
@@ -2386,6 +2396,7 @@ export class CadCanvas {
     this.autoInvertReferenceRgb = next.referenceRgb
     this.autoInvertThreshold = next.threshold
     this.renderEntities()
+    this.persistence?.update({ autoInvertColor: next.option })
   }
 
   /** Returns the active pointer interaction switches. */
@@ -2431,6 +2442,7 @@ export class CadCanvas {
       this.renderOverlay()
     }
     this.refreshCursor()
+    this.persistence?.update({ interaction: this.interaction })
     this.emit('interactionChange', {
       type: 'interactionChange',
       options: this.getInteractionOptions(),
@@ -2460,6 +2472,7 @@ export class CadCanvas {
     if (next === this.selectionMode) return
     const previousSelectionMode = this.selectionMode
     this.selectionMode = next
+    this.persistence?.update({ selectionMode: next })
     this.emit('selectionModeChange', {
       type: 'selectionModeChange',
       selectionMode: next,
@@ -2501,6 +2514,7 @@ export class CadCanvas {
     this.objectSnapEnabled = objectSnapEnabled
     this.orthoEnabled = orthoEnabled
     this.refreshGripDrag(originalEvent)
+    this.persistence?.update({ drafting: this.getDraftingOptions() })
     this.emit('draftingChange', {
       type: 'draftingChange',
       objectSnapEnabled,

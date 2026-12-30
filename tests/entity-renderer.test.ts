@@ -3,6 +3,7 @@ import type {
   CadAlignedDimensionData,
   CadAngularDimensionData,
   CadCanvasOptions,
+  CadCanvasSettings,
   CadEntityData,
   CadEntityRenderer,
   CadLinearDimensionData,
@@ -22,6 +23,10 @@ class FakeEventTarget {
 }
 
 class FakeHTMLElement extends FakeEventTarget {
+  id = ''
+  ownerDocument?: {
+    defaultView: { localStorage: Pick<Storage, 'getItem' | 'setItem'> }
+  }
   style: Record<string, string> = {}
   classList = {
     values: new Set<string>(),
@@ -316,6 +321,151 @@ function mount(options: CadCanvasOptions) {
   const canvas = new TestCanvas(container as unknown as HTMLElement, options)
   return { canvas, container }
 }
+
+test('canvas settings round-trip via the owning window localStorage by default', () => {
+  const entries = new Map<string, string>()
+  const ownerDocument = {
+    defaultView: {
+      localStorage: {
+        getItem: (key: string) => entries.get(key) ?? null,
+        setItem: (key: string, value: string) => {
+          entries.set(key, value)
+        },
+      },
+    },
+  }
+  const open = (id: string, options: CadCanvasOptions = {}) => {
+    const host = new FakeHTMLElement()
+    host.id = id
+    host.ownerDocument = ownerDocument
+    return new TestCanvas(host as unknown as HTMLElement, options)
+  }
+
+  const first = open('drawing-a')
+  expect(entries.size).toBe(0)
+  first.setBackground('#abc123')
+  first.setAutoInvertColor({ threshold: 2 })
+  first.setDefaultStyle({ stroke: '#123456', strokeWidth: 4 })
+  first.setStateStyles({ selected: { stroke: '#00ff00' } })
+  first.setLineWeightSettings({ visible: true, scale: 2 })
+  first.setInteractionOptions({ pan: false, zoom: false })
+  first.setDraftingOptions({ objectSnapEnabled: true, orthoEnabled: true })
+  first.setSelectionMode('multiple')
+  first.setViewport({ center: [15, 20], zoom: 3 })
+  first.setDocumentProperties({ name: 'Not a preference' })
+  first.destroy()
+
+  const viewport = { center: [5, 10] as [number, number], zoom: 2 }
+  const restored = open('drawing-a', {
+    background: '#eeeeee',
+    selectionMode: 'single',
+    viewport,
+  })
+  const snapshot = JSON.parse(
+    entries.get('cadcanvas:settings:v1:id:drawing-a')!,
+  )
+  expect(snapshot.background).toBe('#abc123')
+  expect(snapshot.viewport).toBeUndefined()
+  expect(internals(restored).host.style.backgroundColor).toBe('#abc123')
+  expect(restored.getAutoInvertColor()).toEqual({ threshold: 2 })
+  expect(restored.getDefaultStyle()).toEqual({
+    stroke: '#123456',
+    strokeWidth: 4,
+  })
+  expect(restored.getStateStyles()).toEqual({ selected: { stroke: '#00ff00' } })
+  expect(restored.getLineWeightSettings()).toEqual({
+    visible: true,
+    defaultLayerWeight: 0.25,
+    scale: 2,
+  })
+  expect(restored.getInteractionOptions()).toMatchObject({
+    pan: false,
+    zoom: false,
+  })
+  expect(restored.getDraftingOptions()).toEqual({
+    objectSnapEnabled: true,
+    orthoEnabled: true,
+  })
+  expect(restored.getSelectionMode()).toBe('multiple')
+  expect(restored.getViewport()).toEqual(viewport)
+  expect(restored.getDocumentProperties()).toEqual({})
+  restored.destroy()
+
+  const other = open('drawing-b')
+  expect(other.getSelectionMode()).toBe('single')
+  other.destroy()
+
+  const disabled = open('drawing-a', { persistence: false })
+  expect(disabled.getSelectionMode()).toBe('single')
+  disabled.setBackground('#000000')
+  disabled.destroy()
+  expect(
+    JSON.parse(entries.get('cadcanvas:settings:v1:id:drawing-a')!).background,
+  ).toBe('#abc123')
+})
+
+test('custom settings adapter receives a detached snapshot and tolerates invalid or unavailable storage', () => {
+  const calls: string[] = []
+  let lastSettings: CadCanvasSettings | undefined
+  const { canvas } = mount({
+    selectionMode: 'multiple',
+    lineWeightSettings: { scale: 3 },
+    persistence: {
+      key: 'custom',
+      storage: {
+        load(key) {
+          calls.push(`load:${key}`)
+          return {
+            version: 1,
+            defaultStyle: { stroke: '#ff0000' },
+            selectionMode: 'invalid',
+            lineWeightSettings: { scale: -5 },
+            extra: 'ignored',
+          }
+        },
+        save(key, settings) {
+          calls.push(`save:${key}`)
+          lastSettings = {
+            ...settings,
+            defaultStyle: { ...settings.defaultStyle },
+          }
+          settings.defaultStyle!.stroke = '#000000'
+          throw new Error('quota exceeded')
+        },
+      },
+    },
+  })
+  expect(calls).toEqual(['load:custom'])
+  expect(canvas.getSelectionMode()).toBe('multiple')
+  expect(canvas.getLineWeightSettings().scale).toBe(3)
+  canvas.setSelectionMode('single')
+  expect(calls).toEqual(['load:custom', 'save:custom'])
+  expect(lastSettings).toEqual({
+    version: 1,
+    selectionMode: 'single',
+    defaultStyle: { stroke: '#ff0000' },
+  })
+  expect(canvas.getDefaultStyle()).toEqual({ stroke: '#ff0000' })
+  expect(canvas.getSelectionMode()).toBe('single')
+  canvas.destroy()
+
+  const unavailable = mount({
+    persistence: {
+      storage: {
+        load() {
+          throw new Error('storage disabled')
+        },
+        save() {
+          throw new Error('storage disabled')
+        },
+      },
+    },
+  }).canvas
+  expect(unavailable.getSelectionMode()).toBe('single')
+  unavailable.setSelectionMode('multiple')
+  expect(unavailable.getSelectionMode()).toBe('multiple')
+  unavailable.destroy()
+})
 
 test('demo drawing themes recolor only seed views without editing the document', () => {
   const seed = new CadCircle({

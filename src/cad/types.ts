@@ -927,6 +927,8 @@ export type CadEntityRenderer = (
 export interface CadCanvasOptions {
   /** Enable the built-in Leafer HTML menu and inspector. Off by default. */
   ui?: boolean | import('./workbench').CadWorkbenchOptions
+  /** Remember canvas preferences in localStorage; pass false to disable, or supply an adapter. */
+  persistence?: false | import('./canvasSettings').CadCanvasPersistenceOptions
   /** Canvas id; any non-empty string is accepted. A UUID is generated when omitted. */
   id?: string
   /** JSON-only document properties, kept separate from built-in CAD fields. */
