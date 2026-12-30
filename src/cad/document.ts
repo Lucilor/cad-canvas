@@ -1,6 +1,11 @@
 import { normalizeBlockDefinition, resetCadBlockDefinitionIds } from './blocks'
 import { CadLayer } from './CadLayer'
 import { CAD_DEFAULT_ACI_COLOR, serializeCadColor } from './color'
+import {
+  CAD_STANDARD_DIMENSION_STYLE_ID,
+  normalizeCadDimensionStyles,
+  resolveCadDimensionStyle,
+} from './dimensionStyles'
 import { CadDocumentError } from './errors'
 import { createCadUuid, readCadId } from './ids'
 import { cloneCadProperties } from './json'
@@ -8,6 +13,7 @@ import type {
   CadDocument,
   CadDocumentBlockInstance,
   CadDocumentProperties,
+  CadDimensionStyleData,
   CadEntityData,
 } from './types'
 import { validateEntity } from './validators'
@@ -34,14 +40,10 @@ const entityStyleKeys = [
   'hoverStyle',
   'selectedStyle',
   'draggingStyle',
-  'dimensionLineStyle',
-  'extensionLineStyle',
-  'arrowStyle',
-  'textStyle',
 ] as const
 
-/** Drawing files ignore legacy renderer widths, even when the value is invalid. */
-function withoutPixelLineWidths(value: unknown): unknown {
+/** Drawing files ignore renderer widths, even when the value is invalid. */
+function withoutEntityPixelLineWidths(value: unknown): unknown {
   if (!isRecord(value)) return value
   const fields = Object.getOwnPropertyDescriptors(value)
   for (const key of entityStyleKeys) {
@@ -348,6 +350,8 @@ export function normalizeCadDocument(input: unknown): CadDocument {
       'blocks',
       'blockInstances',
       'entities',
+      'dimensionStyles',
+      'activeDimensionStyleId',
     ],
     'document',
     '$',
@@ -386,6 +390,49 @@ export function normalizeCadDocument(input: unknown): CadDocument {
     fail('layers must include the default layer "0"', 'layers')
   }
 
+  let dimensionStyles: Map<string, CadDimensionStyleData>
+  try {
+    dimensionStyles = normalizeCadDimensionStyles(input.dimensionStyles)
+  } catch (error) {
+    fail(
+      error instanceof Error ? error.message : 'dimension styles are invalid',
+      'dimensionStyles',
+      error,
+    )
+  }
+  const activeDimensionStyleId =
+    input.activeDimensionStyleId === undefined
+      ? CAD_STANDARD_DIMENSION_STYLE_ID
+      : typeof input.activeDimensionStyleId === 'string'
+        ? input.activeDimensionStyleId.trim()
+        : ''
+  if (!dimensionStyles.has(activeDimensionStyleId)) {
+    fail('active dimension style is not defined', 'activeDimensionStyleId')
+  }
+  const checkDimensionStyle = (entity: CadEntityData, path: string) => {
+    if (entity.type !== 'dimension') return
+    const styleId = entity.dimensionStyleId
+    const style =
+      styleId === undefined ? undefined : dimensionStyles.get(styleId)
+    if (styleId !== undefined && style === undefined) {
+      fail(
+        `dimension references unknown style "${styleId}"`,
+        `${path}.dimensionStyleId`,
+      )
+    }
+    try {
+      resolveCadDimensionStyle(entity, style)
+    } catch (error) {
+      fail(
+        error instanceof Error
+          ? error.message
+          : 'dimension style cannot be resolved',
+        `${path}.dimOverride.dimscale`,
+        error,
+      )
+    }
+  }
+
   if (input.blocks !== undefined && !Array.isArray(input.blocks)) {
     fail('blocks must be an array', 'blocks')
   }
@@ -398,7 +445,7 @@ export function normalizeCadDocument(input: unknown): CadDocument {
     try {
       block = normalizeBlockDefinition(
         Array.isArray(raw.entities)
-          ? { ...raw, entities: raw.entities.map(withoutPixelLineWidths) }
+          ? { ...raw, entities: raw.entities.map(withoutEntityPixelLineWidths) }
           : raw,
       )
     } catch (error) {
@@ -421,6 +468,7 @@ export function normalizeCadDocument(input: unknown): CadDocument {
           `${label}.entities[${entityIndex}].layer`,
         )
       }
+      checkDimensionStyle(entity, `${label}.entities[${entityIndex}]`)
     })
     blockNames.add(block.name)
     return {
@@ -441,7 +489,7 @@ export function normalizeCadDocument(input: unknown): CadDocument {
   const entities: CadEntityData[] = (input.entities ?? []).map((raw, index) => {
     const label = `entities[${index}]`
     try {
-      return validateEntity(withoutPixelLineWidths(raw), seenEntityIds)
+      return validateEntity(withoutEntityPixelLineWidths(raw), seenEntityIds)
     } catch (error) {
       fail(
         error instanceof Error ? error.message : 'entities are invalid',
@@ -458,6 +506,7 @@ export function normalizeCadDocument(input: unknown): CadDocument {
         `entities[${index}].layer`,
       )
     }
+    checkDimensionStyle(entity, `entities[${index}]`)
   })
   assertOrganization(entities, blockInstances)
 
@@ -479,6 +528,12 @@ export function normalizeCadDocument(input: unknown): CadDocument {
     blocks,
     blockInstances,
     entities: entities.map(toSerializedEntity),
+    ...(input.dimensionStyles !== undefined
+      ? { dimensionStyles: [...dimensionStyles.values()] }
+      : {}),
+    ...(input.activeDimensionStyleId !== undefined
+      ? { activeDimensionStyleId }
+      : {}),
   }
 }
 
@@ -545,6 +600,8 @@ export function resetCadDocumentIds(document: CadDocument): CadDocument {
     version: CAD_DOCUMENT_VERSION,
     canvasId: createCadUuid(undefined, source.canvasId),
     properties: source.properties,
+    dimensionStyles: source.dimensionStyles,
+    activeDimensionStyleId: source.activeDimensionStyleId,
     layers,
     blocks: source.blocks.map((block) =>
       resetCadBlockDefinitionIds(block, usedEntityIds),

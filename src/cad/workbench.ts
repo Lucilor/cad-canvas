@@ -7,6 +7,7 @@ import type { CadColorInput } from './color'
 import type { CadBounds } from './geometry'
 import { normalizeCommonColors } from './workbenchColorPicker'
 import { workbenchButton } from './workbenchControls'
+import { mountCadDimensionStyles } from './workbenchDimensionStyles'
 import {
   renderCadInspector,
   type CadInspectorField,
@@ -182,6 +183,10 @@ export function mountCadWorkbench(
   }
   html.dom.append(status)
   leafer.add(html)
+  const dimensionStyles = mountCadDimensionStyles(html.dom, canvas)
+  const openDimensionStyles = () => dimensionStyles.open(locale)
+  const openEntityDimensionStyles = (entityId: string) =>
+    dimensionStyles.open(locale, entityId)
 
   let destroyed = false
   let pending = false
@@ -233,6 +238,7 @@ export function mountCadWorkbench(
       report,
       locale,
       isModuleEnabled,
+      openDimensionStyles,
     )
   }
   function report(error: unknown) {
@@ -260,6 +266,7 @@ export function mountCadWorkbench(
               force,
               locale,
               commonColors,
+              openEntityDimensionStyles,
             )
           } catch (error) {
             fields.replaceChildren()
@@ -334,6 +341,7 @@ export function mountCadWorkbench(
     bottomBar?.destroy()
     mountedMenu?.destroy()
     mountedToolbar?.destroy()
+    dimensionStyles.close()
     for (const dispose of listeners) dispose()
     leafer.destroy(true)
   }
@@ -363,6 +371,7 @@ export function mountCadWorkbench(
       'selectionChange',
       'entitiesChange',
       'layersChange',
+      'dimensionStyleChange',
       'documentChange',
       'dragEnd',
     ] as const) {
@@ -385,6 +394,7 @@ export function mountCadWorkbench(
       if (destroyed) return
       const resolved = resolveCadWorkbenchLocale(next)
       if (resolved === locale) return
+      dimensionStyles.close()
       locale = resolved
       updateLanguageLabels()
       bottomBar?.setLocale(locale)

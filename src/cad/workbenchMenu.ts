@@ -37,6 +37,7 @@ export const CAD_WORKBENCH_MENU_IDS = {
   lineWeightSettings: 'view.lineweight-settings',
   objectSnap: 'drafting.object-snap',
   ortho: 'drafting.ortho',
+  dimensionStyles: 'drafting.dimension-styles',
 } as const
 
 /** Current state provided to dynamic item callbacks. */
@@ -120,6 +121,7 @@ interface MenuCommands {
   saveJson: () => void
   savePng: () => void
   openLineWeightSettings?: CadMenuItem['action']
+  openDimensionStyles?: CadMenuItem['action']
 }
 
 const ids = CAD_WORKBENCH_MENU_IDS
@@ -150,6 +152,7 @@ const zhCN = {
   lineWeightSettings: '线宽设置…',
   objectSnap: '对象捕捉',
   ortho: '正交模式',
+  dimensionStyles: '标注样式…',
 } satisfies Record<
   keyof typeof ids | 'file' | 'edit' | 'view' | 'drafting',
   string
@@ -348,6 +351,12 @@ function builtInMenus(
           action: ({ canvas }) =>
             canvas.setOrthoEnabled(!canvas.getOrthoEnabled()),
         },
+        { type: 'separator' },
+        {
+          id: ids.dimensionStyles,
+          label: t('dimensionStyles', 'Dimension Styles…'),
+          action: commands.openDimensionStyles ?? (() => {}),
+        },
       ],
     },
   ]
@@ -461,6 +470,7 @@ export function renderCadWorkbenchMenu(
   report: (error: unknown) => void,
   locale: CadWorkbenchLocale = 'en',
   isModuleEnabled?: (module: CadWorkbenchModule) => boolean,
+  openDimensionStyles?: () => void,
 ): { refresh(): void; destroy(): void } {
   const doc = root.ownerDocument
   const fileInput = doc.createElement('input')
@@ -654,6 +664,7 @@ export function renderCadWorkbenchMenu(
       },
       savePng: () => download(canvas.toDataURL({ type: 'image/png' }), 'png'),
       openLineWeightSettings,
+      openDimensionStyles,
     },
     locale,
     isModuleEnabled,
@@ -906,6 +917,9 @@ export function renderCadWorkbenchMenu(
       if (entry.type !== 'submenu' && entry.action === openLineWeightSettings) {
         button.setAttribute('aria-haspopup', 'dialog')
         button.setAttribute('aria-controls', settings.id)
+      }
+      if (entry.type !== 'submenu' && entry.action === openDimensionStyles) {
+        button.setAttribute('aria-haspopup', 'dialog')
       }
       const icon = doc.createElement('span')
       icon.slot = 'icon'

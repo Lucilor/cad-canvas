@@ -1,4 +1,5 @@
 import type { CadCanvas } from './CadCanvas'
+import { resolveCadDimensionStyle } from './dimensionStyles'
 import { getArcSweep, getDimensionLayout, getMTextLayout } from './geometry'
 import type { CadEntityInput, CadPoint } from './types'
 import type { CadCreateTool } from './workbenchCreateGeometry'
@@ -9,7 +10,7 @@ const DEG_TO_RAD = Math.PI / 180
 /** Draws transient geometry, leaving the SVG overlay itself to the workbench. */
 export function renderCadCreatePreview(
   svg: SVGSVGElement | SVGGElement,
-  canvas: Pick<CadCanvas, 'cadToScreen' | 'getViewport'>,
+  canvas: Pick<CadCanvas, 'cadToScreen' | 'getViewport' | 'getDimensionStyle'>,
   tool: CadCreateTool,
   points: readonly CadPoint[],
   entity: CadEntityInput | undefined,
@@ -131,18 +132,23 @@ export function renderCadCreatePreview(
       break
     }
     case 'dimension': {
-      const layout = getDimensionLayout({ ...data, id: data.id ?? '' })
+      const style =
+        data.dimensionStyleId === undefined
+          ? undefined
+          : canvas.getDimensionStyle(data.dimensionStyleId)
+      const layout = getDimensionLayout(
+        resolveCadDimensionStyle({ ...data, id: data.id ?? '' }, style),
+      )
       drawPoints(layout.dimensionLine)
       for (const line of layout.extensionLines) drawPoints(line)
       for (const arrow of layout.arrows) drawPoints(arrow.points, arrow.closed)
-      const { position, value, height, rotation, fontFamily, lineHeight } =
-        layout.text
+      const { position, value, height, rotation, lineHeight } = layout.text
       drawText(
         position,
         value,
         height,
         rotation,
-        fontFamily,
+        undefined,
         'middle',
         lineHeight,
       )

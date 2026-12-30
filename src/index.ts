@@ -55,6 +55,7 @@ export {
   parseCadDocument,
   serializeCadDocument,
 } from './cad/document'
+export { CAD_STANDARD_DIMENSION_STYLE_ID } from './cad/dimensionStyles'
 export {
   CAD_ACI_RGB,
   CAD_COLOR_BY_BLOCK,
@@ -191,13 +192,16 @@ export type {
   CadCloneOptions,
   CadEntitiesChangeEvent,
   CadCircleData,
-  CadDimensionArrow,
+  CadDimensionArrowBlock,
   CadDimensionArrowType,
   CadDimensionDataBase,
   CadDimensionData,
   CadDimensionEntity,
   CadDimensionInputData,
-  CadDimensionTextStyle,
+  CadDimensionOverride,
+  CadDimensionStyleAttributes,
+  CadDimensionStyleChangeEvent,
+  CadDimensionStyleData,
   CadDimensionType,
   CadLinearDimensionAxis,
   CadLinearDimensionData,

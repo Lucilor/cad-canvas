@@ -1,3 +1,8 @@
+import {
+  DEFAULT_DIMENSION_TEXT_HEIGHT,
+  DIMENSION_ARROW_TYPES,
+  resolveCadDimensionStyle,
+} from './dimensionStyles'
 import type {
   CadDimensionData,
   CadDimensionArrowType,
@@ -34,7 +39,7 @@ const PATH_CLOSE = 11
 
 const DEG_TO_RAD = Math.PI / 180
 const CARDINAL_ANGLES = [0, 90, 180, 270] as const
-const DEFAULT_DIMENSION_TEXT_HEIGHT = 4
+const DEFAULT_TEXT_LINE_HEIGHT = 1.2
 
 export function normalizeDegrees(angle: number): number {
   return ((angle % 360) + 360) % 360
@@ -647,7 +652,6 @@ export interface CadDimensionTextLayout {
   width: number
   unrotatedMinX: number
   unrotatedMaxY: number
-  fontFamily: string | undefined
   lineHeight: number
   corners: CadPoint[]
 }
@@ -673,13 +677,16 @@ interface LinearLayoutFrame {
 export function getDimensionLayout(
   entity: CadDimensionData,
 ): CadDimensionLayout {
-  const textHeight = entity.textStyle?.height ?? DEFAULT_DIMENSION_TEXT_HEIGHT
-  const arrowType = entity.arrow?.type ?? 'closed'
-  const arrowSize = entity.arrow?.size ?? textHeight
-  const textOffset = entity.textOffset ?? textHeight * 0.75
-  const extensionLineOffset = entity.extensionLineOffset ?? 0
-  const extensionLineOvershoot =
-    entity.extensionLineOvershoot ?? textHeight * 0.25
+  const variables =
+    entity.dimOverride?.dimscale === undefined
+      ? entity.dimOverride
+      : resolveCadDimensionStyle(entity).dimOverride
+  const textHeight = variables?.dimtxt ?? DEFAULT_DIMENSION_TEXT_HEIGHT
+  const arrowType = DIMENSION_ARROW_TYPES[variables?.dimblk ?? '']
+  const arrowSize = variables?.dimasz ?? textHeight
+  const textOffset = variables?.dimgap ?? textHeight * 0.75
+  const extensionLineOffset = variables?.dimexo ?? 0
+  const extensionLineOvershoot = variables?.dimexe ?? textHeight * 0.25
   let dimensionLine: CadPoint[]
   let extensionLines: [CadPoint, CadPoint][]
   let arrows: CadDimensionArrowLayout[]
@@ -781,7 +788,7 @@ export function getDimensionLayout(
         textAnchor[0] + textNormal[0] * textOffset,
         textAnchor[1] + textNormal[1] * textOffset,
       ]
-  const rotation = entity.textStyle?.rotation ?? textRotation
+  const rotation = entity.textRotation ?? textRotation
   const value =
     entity.textOverride ??
     (unit === 'angle'
@@ -795,8 +802,6 @@ export function getDimensionLayout(
     height: textHeight,
     rotation,
     align: 'middle-center',
-    fontFamily: entity.textStyle?.fontFamily,
-    lineHeight: entity.textStyle?.lineHeight,
   }
   const textLayout = getMTextLayout(textData)
   return {
@@ -812,8 +817,7 @@ export function getDimensionLayout(
       width: textLayout.width,
       unrotatedMinX: textLayout.unrotatedMinX,
       unrotatedMaxY: textLayout.unrotatedMaxY,
-      fontFamily: entity.textStyle?.fontFamily,
-      lineHeight: entity.textStyle?.lineHeight ?? 1.2,
+      lineHeight: DEFAULT_TEXT_LINE_HEIGHT,
       corners: textLayout.corners,
     },
     measuredValue,
@@ -1048,7 +1052,8 @@ export interface CadMTextLayout {
 
 /** Computes deterministic MTEXT layout geometry without depending on font loading. */
 export function getMTextLayout(entity: CadMTextData): CadMTextLayout {
-  const lineHeight = entity.height * (entity.lineHeight ?? 1.2)
+  const lineHeight =
+    entity.height * (entity.lineHeight ?? DEFAULT_TEXT_LINE_HEIGHT)
   const lines = layoutMTextLines(entity)
   const naturalWidth = lines.reduce(
     (width, line) =>

@@ -1,4 +1,4 @@
-import { Group, Leafer, Path, UI, type IUI } from 'leafer-ui'
+import { Group, Leafer, Line, Path, UI, type IUI } from 'leafer-ui'
 import '@leafer-in/export'
 import '@leafer-in/scale-fixed'
 import '@leafer-in/viewport'
@@ -13,6 +13,12 @@ import {
 import { createCadEntities } from './entities/factory'
 import type { CadEntity } from './entities/CadEntity'
 import { CadDimension } from './entities/CadDimension'
+import {
+  CAD_STANDARD_DIMENSION_STYLE_ID,
+  normalizeCadDimensionStyle,
+  normalizeCadDimensionStyles,
+  resolveCadDimensionStyle,
+} from './dimensionStyles'
 import { CadPolyline } from './entities/CadPolyline'
 import { CadSpline } from './entities/CadSpline'
 import { hitTestEntity } from './hit-test'
@@ -110,6 +116,8 @@ import type {
   CadCanvasEventName,
   CadCanvasOptions,
   CadCloneOptions,
+  CadDimensionStyleChangeEvent,
+  CadDimensionStyleData,
   CadDocument,
   CadDocumentProperties,
   CadDraftingOptions,
@@ -302,6 +310,7 @@ const EVENT_NAMES: readonly CadCanvasEventName[] = [
   'entitiesChange',
   'viewportChange',
   'documentChange',
+  'dimensionStyleChange',
   'layersChange',
   'blocksChange',
   'clipboardChange',
@@ -505,6 +514,7 @@ function prepareInitialOrganization(
   entities: CadEntity[],
   options: CadCanvasOptions,
   layers: Map<string, CadLayer>,
+  dimensionStyles: ReadonlyMap<string, CadDimensionStyleData>,
 ): InitialOrganization {
   const blocks = new Map<string, CadBlockDefinition>()
   const blockInstances = new Map<string, CadBlockInstance>()
@@ -657,6 +667,7 @@ function prepareInitialOrganization(
         instanceId,
         rawInstance.point as CadPoint,
         insertOptions,
+        dimensionStyles,
       )
       entities.push(...created)
       blockInstances.set(instanceId, {
@@ -809,6 +820,53 @@ function measureHost(host: HTMLElement): { width: number; height: number } {
   }
 }
 
+function requireDimensionStyle(
+  styles: ReadonlyMap<string, CadDimensionStyleData>,
+  id: string,
+): CadDimensionStyleData {
+  const style = styles.get(id)
+  if (style === undefined) {
+    throw new RangeError(`Unknown CAD dimension style "${id}"`)
+  }
+  return style
+}
+
+function bindDimensionStyles(
+  entities: readonly CadEntity[],
+  styles: ReadonlyMap<string, CadDimensionStyleData>,
+): void {
+  for (const entity of entities) {
+    if (
+      entity instanceof CadDimension &&
+      entity.dimensionStyleId !== undefined
+    ) {
+      entity._setDimensionStyle(
+        requireDimensionStyle(styles, entity.dimensionStyleId),
+      )
+    }
+  }
+}
+
+function validateDimensionStyles(
+  entities: readonly CadEntityData[],
+  styles: ReadonlyMap<string, CadDimensionStyleData>,
+): void {
+  for (const entity of entities) {
+    if (entity.type === 'dimension' && entity.dimensionStyleId !== undefined) {
+      resolveCadDimensionStyle(
+        entity,
+        requireDimensionStyle(styles, entity.dimensionStyleId),
+      )
+    }
+  }
+}
+
+function geometryData(entity: CadEntity): CadEntityData {
+  return entity instanceof CadDimension
+    ? entity.getResolvedData()
+    : entity.toObject()
+}
+
 interface CadEntityView {
   hittable: boolean
   set(data: Record<string, unknown>): void
@@ -849,6 +907,8 @@ export class CadCanvas {
   private readonly eventHandlers: CadCanvasEventHandlers
   private _id: string
   private _documentProperties: CadDocumentProperties
+  private dimensionStyles: Map<string, CadDimensionStyleData>
+  private activeDimensionStyleId: string
   private blockDefinitions: Map<string, CadBlockDefinition>
   private layers: Map<string, CadLayer>
   private blockReferences: Map<string, CadBlockInstance>
@@ -997,12 +1057,27 @@ export class CadCanvas {
       for (const action of options.actions) this.registerAction(action)
     }
     const layers = prepareInitialLayers(options.layers)
+    this.dimensionStyles = normalizeCadDimensionStyles(options.dimensionStyles)
     const organization = prepareInitialOrganization(
       baseEntities,
       options,
       layers,
+      this.dimensionStyles,
     )
     const entities = organization.entities
+    this.activeDimensionStyleId = requireDimensionStyle(
+      this.dimensionStyles,
+      options.activeDimensionStyleId === undefined
+        ? CAD_STANDARD_DIMENSION_STYLE_ID
+        : readNonEmptyString(
+            options.activeDimensionStyleId,
+            'Dimension style id',
+          ),
+    ).id
+    bindDimensionStyles(entities, this.dimensionStyles)
+    for (const block of organization.blocks.values()) {
+      validateDimensionStyles(block.entities, this.dimensionStyles)
+    }
 
     const restoredBackground = saved?.background ?? background
     const restoredBackgroundRgb =
@@ -1314,6 +1389,8 @@ export class CadCanvas {
       id: document.canvasId,
       persistence: false,
       documentProperties: document.properties,
+      dimensionStyles: this.getDimensionStyles(),
+      activeDimensionStyleId: this.activeDimensionStyleId,
       // A live clone keeps rendering styles that are not in drawing files.
       entities: this.entities.map((entity, index) => ({
         ...entity.toObject(),
@@ -1387,6 +1464,8 @@ export class CadCanvas {
         version: 1,
         canvasId: this.id,
         properties,
+        dimensionStyles: this.getDimensionStyles(),
+        activeDimensionStyleId: this.activeDimensionStyleId,
         layers,
         blocks,
         blockInstances,
@@ -1428,6 +1507,10 @@ export class CadCanvas {
       references.set(instance.id, cloneBlockInstance(instance))
     }
     const entities = createCadEntities(nextDocument.entities)
+    const dimensionStyles = normalizeCadDimensionStyles(
+      nextDocument.dimensionStyles,
+    )
+    bindDimensionStyles(entities, dimensionStyles)
     // Everything above is validated and detached. The remaining operations
     // cannot reject the new document.
     this.finishGestureForRender()
@@ -1441,6 +1524,9 @@ export class CadCanvas {
     this.layers = layers
     this.blockDefinitions = blocks
     this.blockReferences = references
+    this.dimensionStyles = dimensionStyles
+    this.activeDimensionStyleId =
+      nextDocument.activeDimensionStyleId ?? CAD_STANDARD_DIMENSION_STYLE_ID
     this.entities = entities
     this.bindIdentityListeners(entities)
     this.nextGroupNumber = 1
@@ -1467,6 +1553,7 @@ export class CadCanvas {
       entityIds: [],
       anchor: null,
     })
+    this.emitDimensionStylesChange('import')
     this.emit('documentChange', {
       type: 'documentChange',
       reason: 'import',
@@ -1535,6 +1622,7 @@ export class CadCanvas {
     this.assertAlive()
     const next = createCadEntities(entities)
     assertKnownLayers(next, this.layers)
+    bindDimensionStyles(next, this.dimensionStyles)
     this.finishGestureForRender()
 
     this.unbindIdentityListeners(this.entities)
@@ -1774,6 +1862,7 @@ export class CadCanvas {
       }
     }
     this.validateAddedOrganization(added)
+    bindDimensionStyles(added, this.dimensionStyles)
 
     this.finishGestureForRender()
     this.entities.push(...added)
@@ -1830,6 +1919,7 @@ export class CadCanvas {
       data as unknown as CadEntityInput,
     ])[0] as CadEntity
     assertKnownLayers([updated], this.layers)
+    bindDimensionStyles([updated], this.dimensionStyles)
 
     this.finishGestureForRender()
     this.unbindIdentityListeners([current])
@@ -2081,6 +2171,7 @@ export class CadCanvas {
     }
     const pasted = createCadEntities(nextData)
     assertKnownLayers(pasted, this.layers)
+    bindDimensionStyles(pasted, this.dimensionStyles)
 
     this.finishGestureForRender()
     const previousSelection = new Set(this.selection)
@@ -2102,6 +2193,210 @@ export class CadCanvas {
     this.emitEntitiesChange({ addedIds: newIds })
     this.emitSelectionChange(previousSelection, this.selection, null)
     return newIds
+  }
+
+  /** Returns detached copies of the drawing's named dimension styles. */
+  getDimensionStyles(): CadDimensionStyleData[] {
+    this.assertAlive()
+    return [...this.dimensionStyles.values()].map((style) =>
+      structuredClone(style),
+    )
+  }
+
+  /** Returns a detached dimension style, or `undefined` for an unknown id. */
+  getDimensionStyle(id: string): CadDimensionStyleData | undefined {
+    this.assertAlive()
+    const style = this.dimensionStyles.get(
+      readNonEmptyString(id, 'Dimension style id'),
+    )
+    return style === undefined ? undefined : structuredClone(style)
+  }
+
+  /** Adds a named style without making it current. Names are case-insensitive. */
+  addDimensionStyle(
+    style: Omit<CadDimensionStyleData, 'id'> & { id?: string },
+  ): CadDimensionStyleData {
+    this.assertAlive()
+    if (!isRecord(style))
+      throw new TypeError('Dimension style must be an object')
+    const id =
+      style.id === undefined
+        ? createCadUuid(this.dimensionStyles.keys())
+        : style.id
+    const next = normalizeCadDimensionStyle({ ...style, id })
+    this.dimensionStyles = normalizeCadDimensionStyles([
+      ...this.dimensionStyles.values(),
+      next,
+    ])
+    const result = structuredClone(next)
+    this.emitDimensionStylesChange('add', next.id)
+    return result
+  }
+
+  /** Updates style fields and refreshes all referencing dimensions. */
+  updateDimensionStyle(
+    id: string,
+    patch: Partial<Omit<CadDimensionStyleData, 'id'>>,
+  ): CadDimensionStyleData {
+    this.assertAlive()
+    const key = readNonEmptyString(id, 'Dimension style id')
+    const previous = requireDimensionStyle(this.dimensionStyles, key)
+    if (!isRecord(patch) || Object.hasOwn(patch, 'id')) {
+      throw new TypeError(
+        'Dimension style update must be an object without an id',
+      )
+    }
+    if (
+      key === CAD_STANDARD_DIMENSION_STYLE_ID &&
+      Object.hasOwn(patch, 'name') &&
+      patch.name !== previous.name
+    ) {
+      throw new RangeError('Cannot rename the Standard dimension style')
+    }
+    const next = normalizeCadDimensionStyle({ ...previous, ...patch, id: key })
+    const nextStyles = normalizeCadDimensionStyles(
+      [...this.dimensionStyles.values()].map((style) =>
+        style.id === key ? next : style,
+      ),
+    )
+    for (const block of this.blockDefinitions.values()) {
+      validateDimensionStyles(block.entities, nextStyles)
+    }
+    if (this.clipboard !== null) {
+      validateDimensionStyles(this.clipboard.entities, nextStyles)
+    }
+    const affected = this.entities.filter(
+      (entity): entity is CadDimension =>
+        entity instanceof CadDimension && entity.dimensionStyleId === key,
+    )
+    if (affected.length > 0) {
+      this.finishGestureForRender()
+      const previousStyles = this.dimensionStyles
+      this.dimensionStyles = nextStyles
+      try {
+        for (const entity of affected) entity._setDimensionStyle(next)
+        this.renderEntities()
+      } catch (error) {
+        this.dimensionStyles = previousStyles
+        for (const entity of affected) entity._setDimensionStyle(previous)
+        throw error
+      }
+    } else {
+      this.dimensionStyles = nextStyles
+    }
+    const result = structuredClone(next)
+    this.emitDimensionStylesChange('update', key)
+    return result
+  }
+
+  /** Removes an unused, non-current user-defined style. */
+  removeDimensionStyle(id: string): boolean {
+    this.assertAlive()
+    const key = readNonEmptyString(id, 'Dimension style id')
+    if (!this.dimensionStyles.has(key)) return false
+    if (key === CAD_STANDARD_DIMENSION_STYLE_ID) {
+      throw new RangeError('Cannot remove the Standard dimension style')
+    }
+    if (key === this.activeDimensionStyleId) {
+      throw new RangeError('Cannot remove the current dimension style')
+    }
+    const usesStyle = (entity: CadEntityData) =>
+      entity.type === 'dimension' && entity.dimensionStyleId === key
+    if (
+      this.entities.some(
+        (entity) =>
+          entity instanceof CadDimension && entity.dimensionStyleId === key,
+      ) ||
+      [...this.blockDefinitions.values()].some((block) =>
+        block.entities.some(usesStyle),
+      ) ||
+      this.clipboard?.entities.some(usesStyle)
+    ) {
+      throw new RangeError('Cannot remove a dimension style while it is in use')
+    }
+    this.dimensionStyles.delete(key)
+    this.emitDimensionStylesChange('remove', key)
+    return true
+  }
+
+  /** Returns the style id used when creating dimensions in the workbench. */
+  getActiveDimensionStyleId(): string {
+    this.assertAlive()
+    return this.activeDimensionStyleId
+  }
+
+  /** Sets the current style for subsequently drawn workbench dimensions. */
+  setActiveDimensionStyle(id: string): void {
+    this.assertAlive()
+    const key = readNonEmptyString(id, 'Dimension style id')
+    requireDimensionStyle(this.dimensionStyles, key)
+    if (key === this.activeDimensionStyleId) return
+    this.activeDimensionStyleId = key
+    this.emitDimensionStylesChange('set-active', key)
+  }
+
+  /** Assigns a style to editable dimensions, preserving per-entity overrides. */
+  applyDimensionStyle(ids: readonly string[], styleId: string): string[] {
+    this.assertAlive()
+    const style = requireDimensionStyle(
+      this.dimensionStyles,
+      readNonEmptyString(styleId, 'Dimension style id'),
+    )
+    if (!Array.isArray(ids))
+      throw new TypeError('Expected an array of entity ids')
+    const requested = new Set(
+      ids.map((id) => readNonEmptyString(id, 'Entity id')),
+    )
+    const canApply = (entity: CadEntity): entity is CadDimension =>
+      entity instanceof CadDimension &&
+      requested.has(entity.id) &&
+      entity.dimensionStyleId !== style.id &&
+      this.isEntityInteractive(entity) &&
+      (entity.blockInstanceId === undefined ||
+        !this.layers.get(
+          this.blockReferences.get(entity.blockInstanceId)?.layer ?? '0',
+        )?.locked)
+    if (!this.entities.some(canApply)) return []
+    this.finishGestureForRender()
+    const changes = new Map<number, CadDimension>()
+    for (const [index, entity] of this.entities.entries()) {
+      if (!canApply(entity)) continue
+      const next = entity.clone()
+      next.dimensionStyleId = style.id
+      next._setDimensionStyle(style)
+      changes.set(index, next)
+    }
+    if (changes.size === 0) return []
+    const previous = this.entities
+    this.entities = previous.map(
+      (entity, index) => changes.get(index) ?? entity,
+    )
+    try {
+      this.renderEntities()
+    } catch (error) {
+      this.entities = previous
+      throw error
+    }
+    this.unbindIdentityListeners(
+      [...changes.keys()].map((index) => previous[index]!),
+    )
+    this.bindIdentityListeners([...changes.values()])
+    const updatedIds = [...changes.values()].map((entity) => entity.id)
+    this.emitEntitiesChange({ updatedIds })
+    return updatedIds
+  }
+
+  private emitDimensionStylesChange(
+    action: CadDimensionStyleChangeEvent['action'],
+    styleId?: string,
+  ): void {
+    this.emit('dimensionStyleChange', {
+      type: 'dimensionStyleChange',
+      action,
+      ...(styleId === undefined ? {} : { styleId }),
+      activeStyleId: this.activeDimensionStyleId,
+      styles: this.getDimensionStyles(),
+    })
   }
 
   /** Returns detached copies of every CAD layer, in definition order. */
@@ -2774,11 +3069,13 @@ export class CadCanvas {
       instanceId,
       point,
       insertOptions,
+      this.dimensionStyles,
     )
     const combined = createCadEntities([
       ...this.entities.map((entity) => entity.toObject()),
       ...inserted.map((entity) => entity.toObject()),
     ])
+    bindDimensionStyles(combined, this.dimensionStyles)
     this.finishGestureForRender()
     const previousEntities = this.entities
     this.unbindIdentityListeners(previousEntities)
@@ -2920,7 +3217,7 @@ export class CadCanvas {
     return getSceneBounds(
       this.entities
         .filter((entity) => this.isEntityRendered(entity))
-        .map((entity) => entity.toObject()),
+        .map(geometryData),
     )
   }
 
@@ -3456,10 +3753,6 @@ export class CadCanvas {
     if (!changed) this.renderEntities()
   }
 
-  private resolveEffectiveStyle(entity: CadEntity): CadResolvedStyle {
-    return this.resolveEffectiveComponentStyle(entity)
-  }
-
   private resolveEntityLineProperties(entity: CadEntity) {
     const layer = this.getEntityLayer(entity)
     const reference =
@@ -3497,15 +3790,11 @@ export class CadCanvas {
     }
   }
 
-  private resolveEffectiveComponentStyle(
-    entity: CadEntity,
-    componentStyle?: CadStyle,
-  ): CadResolvedStyle {
+  private resolveEffectiveStyle(entity: CadEntity): CadResolvedStyle {
     const base = this.resolveEntityBaseStyle(entity)
     const { lineType, lineWeight } = this.resolveEntityLineProperties(entity)
     const style = resolveCadStyle([
       base,
-      componentStyle,
       this.lineWeightSettings.visible
         ? {
             strokeWidth:
@@ -3647,48 +3936,36 @@ export class CadCanvas {
   }
 
   private createDefaultEntityView(entity: CadEntity): CadEntityView {
+    const style = this.resolveEffectiveStyle(entity)
     if (entity instanceof CadDimension) {
       const view = entity.element.clone() as unknown as Group
       view.updateLayout()
       view.set({ name: entity.id, hittable: false })
       for (const child of view.children) {
         const childName = child.name ?? ''
-        const component =
-          childName === 'dimension-text'
-            ? entity.textStyle
-            : childName.startsWith('arrow-')
-              ? entity.arrowStyle
-              : childName.startsWith('extension-line-')
-                ? entity.extensionLineStyle
-                : entity.dimensionLineStyle
-        const componentStyle = this.resolveEffectiveComponentStyle(
-          entity,
-          component,
-        )
+        const isArrow = childName.startsWith('arrow-')
         child.set(
           childName === 'dimension-text'
             ? {
-                opacity: componentStyle.opacity,
+                opacity: style.opacity,
                 hittable: false,
                 stroke: undefined,
-                fill: componentStyle.fill ?? componentStyle.stroke,
+                fill: style.fill ?? style.stroke,
               }
             : {
-                opacity: componentStyle.opacity,
+                opacity: style.opacity,
                 hittable: false,
-                stroke: componentStyle.stroke,
-                strokeWidth: componentStyle.strokeWidth,
-                ...(!childName.startsWith('arrow-') &&
-                componentStyle.dashPattern !== undefined
-                  ? { dashPattern: componentStyle.dashPattern }
+                stroke: style.stroke,
+                strokeWidth: style.strokeWidth,
+                ...(!isArrow && style.dashPattern !== undefined
+                  ? { dashPattern: style.dashPattern }
                   : {}),
                 strokeScaleFixed: true,
                 strokeAlign: 'center',
-                strokeCap: strokeCapFor(componentStyle.lineCap),
-                strokeJoin: componentStyle.lineJoin,
-                ...(childName.startsWith('arrow-') &&
-                (entity.arrow?.type ?? 'closed') === 'closed'
-                  ? { fill: componentStyle.fill ?? componentStyle.stroke }
+                strokeCap: strokeCapFor(style.lineCap),
+                strokeJoin: style.lineJoin,
+                ...(isArrow && child instanceof Line && child.closed
+                  ? { fill: style.fill ?? style.stroke }
                   : {}),
               },
         )
@@ -3696,7 +3973,6 @@ export class CadCanvas {
       return view as unknown as CadEntityView
     }
 
-    const style = this.resolveEffectiveStyle(entity)
     const fillable =
       entity.type === 'circle' ||
       entity.type === 'ellipse' ||
@@ -3884,9 +4160,7 @@ export class CadCanvas {
           .map((memberId) => this.getEntityById(memberId))
           .filter((member): member is CadEntity => member !== undefined)
         if (members.some((member) => !this.canDragEntity(member))) continue
-        const bounds = getSceneBounds(
-          members.map((member) => member.toObject()),
-        )
+        const bounds = getSceneBounds(members.map(geometryData))
         if (bounds === null) continue
         yield {
           point: [
@@ -3902,7 +4176,7 @@ export class CadCanvas {
         }
         continue
       }
-      for (const grip of computeEntityGrips(entity.toObject())) {
+      for (const grip of computeEntityGrips(geometryData(entity))) {
         let interaction = resolveEntityInteraction(
           this.interaction,
           entity.interaction,
@@ -4231,7 +4505,7 @@ export class CadCanvas {
           isFillVisible(this.resolveEffectiveStyle(entity))
         if (
           hitTestEntity(
-            entity.toObject(),
+            geometryData(entity),
             point,
             entityInteraction.hitTolerance / this.getViewport().zoom,
             includeFill ? { includeFill: true } : undefined,
@@ -4553,7 +4827,7 @@ export class CadCanvas {
     const affected = new Set(gesture?.affectedIds)
     for (const entity of this.entities) {
       if (!affected.has(entity.id) && this.isEntityRendered(entity))
-        yield entity.toObject()
+        yield geometryData(entity)
     }
   }
 
@@ -4988,7 +5262,7 @@ export class CadCanvas {
           (entity) =>
             this.isEntityRendered(entity) && this.isEntityInteractive(entity),
         )
-        .map((entity) => entity.toObject()),
+        .map(geometryData),
       bounds,
       mode,
     )

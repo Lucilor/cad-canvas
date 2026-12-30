@@ -564,6 +564,7 @@ export function mountCadWorkbenchModify(
   const off = [
     canvas.on('viewportChange', () => safely(preview)),
     canvas.on('draftingChange', () => safely(preview)),
+    canvas.on('dimensionStyleChange', () => safely(preview)),
     canvas.on('documentChange', () => reset()),
   ]
   refresh()

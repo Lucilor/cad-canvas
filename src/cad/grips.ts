@@ -500,6 +500,9 @@ export function applyEntityGeometry(
       ) {
         dimension.textPosition = data.textPosition
       }
+      if (dimension.textRotation !== data.textRotation) {
+        dimension.textRotation = data.textRotation
+      }
       dimension.start = data.start
       dimension.end = data.end
       if (data.dimensionType === 'angular') {

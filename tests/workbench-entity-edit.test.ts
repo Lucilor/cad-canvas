@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 import type { CadCanvas } from '../src/cad/CadCanvas'
-import type { CadLineData } from '../src/cad/types'
+import type { CadAlignedDimensionData, CadLineData } from '../src/cad/types'
 import { renderCadInspector } from '../src/cad/workbenchInspector'
 
 class FakeElement {
@@ -15,6 +15,7 @@ class FakeElement {
   children: FakeElement[] = []
   parent: FakeElement | undefined
   open = false
+  disabled = false
   textContent = ''
   value = ''
   declare checked: boolean
@@ -265,4 +266,103 @@ test('entity line style fields accept supported values and restore inheritance',
   expect(weight.attrs.get('aria-invalid')).toBeUndefined()
   expect(model.lineWeight).toBeUndefined()
   expect(model.lineType).toBeUndefined()
+})
+
+test('dimension properties switch named styles and open the editor for the entity, even without a named style', () => {
+  const root = new FakeElement('DIV')
+  let model: CadAlignedDimensionData = {
+    id: 'dimension',
+    type: 'dimension',
+    dimensionType: 'aligned',
+    start: [0, 0],
+    end: [10, 20],
+    dimensionLinePoint: [0, 30],
+    layer: '0',
+    dimensionStyleId: 'detail',
+    dimOverride: { dimscale: 2, dimtxt: 9 },
+  }
+  const styles = [
+    { id: 'standard', name: 'Standard' },
+    { id: 'detail', name: 'Detail' },
+  ]
+  const layer = { name: '0', locked: false }
+  const opened: string[] = []
+  const open = (id: string) => opened.push(id)
+  const canvas = {
+    getSelectedIds: () => ['dimension'],
+    getEntity: () => ({ ...model, toObject: () => structuredClone(model) }),
+    getLayers: () => [layer],
+    getLayer: () => layer,
+    getDimensionStyles: () => styles,
+    updateEntity(_id: string, next: CadAlignedDimensionData) {
+      model = next
+    },
+  } as unknown as CadCanvas
+  const refresh = () =>
+    renderCadInspector(
+      root as unknown as HTMLElement,
+      canvas,
+      [],
+      (error) => {
+        throw error
+      },
+      false,
+      'zh-CN',
+      undefined,
+      open,
+    )
+  refresh()
+  const select = root.field('dimension-style')!
+  const labels = () => select.children.map((option) => option.textContent)
+  const edit = select.parent!.parent!.children[1]
+  expect(select.value).toBe('detail')
+  expect(labels()).toEqual(['无命名样式', 'Standard', 'Detail'])
+  expect(edit.textContent).toBe('编辑样式…')
+  expect(edit.attrs.get('aria-haspopup')).toBe('dialog')
+  edit.dispatch('click')
+  expect(opened).toEqual(['dimension'])
+
+  select.value = 'standard'
+  select.dispatch('change')
+  expect(model).toMatchObject({
+    dimensionStyleId: 'standard',
+    dimOverride: { dimscale: 2, dimtxt: 9 },
+  })
+  styles[1].name = 'Assembly'
+  styles.push({ id: 'large', name: 'Large' })
+  refresh()
+  expect(root.field('dimension-style')).toBe(select)
+  expect(select.value).toBe('standard')
+  expect(labels()).toEqual(['无命名样式', 'Standard', 'Assembly', 'Large'])
+  edit.dispatch('click')
+  expect(opened).toEqual(['dimension', 'dimension'])
+
+  layer.locked = true
+  select.value = 'detail'
+  select.dispatch('change')
+  edit.dispatch('click')
+  expect(model.dimensionStyleId).toBe('standard')
+  expect(select.value).toBe('standard')
+  expect(opened).toEqual(['dimension', 'dimension'])
+  refresh()
+  const locked = root.field('dimension-style')!
+  expect(locked.value).toBe('standard')
+  expect(locked.disabled).toBe(true)
+  expect(locked.parent!.parent!.children[1].disabled).toBe(true)
+
+  layer.locked = false
+  refresh()
+  const unlocked = root.field('dimension-style')!
+  unlocked.value = ''
+  unlocked.dispatch('change')
+  expect(model.dimensionStyleId).toBeUndefined()
+  expect(model.dimOverride).toEqual({ dimscale: 2, dimtxt: 9 })
+  unlocked.parent!.parent!.children[1].dispatch('click')
+  expect(opened).toEqual(['dimension', 'dimension', 'dimension'])
+
+  const rotation = root.field('textRotation')!
+  rotation.value = '20'
+  rotation.dispatch('blur')
+  expect(model.textRotation).toBe(20)
+  expect(model.dimOverride).toEqual({ dimscale: 2, dimtxt: 9 })
 })

@@ -201,46 +201,48 @@ export interface CadMTextData extends CadEntityDataBase {
 
 export type CadDimensionType = 'linear' | 'aligned' | 'angular'
 export type CadDimensionArrowType = 'closed' | 'open' | 'tick'
+/** Supported DIMBLK arrow names; the empty name selects the default closed-filled arrow. */
+export type CadDimensionArrowBlock = '' | 'OPEN' | 'OBLIQUE'
 export type CadLinearDimensionAxis = 'horizontal' | 'vertical'
 
-export interface CadDimensionArrow {
-  /** Arrowhead shape. Defaults to `closed`. */
-  type?: CadDimensionArrowType
-  /** Arrowhead length in CAD units. Defaults to the measured text height. */
-  size?: number
+/** DIMSTYLE variables shared by named styles and per-dimension overrides. */
+export interface CadDimensionStyleAttributes {
+  /** Arrowhead for both ends. */
+  dimblk?: CadDimensionArrowBlock
+  /** Arrowhead size in drawing units. */
+  dimasz?: number
+  /** Nominal dimension text height in drawing units. */
+  dimtxt?: number
+  /** Distance from the definition point to the start of its extension line. */
+  dimexo?: number
+  /** Distance the extension line continues past the dimension line. */
+  dimexe?: number
+  /** Text spacing in drawing units, used as a signed text-center offset by this renderer. */
+  dimgap?: number
+  /** Positive multiplier for dimension style lengths. Defaults to `1`. */
+  dimscale?: number
 }
 
-/** Visual style used only by a dimension's text. */
-export interface CadDimensionTextStyle extends CadStyle {
-  /** Nominal character height in CAD units. */
-  height?: number
-  fontFamily?: string
-  /** Line-height multiplier. Defaults to `1.2`. */
-  lineHeight?: number
-  /**
-   * Absolute text rotation in degrees. When omitted, the rotation follows the
-   * dimension geometry.
-   */
-  rotation?: number
+/** A named set of dimension style defaults. */
+export interface CadDimensionStyleData extends CadDimensionStyleAttributes {
+  id: string
+  name: string
 }
+
+export type CadDimensionOverride = CadDimensionStyleAttributes
 
 export interface CadDimensionDataBase extends CadEntityDataBase {
   type: 'dimension'
+  /** Named style supplying defaults; omit to inherit built-in layout defaults. */
+  dimensionStyleId?: string
+  /** DIMSTYLE variables that override the inherited defaults for this dimension. */
+  dimOverride?: CadDimensionOverride
   /** Explicit display text. When omitted, the measured value is generated. */
   textOverride?: string
-  arrow?: CadDimensionArrow
-  /** Distance between a definition point and the start of its extension line. */
-  extensionLineOffset?: number
-  /** Distance the extension line continues past the dimension line. */
-  extensionLineOvershoot?: number
-  /** Normal offset applied to the generated text position. */
-  textOffset?: number
   /** Explicit text center in CAD coordinates; omit to use automatic placement. */
   textPosition?: CadPoint
-  dimensionLineStyle?: CadStyle
-  extensionLineStyle?: CadStyle
-  arrowStyle?: CadStyle
-  textStyle?: CadDimensionTextStyle
+  /** Absolute text rotation in degrees; omit to follow the dimension geometry. */
+  textRotation?: number
 }
 
 export interface CadLinearDimensionData extends CadDimensionDataBase {
@@ -761,6 +763,14 @@ export interface CadStyleChangeEvent {
   previousStateStyles: CadStateStyles
 }
 
+export interface CadDimensionStyleChangeEvent {
+  type: 'dimensionStyleChange'
+  action: 'add' | 'update' | 'remove' | 'set-active' | 'import'
+  styleId?: string
+  activeStyleId: string
+  styles: CadDimensionStyleData[]
+}
+
 export interface CadInteractionChangeEvent {
   type: 'interactionChange'
   options: Required<CadInteractionOptions>
@@ -832,6 +842,7 @@ export interface CadCanvasEventMap {
   blocksChange: CadBlocksChangeEvent
   clipboardChange: CadClipboardChangeEvent
   styleChange: CadStyleChangeEvent
+  dimensionStyleChange: CadDimensionStyleChangeEvent
   interactionChange: CadInteractionChangeEvent
   draftingChange: CadDraftingChangeEvent
   actionsChange: CadActionsChangeEvent
@@ -936,6 +947,10 @@ export interface CadCanvasOptions {
   entities?: readonly CadEntityInput[]
   /** Named CAD layers. Layer `'0'` (ACI 7) is added automatically when omitted. */
   layers?: readonly CadLayerData[]
+  /** Named dimension styles. The built-in Standard style is always available. */
+  dimensionStyles?: readonly CadDimensionStyleData[]
+  /** Style applied by dimension creation tools. Defaults to Standard. */
+  activeDimensionStyleId?: string
   /** Initial named block definitions, stored in block-local coordinates. */
   blocks?: readonly CadBlockDefinition[]
   /** Initial groups. Every member is selected, hovered, and dragged as one unit. */
@@ -987,6 +1002,8 @@ export interface CadDocument {
   canvasId: string
   properties: CadDocumentProperties
   layers: CadLayerOutputData[]
+  dimensionStyles?: CadDimensionStyleData[]
+  activeDimensionStyleId?: string
   blocks: CadBlockDefinition[]
   blockInstances: CadDocumentBlockInstance[]
   entities: CadEntityData[]

@@ -14,11 +14,11 @@ import {
 import { cloneCadProperties, cloneOptionalCadProperties } from './json'
 import { parseCadLineType, parseCadLineWeight } from './lineStyle'
 import type {
-  CadDimensionArrow,
-  CadDimensionArrowType,
   CadDimensionData,
   CadDimensionDataBase,
-  CadDimensionTextStyle,
+  CadDimensionOverride,
+  CadDimensionStyleAttributes,
+  CadDimensionStyleData,
   CadDimensionType,
   CadAutoInvertColor,
   CadAutoInvertColorOptions,
@@ -53,11 +53,6 @@ const DIMENSION_TYPES: readonly CadDimensionType[] = [
   'aligned',
   'angular',
 ]
-const DIMENSION_ARROW_TYPES: readonly CadDimensionArrowType[] = [
-  'closed',
-  'open',
-  'tick',
-]
 const MTEXT_ALIGNS: readonly CadMTextAlign[] = [
   'top-left',
   'top-center',
@@ -71,6 +66,23 @@ const MTEXT_ALIGNS: readonly CadMTextAlign[] = [
 ]
 const LINE_CAPS: readonly CadLineCap[] = ['butt', 'round', 'square']
 const LINE_JOINS: readonly CadLineJoin[] = ['miter', 'round', 'bevel']
+const DIMSTYLE_NUMBER_FIELDS = [
+  'dimasz',
+  'dimtxt',
+  'dimexo',
+  'dimexe',
+  'dimgap',
+  'dimscale',
+] as const
+const DIMENSION_GEOMETRY_FIELDS = [
+  'start',
+  'end',
+  'center',
+  'dimensionLinePoint',
+  'axis',
+  'radius',
+  'rotation',
+] as const
 const ENTITY_BASE_FIELDS = [
   'id',
   'type',
@@ -89,7 +101,10 @@ const ENTITY_BASE_FIELDS = [
   'selectedStyle',
   'draggingStyle',
 ] as const
-const ENTITY_GEOMETRY_FIELDS: Record<CadEntityType, readonly string[]> = {
+const ENTITY_GEOMETRY_FIELDS: Record<
+  Exclude<CadEntityType, 'dimension'>,
+  readonly string[]
+> = {
   line: ['start', 'end'],
   polyline: ['points', 'closed'],
   spline: ['points', 'closed'],
@@ -106,30 +121,31 @@ const ENTITY_GEOMETRY_FIELDS: Record<CadEntityType, readonly string[]> = {
     'fontFamily',
     'lineHeight',
   ],
-  dimension: [
-    'dimensionType',
-    'start',
-    'end',
-    'center',
-    'dimensionLinePoint',
-    'axis',
-    'radius',
-    'rotation',
-    'textOverride',
-    'arrow',
-    'extensionLineOffset',
-    'extensionLineOvershoot',
-    'textOffset',
-    'textPosition',
-    'dimensionLineStyle',
-    'extensionLineStyle',
-    'arrowStyle',
-    'textStyle',
-  ],
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  if (!isRecord(value)) return false
+  const prototype: object | null = Object.getPrototypeOf(value)
+  return prototype === null || prototype === Object.prototype
+}
+
+function readDimensionStyleKey(
+  value: unknown,
+  fail: Fail,
+  field: string,
+): string {
+  if (
+    typeof value !== 'string' ||
+    value.trim() === '' ||
+    value.includes('\0')
+  ) {
+    return fail(`${field} must be a non-empty string without null characters`)
+  }
+  return value.trim()
 }
 
 function isEntityType(value: unknown): value is CadEntityType {
@@ -246,86 +262,57 @@ function readNonNegativeNumber(
   return number
 }
 
-function readDimensionArrow(
-  value: unknown,
+function readDimensionStyleAttributes(
+  input: Record<string, unknown>,
   fail: Fail,
-): CadDimensionArrow | undefined {
-  if (value === undefined) return undefined
-  if (!isRecord(value)) return fail('arrow must be an object')
-  for (const key of Reflect.ownKeys(value)) {
-    if (key !== 'type' && key !== 'size') {
-      return fail(`unknown field arrow.${String(key)}`)
+  prefix = '',
+): CadDimensionStyleAttributes {
+  const attributes: CadDimensionStyleAttributes = {}
+  const dimblk = input.dimblk
+  if (dimblk !== undefined) {
+    if (typeof dimblk !== 'string')
+      return fail(`${prefix}dimblk must be an arrow block name`)
+    const name = dimblk.toUpperCase()
+    if (name !== '' && name !== 'OPEN' && name !== 'OBLIQUE') {
+      return fail(`${prefix}dimblk must be an empty string, OPEN or OBLIQUE`)
     }
+    attributes.dimblk = name
   }
-  const arrow: CadDimensionArrow = {}
-  if (value.type !== undefined) {
-    if (
-      typeof value.type !== 'string' ||
-      !DIMENSION_ARROW_TYPES.includes(value.type as CadDimensionArrowType)
-    ) {
-      return fail(
-        `arrow.type must be one of ${DIMENSION_ARROW_TYPES.join(', ')}`,
-      )
-    }
-    arrow.type = value.type as CadDimensionArrowType
+  for (const key of DIMSTYLE_NUMBER_FIELDS) {
+    const value = input[key]
+    if (value === undefined) continue
+    const field = `${prefix}${key}`
+    attributes[key] =
+      key === 'dimasz' || key === 'dimtxt' || key === 'dimscale'
+        ? readPositiveNumber(value, fail, field)
+        : key === 'dimgap'
+          ? readFiniteNumber(value, fail, field)
+          : readNonNegativeNumber(value, fail, field)
   }
-  if (value.size !== undefined) {
-    arrow.size = readPositiveNumber(value.size, fail, 'arrow.size')
-  }
-  return arrow
+  return attributes
 }
 
-function readDimensionTextStyle(
-  value: unknown,
+/** Validates style data directly, without creating a temporary entity. */
+export function validateDimensionStyle(input: unknown): CadDimensionStyleData {
+  const fail: Fail = (reason) => {
+    throw new TypeError(`Invalid dimension style: ${reason}`)
+  }
+  if (!isPlainRecord(input)) return fail('expected an object')
+  return {
+    id: readDimensionStyleKey(input.id, fail, 'id'),
+    name: readDimensionStyleKey(input.name, fail, 'name'),
+    ...readDimensionStyleAttributes(input, fail),
+  }
+}
+
+function readDimensionOverride(
+  input: unknown,
   fail: Fail,
-): CadDimensionTextStyle | undefined {
-  if (value === undefined) return undefined
-  if (!isRecord(value)) return fail('textStyle must be an object')
-  const knownStyleFields = [
-    'stroke',
-    'fill',
-    'strokeWidth',
-    'lineCap',
-    'lineJoin',
-    'opacity',
-  ]
-  const textOnlyFields = ['height', 'fontFamily', 'lineHeight', 'rotation']
-  for (const key of Reflect.ownKeys(value)) {
-    if (
-      typeof key !== 'string' ||
-      (!knownStyleFields.includes(key) && !textOnlyFields.includes(key))
-    ) {
-      return fail(`unknown field textStyle.${String(key)}`)
-    }
-  }
-  const style: CadDimensionTextStyle = readStyle(value, fail, 'textStyle')
-  if (value.height !== undefined) {
-    style.height = readPositiveNumber(value.height, fail, 'textStyle.height')
-  }
-  if (value.fontFamily !== undefined) {
-    if (
-      typeof value.fontFamily !== 'string' ||
-      value.fontFamily.trim() === ''
-    ) {
-      return fail('textStyle.fontFamily must be a non-empty string')
-    }
-    style.fontFamily = value.fontFamily
-  }
-  if (value.lineHeight !== undefined) {
-    style.lineHeight = readPositiveNumber(
-      value.lineHeight,
-      fail,
-      'textStyle.lineHeight',
-    )
-  }
-  if (value.rotation !== undefined) {
-    style.rotation = readFiniteNumber(
-      value.rotation,
-      fail,
-      'textStyle.rotation',
-    )
-  }
-  return style
+): CadDimensionOverride | undefined {
+  if (input === undefined) return undefined
+  if (!isPlainRecord(input)) return fail('dimOverride must be an object')
+  const override = readDimensionStyleAttributes(input, fail, 'dimOverride.')
+  return Object.keys(override).length === 0 ? undefined : override
 }
 
 function readDimensionFields(
@@ -340,38 +327,30 @@ function readDimensionFields(
   ) {
     return fail(`dimensionType must be one of ${DIMENSION_TYPES.join(', ')}`)
   }
-  const commonFields = [
-    ...ENTITY_BASE_FIELDS,
-    'dimensionType',
-    'textOverride',
-    'arrow',
-    'extensionLineOffset',
-    'extensionLineOvershoot',
-    'textOffset',
-    'textPosition',
-    'dimensionLineStyle',
-    'extensionLineStyle',
-    'arrowStyle',
-    'textStyle',
-  ]
   const geometryFields =
     dimensionType === 'angular'
       ? ['center', 'start', 'end', 'radius']
       : dimensionType === 'linear'
         ? ['start', 'end', 'dimensionLinePoint', 'axis', 'rotation']
         : ['start', 'end', 'dimensionLinePoint']
-  const allowedFields = [...commonFields, ...geometryFields]
-  for (const key of Reflect.ownKeys(input)) {
-    if (typeof key !== 'string' || !allowedFields.includes(key)) {
-      return fail(
-        `field ${String(key)} is not valid for ${dimensionType} dimension`,
-      )
+  for (const key of DIMENSION_GEOMETRY_FIELDS) {
+    if (Object.hasOwn(input, key) && !geometryFields.includes(key)) {
+      return fail(`field ${key} is not valid for ${dimensionType} dimension`)
     }
   }
   const common: CadDimensionDataBase = {
     ...base,
     type: 'dimension',
   }
+  if (input.dimensionStyleId !== undefined) {
+    common.dimensionStyleId = readDimensionStyleKey(
+      input.dimensionStyleId,
+      fail,
+      'dimensionStyleId',
+    )
+  }
+  const dimOverride = readDimensionOverride(input.dimOverride, fail)
+  if (dimOverride !== undefined) common.dimOverride = dimOverride
   if (input.textOverride !== undefined) {
     if (
       typeof input.textOverride !== 'string' ||
@@ -381,39 +360,16 @@ function readDimensionFields(
     }
     common.textOverride = input.textOverride
   }
-  const arrow = readDimensionArrow(input.arrow, fail)
-  if (arrow !== undefined) common.arrow = arrow
-  if (input.extensionLineOffset !== undefined) {
-    common.extensionLineOffset = readNonNegativeNumber(
-      input.extensionLineOffset,
-      fail,
-      'extensionLineOffset',
-    )
-  }
-  if (input.extensionLineOvershoot !== undefined) {
-    common.extensionLineOvershoot = readNonNegativeNumber(
-      input.extensionLineOvershoot,
-      fail,
-      'extensionLineOvershoot',
-    )
-  }
-  if (input.textOffset !== undefined) {
-    common.textOffset = readFiniteNumber(input.textOffset, fail, 'textOffset')
-  }
   if (input.textPosition !== undefined) {
     common.textPosition = readPoint(input.textPosition, fail, 'textPosition')
   }
-  for (const key of [
-    'dimensionLineStyle',
-    'extensionLineStyle',
-    'arrowStyle',
-  ] as const) {
-    const style = readOptionalStyle(input[key], fail, key)
-    if (style !== undefined) common[key] = style
+  if (input.textRotation !== undefined) {
+    common.textRotation = readFiniteNumber(
+      input.textRotation,
+      fail,
+      'textRotation',
+    )
   }
-  const textStyle = readDimensionTextStyle(input.textStyle, fail)
-  if (textStyle !== undefined) common.textStyle = textStyle
-
   switch (dimensionType) {
     case 'linear':
       if (input.axis !== 'horizontal' && input.axis !== 'vertical') {
@@ -627,14 +583,17 @@ export function validateEntity(
   }
 
   // Custom metadata belongs in `properties`; misplaced built-in-looking keys
-  // must not disappear silently during validation.
-  const allowedFields: readonly string[] = [
-    ...ENTITY_BASE_FIELDS,
-    ...ENTITY_GEOMETRY_FIELDS[input.type],
-  ]
-  for (const key of Reflect.ownKeys(input)) {
-    if (typeof key === 'symbol' || !allowedFields.includes(key)) {
-      return fail(`unknown field ${String(key)}`)
+  // must not disappear silently, except that dimensions only read their
+  // supported fields so removed settings do not require compatibility checks.
+  if (input.type !== 'dimension') {
+    const allowedFields: readonly string[] = [
+      ...ENTITY_BASE_FIELDS,
+      ...ENTITY_GEOMETRY_FIELDS[input.type],
+    ]
+    for (const key of Reflect.ownKeys(input)) {
+      if (typeof key === 'symbol' || !allowedFields.includes(key)) {
+        return fail(`unknown field ${String(key)}`)
+      }
     }
   }
 
@@ -981,34 +940,21 @@ export function cloneCadEntity(entity: CadEntityData): CadEntityData {
       const common: CadDimensionDataBase = {
         ...base,
         type: 'dimension',
+        ...(entity.dimensionStyleId === undefined
+          ? {}
+          : { dimensionStyleId: entity.dimensionStyleId }),
+        ...(entity.dimOverride === undefined
+          ? {}
+          : { dimOverride: { ...entity.dimOverride } }),
         ...(entity.textOverride === undefined
           ? {}
           : { textOverride: entity.textOverride }),
-        ...(entity.arrow === undefined ? {} : { arrow: { ...entity.arrow } }),
-        ...(entity.extensionLineOffset === undefined
-          ? {}
-          : { extensionLineOffset: entity.extensionLineOffset }),
-        ...(entity.extensionLineOvershoot === undefined
-          ? {}
-          : { extensionLineOvershoot: entity.extensionLineOvershoot }),
-        ...(entity.textOffset === undefined
-          ? {}
-          : { textOffset: entity.textOffset }),
         ...(entity.textPosition === undefined
           ? {}
           : { textPosition: [...entity.textPosition] }),
-        ...(entity.dimensionLineStyle === undefined
+        ...(entity.textRotation === undefined
           ? {}
-          : { dimensionLineStyle: { ...entity.dimensionLineStyle } }),
-        ...(entity.extensionLineStyle === undefined
-          ? {}
-          : { extensionLineStyle: { ...entity.extensionLineStyle } }),
-        ...(entity.arrowStyle === undefined
-          ? {}
-          : { arrowStyle: { ...entity.arrowStyle } }),
-        ...(entity.textStyle === undefined
-          ? {}
-          : { textStyle: { ...entity.textStyle } }),
+          : { textRotation: entity.textRotation }),
       }
       if (entity.dimensionType === 'angular') {
         return {

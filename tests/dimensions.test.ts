@@ -24,10 +24,7 @@ function linearDimension(): CadDimension {
     end: [40, 0],
     dimensionLinePoint: [0, 20],
     axis: 'horizontal',
-    dimensionLineStyle: { stroke: '#22d3ee', strokeWidth: 2 },
-    extensionLineStyle: { opacity: 0.6 },
-    arrowStyle: { fill: '#facc15' },
-    textStyle: { height: 5, fill: '#ffffff' },
+    dimOverride: { dimtxt: 5 },
   })
 }
 
@@ -37,7 +34,7 @@ function expectPoint(actual: CadPoint, expected: CadPoint): void {
 }
 
 describe('CadDimension', () => {
-  it('builds a compound element and independently mutates component styles', () => {
+  it('builds a compound element and updates it from DIMSTYLE variables', () => {
     const dimension = linearDimension()
     expect(dimension).toBeInstanceOf(CadDimension)
     expect(dimension.type).toBe('dimension')
@@ -52,14 +49,14 @@ describe('CadDimension', () => {
       'dimension-text',
     ])
 
-    dimension.dimensionLineStyle = { stroke: '#ffffff', lineCap: 'round' }
-    dimension.textStyle = { height: 8, fill: '#67e8f9' }
-    expect(dimension.dimensionLineStyle).toEqual({
-      stroke: '#ffffff',
-      lineCap: 'round',
-    })
-    expect(dimension.textStyle).toEqual({ height: 8, fill: '#67e8f9' })
-    expect(getDimensionLayout(dimension.toObject()).text.height).toBe(8)
+    dimension.dimOverride = {
+      ...dimension.dimOverride,
+      dimtxt: 8,
+      dimblk: 'OPEN',
+    }
+    const layout = getDimensionLayout(dimension.toObject())
+    expect(layout.text.height).toBe(8)
+    expect(layout.arrows.every((arrow) => arrow.type === 'open')).toBe(true)
 
     dimension.textOverride = 'A\nB'
     expect(getDimensionLayout(dimension.toObject()).text.boxHeight).toBeCloseTo(
@@ -67,30 +64,50 @@ describe('CadDimension', () => {
     )
   })
 
-  it('clones and serializes nested styles without aliasing', () => {
+  it('clones and serializes DIMSTYLE overrides without aliasing', () => {
     const dimension = linearDimension()
     const copy = dimension.clone()
-    dimension.arrow = { type: 'open', size: 7 }
-    dimension.textStyle = { height: 9, fontFamily: 'serif' }
+    const override = {
+      dimblk: 'OPEN' as const,
+      dimasz: 7,
+      dimtxt: 9,
+    }
+    dimension.dimOverride = override
+    override.dimtxt = 20
+    dimension.dimOverride!.dimtxt = 30
+    dimension.toObject().dimOverride!.dimtxt = 40
 
-    expect(copy.arrow).toBeUndefined()
-    expect(copy.textStyle).toEqual({ height: 5, fill: '#ffffff' })
+    expect(dimension.dimOverride?.dimtxt).toBe(9)
+    expect(copy.dimOverride?.dimasz).toBeUndefined()
+    expect(copy.dimOverride).toEqual({ dimtxt: 5 })
     expect(copy.toObject()).not.toBe(dimension.toObject())
   })
 
   it('transforms all points and dimension-scale settings atomically', () => {
     const dimension = linearDimension()
-    dimension.arrow = { type: 'closed', size: 4 }
-    dimension.textOffset = 3
+    dimension.dimOverride = {
+      ...dimension.dimOverride,
+      dimblk: '',
+      dimasz: 4,
+      dimgap: 3,
+    }
     dimension.translate(5, -2).rotate(90, [0, 0]).scale(2, [0, 0])
 
     expectPoint(dimension.start, [4, 30])
     expectPoint(dimension.end, [4, 90])
     expectPoint(dimension.dimensionLinePoint!, [-36, 10])
     expect(dimension.rotation).toBe(90)
-    expect(dimension.arrow?.size).toBe(8)
-    expect(dimension.textStyle?.height).toBe(10)
-    expect(dimension.textOffset).toBe(6)
+    expect(dimension.dimOverride).toMatchObject({
+      dimasz: 4,
+      dimtxt: 5,
+      dimgap: 3,
+      dimscale: 2,
+    })
+    expect(dimension.getResolvedData().dimOverride).toMatchObject({
+      dimasz: 8,
+      dimtxt: 10,
+      dimgap: 6,
+    })
 
     const before = dimension.toObject()
     expect(() =>
@@ -107,10 +124,12 @@ describe('CadDimension', () => {
       dimensionLinePoint: [0, 10],
     })
     dimension.scale(2)
-    expect(dimension.arrow?.size).toBe(8)
-    expect(dimension.textStyle?.height).toBe(8)
-    expect(dimension.extensionLineOvershoot).toBe(2)
-    expect(dimension.textOffset).toBe(6)
+    expect(dimension.dimOverride).toEqual({ dimscale: 2 })
+    const layout = getDimensionLayout(dimension.toObject())
+    expect(layout.text.height).toBe(8)
+    expect(layout.text.position).toEqual([10, 26])
+    expect(layout.extensionLines[0][1]).toEqual([0, 22])
+    expect(Math.abs(layout.arrows[0].points[0][0])).toBe(8)
   })
 
   it('moves an explicit text position with the entity without aliasing it', () => {
@@ -120,6 +139,7 @@ describe('CadDimension', () => {
       end: [10, 0],
       dimensionLinePoint: [0, 10],
       textPosition: [20, 30],
+      textRotation: 20,
     })
     const copy = dimension.clone()
     copy.textPosition![0] = -1
@@ -129,7 +149,10 @@ describe('CadDimension', () => {
     })
     dimension.translate(4, -2).rotate(90).scale(2).mirror('x')
     expectPoint(dimension.textPosition!, [-56, -48])
+    expect(getDimensionLayout(dimension.toObject()).text.rotation).toBe(250)
     expect(copy.textPosition).toEqual([20, 30])
+    applyEntityGeometry(copy, dimension.toObject())
+    expect(copy.textRotation).toBe(250)
     dimension.textPosition = undefined
     expect(dimension.toObject()).not.toHaveProperty('textPosition')
   })
@@ -216,7 +239,7 @@ describe('Dimension geometry', () => {
       end: [0, 30],
       radius: 15,
       textOverride: '90 deg',
-      arrow: { type: 'open', size: 3 },
+      dimOverride: { dimblk: 'OPEN', dimasz: 3 },
     })
     expect(angular).toBeInstanceOf(CadDimension)
     const data = angular.toObject()
@@ -257,7 +280,7 @@ describe('Dimension geometry', () => {
 })
 
 describe('Dimension validation and documents', () => {
-  it('strictly validates subtype-specific fields and component styles', () => {
+  it('validates subtype-specific fields and supported style overrides', () => {
     const invalid = [
       {
         id: 'bad-1',
@@ -294,7 +317,7 @@ describe('Dimension validation and documents', () => {
         start: [0, 0],
         end: [10, 0],
         dimensionLinePoint: [0, 5],
-        arrow: { type: 'triangle' },
+        dimOverride: { dimblk: 'triangle' },
       },
       {
         id: 'bad-5',
@@ -303,7 +326,7 @@ describe('Dimension validation and documents', () => {
         start: [0, 0],
         end: [10, 0],
         dimensionLinePoint: [0, 5],
-        textStyle: { height: -1 },
+        dimOverride: { dimtxt: -1 },
       },
     ]
     for (const input of invalid) {
@@ -321,7 +344,7 @@ describe('Dimension validation and documents', () => {
         start: [0, 0] as CadPoint,
         end: [10, 10] as CadPoint,
         dimensionLinePoint: [-5, 5] as CadPoint,
-        arrow: { type: 'tick' as const },
+        dimOverride: { dimblk: 'OBLIQUE' as const },
       },
       {
         id: 'angular',

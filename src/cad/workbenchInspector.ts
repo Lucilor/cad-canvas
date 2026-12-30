@@ -7,9 +7,17 @@ import {
   parseCadLineType,
   parseCadLineWeight,
 } from './lineStyle'
-import type { CadEntityData, CadLineType, CadPoint } from './types'
+import type {
+  CadDimensionStyleData,
+  CadEntityData,
+  CadLineType,
+  CadPoint,
+} from './types'
 import type { CadWorkbenchLocale } from './workbenchLocale'
+import { canAssignDimensionStyle } from './workbenchDimensionStyles'
 import {
+  setWorkbenchButtonAria,
+  workbenchButton,
   workbenchInput,
   workbenchOption,
   workbenchSelect,
@@ -150,7 +158,11 @@ const inspectorText = {
     pointsHint: 'Enter one X, Y pair per line.',
     closed: 'Closed',
     dimensionLine: 'Dimension line',
+    dimensionStyle: 'Dimension style',
+    noDimensionStyle: 'No named style',
+    editDimensionStyle: 'Edit style…',
     displayText: 'Display text',
+    textRotation: 'Text rotation (°)',
     invalidValue: 'Enter a valid value.',
     multilineHint: 'Press Shift+Enter to insert a line break.',
     readOnly: 'This entity is on a locked layer. Its details are read-only.',
@@ -205,7 +217,11 @@ const inspectorText = {
     pointsHint: '每行输入一组 X、Y 坐标，并用英文逗号分隔。',
     closed: '闭合',
     dimensionLine: '尺寸线',
+    dimensionStyle: '标注样式',
+    noDimensionStyle: '无命名样式',
+    editDimensionStyle: '编辑样式…',
     displayText: '显示文字',
+    textRotation: '文字旋转角（°）',
     invalidValue: '请输入有效值。',
     multilineHint: '按 Shift+Enter 插入换行。',
     readOnly: '此实体所在的图层已锁定，详情仅供查看。',
@@ -227,8 +243,9 @@ const inspectorText = {
 >
 
 type Control = HTMLElementTagNameMap[
-  'wa-input' | 'wa-select' | 'wa-textarea' | 'wa-checkbox']
+  'wa-input' | 'wa-select' | 'wa-textarea' | 'wa-checkbox' | 'select']
 type ControlValue = string | boolean
+type DimensionStyleOption = Pick<CadDimensionStyleData, 'id' | 'name'>
 interface InspectorForm {
   schema: string
   node: HTMLFormElement
@@ -237,6 +254,7 @@ interface InspectorForm {
     string,
     { initial: ControlValue; sync(value: ControlValue): void }
   >
+  syncDimensionStyles?: (styles: readonly DimensionStyleOption[]) => void
 }
 const views = new WeakMap<
   HTMLElement,
@@ -287,6 +305,7 @@ export function renderCadInspector(
   force = false,
   locale: CadWorkbenchLocale = 'en',
   commonColors?: readonly CadColorInput[],
+  openDimensionStyles?: (entityId: string) => void,
 ): void {
   const ids = canvas.getSelectedIds()
   if (ids.length <= 1) {
@@ -300,6 +319,7 @@ export function renderCadInspector(
       locale,
       commonColors,
       ids[0],
+      openDimensionStyles,
     )
     return
   }
@@ -332,6 +352,7 @@ export function renderCadInspector(
       locale,
       commonColors,
       id,
+      openDimensionStyles,
       () => root.contains(row.body) && row.node.open,
     )
   }
@@ -381,6 +402,7 @@ function renderEntityDetails(
   locale: CadWorkbenchLocale,
   commonColors: readonly CadColorInput[] | undefined,
   id: string | undefined,
+  openDimensionStyles: ((entityId: string) => void) | undefined,
   canEdit = () => true,
 ): void {
   const doc = root.ownerDocument
@@ -389,11 +411,22 @@ function renderEntityDetails(
   const entity = id === undefined ? undefined : canvas.getEntity(id)
   const data = entity?.toObject()
   const layers = entity ? canvas.getLayers() : []
+  const dimensionStyles =
+    data?.type === 'dimension' ? canvas.getDimensionStyles() : []
+  const dimensionStyleOptions = dimensionStyles.map(({ id, name }) => ({
+    id,
+    name,
+  }))
+  const dimensionStyleEditable =
+    data?.type === 'dimension' && canAssignDimensionStyle(canvas, entity)
   const signature = JSON.stringify([
     locale,
     id,
     data,
     layers.map(({ name, locked }) => [name, locked]),
+    dimensionStyleOptions,
+    dimensionStyleEditable,
+    openDimensionStyles !== undefined,
   ])
   const previous = views.get(root)
   if (
@@ -428,6 +461,7 @@ function renderEntityDetails(
   form.setAttribute('aria-label', text.details)
   form.autocomplete = 'off'
   const bindings: InspectorForm['bindings'] = new Map()
+  let syncDimensionStyles: InspectorForm['syncDimensionStyles']
 
   function group(label: string, parent: HTMLElement | DocumentFragment) {
     const fieldset = doc.createElement('fieldset')
@@ -474,8 +508,10 @@ function renderEntityDetails(
     control: Control,
     read: () => T,
     apply: (next: CadEntityData, value: T) => void,
+    canCommit?: () => boolean,
   ) {
-    const select = control.localName === 'wa-select'
+    const select =
+      control.localName === 'wa-select' || control.localName === 'select'
     const multiline = control.localName === 'wa-textarea'
     const raw = () =>
       'checked' in control ? control.checked : String(control.value ?? '')
@@ -495,6 +531,10 @@ function renderEntityDetails(
         return
       }
       if (current === baseline) return
+      if (canCommit && !canCommit()) {
+        write(baseline)
+        return
+      }
       const success = context.update((next) => {
         if (
           next.type !== data?.type ||
@@ -517,9 +557,11 @@ function renderEntityDetails(
       initial: baseline,
       sync(next) {
         if (
-          baseline === raw() &&
-          !control.validity.badInput &&
-          next !== baseline
+          select
+            ? next !== raw()
+            : baseline === raw() &&
+              !control.validity.badInput &&
+              next !== baseline
         )
           write(next)
         baseline = next
@@ -594,6 +636,83 @@ function renderEntityDetails(
   input(general, 'id', text.id, entity.id, true)
   if (entity.blockName)
     input(general, 'block', text.block, entity.blockName, true)
+  if (data.type === 'dimension') {
+    const row = doc.createElement('div')
+    row.className = 'cad-inspector-dimension-style'
+    const label = doc.createElement('label')
+    label.textContent = text.dimensionStyle
+    const style = doc.createElement('select')
+    style.id = `${prefix}-dimension-style`
+    style.name = 'dimension-style'
+    label.htmlFor = style.id
+    const field = doc.createElement('div')
+    field.className = 'cad-inspector-field'
+    field.append(label, style)
+    row.append(field)
+    let optionKey: string | undefined
+    syncDimensionStyles = (options) => {
+      const nextKey = JSON.stringify(options)
+      if (nextKey === optionKey) return
+      optionKey = nextKey
+      const option = (id: string, name: string) => {
+        const element = doc.createElement('option')
+        element.value = id
+        element.textContent = name
+        return element
+      }
+      style.replaceChildren(
+        option('', text.noDimensionStyle),
+        ...options.map(({ id, name }) => option(id, name)),
+      )
+    }
+    syncDimensionStyles(dimensionStyleOptions)
+    style.value = data.dimensionStyleId ?? ''
+    style.disabled = !dimensionStyleEditable
+    if (dimensionStyleEditable) {
+      track(
+        style,
+        () => String(style.value ?? ''),
+        (next, value) => {
+          if (next.type !== 'dimension') return
+          if (value) next.dimensionStyleId = value
+          else delete next.dimensionStyleId
+        },
+        () => canAssignDimensionStyle(canvas, canvas.getEntity(entity.id)),
+      )
+    } else {
+      bindings.set('dimension-style', {
+        initial: data.dimensionStyleId ?? '',
+        sync: (value) => {
+          style.value = String(value)
+        },
+      })
+    }
+    if (openDimensionStyles) {
+      const edit = workbenchButton(doc, 'outlined')
+      edit.id = `${prefix}-edit-dimension-style`
+      edit.type = 'button'
+      edit.textContent = text.editDimensionStyle
+      edit.disabled = !dimensionStyleEditable
+      setWorkbenchButtonAria(edit, 'aria-haspopup', 'dialog')
+      edit.addEventListener('click', () => {
+        if (
+          !root.contains(form) ||
+          !canEdit() ||
+          !canvas.getSelectedIds().includes(entity.id)
+        )
+          return
+        try {
+          const current = canvas.getEntity(entity.id)
+          if (canAssignDimensionStyle(canvas, current))
+            openDimensionStyles(entity.id)
+        } catch (error) {
+          report(error)
+        }
+      })
+      row.append(edit)
+    }
+    general.append(row)
+  }
   const layer = workbenchSelect(doc)
   for (const item of layers) {
     const option = workbenchOption(
@@ -793,6 +912,7 @@ function renderEntityDetails(
         if (data.dimensionType === 'linear')
           numeric('rotation', text.rotation, data.rotation, true)
       }
+      numeric('textRotation', text.textRotation, data.textRotation, true)
       textarea(
         'textOverride',
         text.displayText,
@@ -815,6 +935,8 @@ function renderEntityDetails(
   const schema = JSON.stringify([
     locale,
     editable,
+    dimensionStyleEditable,
+    openDimensionStyles !== undefined,
     entity.blockName,
     typeName,
     layers.map(({ name, locked }) => [
@@ -830,12 +952,14 @@ function renderEntityDetails(
   const reuseForm =
     previousForm?.schema === schema && root.contains(previousForm.node)
   if (reuseForm) {
+    previousForm.syncDimensionStyles?.(dimensionStyleOptions)
     for (const [key, binding] of bindings)
       previousForm.bindings.get(key)?.sync(binding.initial)
     form = previousForm.node
     notice = previousForm.notice
     view.form = previousForm
-  } else view.form = { schema, node: form, notice, bindings }
+  } else
+    view.form = { schema, node: form, notice, bindings, syncDimensionStyles }
 
   const context: CadInspectorContext = {
     canvas,
@@ -898,9 +1022,13 @@ function renderEntityDetails(
       : undefined
   root.replaceChildren(content)
   if (previous?.id === entity.id && activeId) {
-    const control = root.querySelector<Control>(`#${activeId}`)
+    const control = root.querySelector<
+      Control | HTMLElementTagNameMap['wa-button']
+    >(`#${activeId}`)
     if (control)
-      void control.updateComplete.then(() => {
+      void Promise.resolve(
+        'updateComplete' in control ? control.updateComplete : undefined,
+      ).then(() => {
         if (
           root.contains(control) &&
           !(root.getRootNode() as Document | ShadowRoot).activeElement?.closest(

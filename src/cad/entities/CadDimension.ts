@@ -1,14 +1,13 @@
 import { Group, Line, Text } from 'leafer-ui'
 import type {
   CadCloneOptions,
-  CadDimensionArrow,
   CadDimensionData,
   CadDimensionInputData,
-  CadDimensionTextStyle,
+  CadDimensionOverride,
+  CadDimensionStyleData,
   CadLinearDimensionAxis,
   CadMirrorAxis,
   CadPoint,
-  CadStyle,
 } from '../types'
 import {
   applyTransform,
@@ -21,6 +20,7 @@ import {
   translationMatrix,
   type CadTransformMatrix,
 } from '../transforms'
+import { resolveCadDimensionStyle } from '../dimensionStyles'
 import { getDimensionLayout, normalizeDegrees } from '../geometry'
 import { createCadUuid, readCadCloneOptions } from '../ids'
 import { validateEntity } from '../validators'
@@ -42,16 +42,12 @@ export class CadDimension extends CadEntity {
   private _axis: CadLinearDimensionAxis | undefined
   private _radius: number | undefined
   private _rotation: number
+  private _dimensionStyleId: string | undefined
+  private _dimensionStyle: CadDimensionStyleData | undefined
+  private _dimOverride: CadDimensionOverride | undefined
   private _textOverride: string | undefined
-  private _arrow: CadDimensionArrow | undefined
-  private _extensionLineOffset: number | undefined
-  private _extensionLineOvershoot: number | undefined
-  private _textOffset: number | undefined
   private _textPosition: CadPoint | undefined
-  private _dimensionLineStyle: CadStyle | undefined
-  private _extensionLineStyle: CadStyle | undefined
-  private _arrowStyle: CadStyle | undefined
-  private _textStyle: CadDimensionTextStyle | undefined
+  private _textRotation: number | undefined
 
   constructor(props: CadDimensionProps) {
     const data = validateEntity({ ...props, type: 'dimension' })
@@ -146,44 +142,30 @@ export class CadDimension extends CadEntity {
     this.updateDimension({ rotation: value })
   }
 
+  get dimensionStyleId(): string | undefined {
+    return this._dimensionStyleId
+  }
+
+  set dimensionStyleId(value: string | undefined) {
+    this.updateDimension({ dimensionStyleId: value })
+  }
+
+  get dimOverride(): CadDimensionOverride | undefined {
+    return this._dimOverride === undefined
+      ? undefined
+      : { ...this._dimOverride }
+  }
+
+  set dimOverride(value: CadDimensionOverride | undefined) {
+    this.updateDimension({ dimOverride: value })
+  }
+
   get textOverride(): string | undefined {
     return this._textOverride
   }
 
   set textOverride(value: string | undefined) {
     this.updateDimension({ textOverride: value })
-  }
-
-  get arrow(): CadDimensionArrow | undefined {
-    return this._arrow === undefined ? undefined : { ...this._arrow }
-  }
-
-  set arrow(value: CadDimensionArrow | undefined) {
-    this.updateDimension({ arrow: value })
-  }
-
-  get extensionLineOffset(): number | undefined {
-    return this._extensionLineOffset
-  }
-
-  set extensionLineOffset(value: number | undefined) {
-    this.updateDimension({ extensionLineOffset: value })
-  }
-
-  get extensionLineOvershoot(): number | undefined {
-    return this._extensionLineOvershoot
-  }
-
-  set extensionLineOvershoot(value: number | undefined) {
-    this.updateDimension({ extensionLineOvershoot: value })
-  }
-
-  get textOffset(): number | undefined {
-    return this._textOffset
-  }
-
-  set textOffset(value: number | undefined) {
-    this.updateDimension({ textOffset: value })
   }
 
   get textPosition(): CadPoint | undefined {
@@ -196,77 +178,56 @@ export class CadDimension extends CadEntity {
     this.updateDimension({ textPosition: value })
   }
 
-  get dimensionLineStyle(): CadStyle | undefined {
-    return copyStyle(this._dimensionLineStyle)
+  get textRotation(): number | undefined {
+    return this._textRotation
   }
 
-  set dimensionLineStyle(value: CadStyle | undefined) {
-    this.updateDimension({ dimensionLineStyle: value })
-  }
-
-  get extensionLineStyle(): CadStyle | undefined {
-    return copyStyle(this._extensionLineStyle)
-  }
-
-  set extensionLineStyle(value: CadStyle | undefined) {
-    this.updateDimension({ extensionLineStyle: value })
-  }
-
-  get arrowStyle(): CadStyle | undefined {
-    return copyStyle(this._arrowStyle)
-  }
-
-  set arrowStyle(value: CadStyle | undefined) {
-    this.updateDimension({ arrowStyle: value })
-  }
-
-  get textStyle(): CadDimensionTextStyle | undefined {
-    return this._textStyle === undefined ? undefined : { ...this._textStyle }
-  }
-
-  set textStyle(value: CadDimensionTextStyle | undefined) {
-    this.updateDimension({ textStyle: value })
+  set textRotation(value: number | undefined) {
+    this.updateDimension({ textRotation: value })
   }
 
   clone(options?: CadCloneOptions): CadDimension {
     const resetId = readCadCloneOptions(options, 'Dimension')
     const data = this.toObject()
     if (resetId) data.id = createCadUuid(undefined, data.id)
-    return new CadDimension(data)
+    const clone = new CadDimension(data)
+    if (this._dimensionStyle !== undefined) {
+      clone._setDimensionStyle(this._dimensionStyle)
+    }
+    return clone
+  }
+
+  /** Returns a data snapshot with inherited settings applied for rendering and geometry. */
+  getResolvedData(): CadDimensionData {
+    return resolveCadDimensionStyle(this.toObject(), this._dimensionStyle)
+  }
+
+  /** @internal Binds the current canvas style without adding local overrides. */
+  _setDimensionStyle(style: CadDimensionStyleData | undefined): void {
+    const matching = style?.id === this._dimensionStyleId ? style : undefined
+    this.syncElement(resolveCadDimensionStyle(this.toObject(), matching))
+    this._dimensionStyle = matching
   }
 
   toObject(): CadDimensionData {
     const common = {
       ...this.copyBaseData(),
       type: 'dimension' as const,
+      ...(this._dimensionStyleId === undefined
+        ? {}
+        : { dimensionStyleId: this._dimensionStyleId }),
+      ...(this._dimOverride === undefined
+        ? {}
+        : { dimOverride: this.dimOverride }),
       ...(this._textOverride === undefined
         ? {}
         : { textOverride: this._textOverride }),
-      ...(this._arrow === undefined ? {} : { arrow: { ...this._arrow } }),
-      ...(this._extensionLineOffset === undefined
-        ? {}
-        : { extensionLineOffset: this._extensionLineOffset }),
-      ...(this._extensionLineOvershoot === undefined
-        ? {}
-        : { extensionLineOvershoot: this._extensionLineOvershoot }),
-      ...(this._textOffset === undefined
-        ? {}
-        : { textOffset: this._textOffset }),
       ...(this._textPosition === undefined
         ? {}
         : { textPosition: this.textPosition }),
-      ...(this._dimensionLineStyle === undefined
+      ...(this._textRotation === undefined
         ? {}
-        : { dimensionLineStyle: { ...this._dimensionLineStyle } }),
-      ...(this._extensionLineStyle === undefined
-        ? {}
-        : { extensionLineStyle: { ...this._extensionLineStyle } }),
-      ...(this._arrowStyle === undefined
-        ? {}
-        : { arrowStyle: { ...this._arrowStyle } }),
-      ...(this._textStyle === undefined
-        ? {}
-        : { textStyle: { ...this._textStyle } }),
+        : { textRotation: this._textRotation }),
     }
     if (this.dimensionType === 'angular') {
       if (
@@ -376,52 +337,20 @@ export class CadDimension extends CadEntity {
           : (transformed.rotation ?? 0) + similarity.rotation,
       )
     }
-    const originalTextHeight = transformed.textStyle?.height ?? 4
-    if (similarity.scale !== 1 || transformed.arrow?.size !== undefined) {
-      transformed.arrow = {
-        ...transformed.arrow,
-        size: assertRadius(
-          (transformed.arrow?.size ?? originalTextHeight) * similarity.scale,
-          'arrow.size',
-        ),
+    if (similarity.scale !== 1) {
+      transformed.dimOverride = {
+        ...transformed.dimOverride,
+        dimscale:
+          (transformed.dimOverride?.dimscale ??
+            this._dimensionStyle?.dimscale ??
+            1) * similarity.scale,
       }
     }
-    if (similarity.scale !== 1 || transformed.textStyle?.height !== undefined) {
-      transformed.textStyle = {
-        ...transformed.textStyle,
-        height: assertRadius(
-          originalTextHeight * similarity.scale,
-          'textStyle.height',
-        ),
-      }
-    }
-    if (
-      transformed.extensionLineOffset !== undefined ||
-      similarity.scale !== 1
-    ) {
-      transformed.extensionLineOffset =
-        (transformed.extensionLineOffset ?? 0) * similarity.scale
-    }
-    if (
-      transformed.extensionLineOvershoot !== undefined ||
-      similarity.scale !== 1
-    ) {
-      transformed.extensionLineOvershoot =
-        (transformed.extensionLineOvershoot ?? originalTextHeight * 0.25) *
-        similarity.scale
-    }
-    if (transformed.textOffset !== undefined || similarity.scale !== 1) {
-      transformed.textOffset =
-        (transformed.textOffset ?? originalTextHeight * 0.75) * similarity.scale
-    }
-    if (transformed.textStyle?.rotation !== undefined) {
-      transformed.textStyle.rotation = normalizeDegrees(
+    if (transformed.textRotation !== undefined) {
+      transformed.textRotation = normalizeDegrees(
         similarity.reflected
-          ? mirrorDirection(
-              transformed.textStyle.rotation,
-              similarity.reflectionAxis,
-            )
-          : transformed.textStyle.rotation + similarity.rotation,
+          ? mirrorDirection(transformed.textRotation, similarity.reflectionAxis)
+          : transformed.textRotation + similarity.rotation,
       )
     }
     const validated = validateEntity(transformed)
@@ -441,6 +370,17 @@ export class CadDimension extends CadEntity {
   }
 
   private applyDimensionData(data: CadDimensionData): void {
+    const style =
+      this._dimensionStyleId === data.dimensionStyleId
+        ? this._dimensionStyle
+        : undefined
+    const rotation =
+      data.dimensionType === 'linear' ? normalizeDegrees(data.rotation ?? 0) : 0
+    const resolved = resolveCadDimensionStyle(
+      data.dimensionType === 'linear' ? { ...data, rotation } : data,
+      style,
+    )
+    this.syncElement(resolved)
     this._start = [data.start[0], data.start[1]]
     this._end = [data.end[0], data.end[1]]
     this._center =
@@ -453,24 +393,17 @@ export class CadDimension extends CadEntity {
         : [data.dimensionLinePoint[0], data.dimensionLinePoint[1]]
     this._axis = data.dimensionType === 'linear' ? data.axis : undefined
     this._radius = data.dimensionType === 'angular' ? data.radius : undefined
-    this._rotation =
-      data.dimensionType === 'linear' ? normalizeDegrees(data.rotation ?? 0) : 0
+    this._rotation = rotation
+    this._dimensionStyle = style
+    this._dimensionStyleId = data.dimensionStyleId
+    this._dimOverride = data.dimOverride
     this._textOverride = data.textOverride
-    this._arrow = data.arrow === undefined ? undefined : { ...data.arrow }
-    this._extensionLineOffset = data.extensionLineOffset
-    this._extensionLineOvershoot = data.extensionLineOvershoot
-    this._textOffset = data.textOffset
     this._textPosition = data.textPosition
-    this._dimensionLineStyle = copyStyle(data.dimensionLineStyle)
-    this._extensionLineStyle = copyStyle(data.extensionLineStyle)
-    this._arrowStyle = copyStyle(data.arrowStyle)
-    this._textStyle =
-      data.textStyle === undefined ? undefined : { ...data.textStyle }
-    this.syncElement()
+    this._textRotation = data.textRotation
   }
 
-  private syncElement(): void {
-    const layout = getDimensionLayout(this.toObject())
+  private syncElement(resolved: CadDimensionData): void {
+    const layout = getDimensionLayout(resolved)
     this.element.clear()
     this.element.add(lineElement('dimension-line', layout.dimensionLine, false))
     layout.extensionLines.forEach((points, index) => {
@@ -496,7 +429,6 @@ export class CadDimension extends CadEntity {
       },
       text: layout.text.value,
       fontSize: layout.text.height,
-      fontFamily: layout.text.fontFamily,
       lineHeight: layout.text.lineHeight,
       textAlign: 'center',
       verticalAlign: 'middle',
@@ -504,10 +436,6 @@ export class CadDimension extends CadEntity {
     })
     this.element.add(text)
   }
-}
-
-function copyStyle(style: CadStyle | undefined): CadStyle | undefined {
-  return style === undefined ? undefined : { ...style }
 }
 
 function lineElement(

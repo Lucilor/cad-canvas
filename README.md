@@ -151,14 +151,10 @@ const length = new CadDimension({
   end: [300, 100],
   dimensionLinePoint: [100, 60],
   axis: 'horizontal',
-  arrow: { type: 'closed', size: 6 },
-  dimensionLineStyle: { strokeWidth: 1.25 },
-  extensionLineStyle: { opacity: 0.65 },
-  arrowStyle: { fill: '#67e8f9' },
-  textStyle: {
-    height: 8,
-    fontFamily: 'sans-serif',
-    fill: '#e6fbff',
+  dimOverride: {
+    dimblk: '',
+    dimasz: 6,
+    dimtxt: 8,
   },
 })
 
@@ -179,7 +175,42 @@ const angle = new CadDimension({
 })
 ```
 
-`textOverride` 可覆盖自动生成的数值。`arrow.type` 支持 `closed`、`open` 和 `tick`，`arrow.size` 使用 CAD 单位。`extensionLineOffset`、`extensionLineOvershoot` 和 `textOffset` 可调整尺寸界线间隙、超出量与文字偏移。线性标注的 `rotation` 描述测量基准旋转，便于在旋转或镜像后保持其线性语义；`axis: 'vertical'` 在该旋转基础上再偏转 90°。
+`textOverride` 可覆盖自动生成的数值，`textPosition` 可指定文字中心的 CAD 坐标，`textRotation` 可指定文字的绝对方向（从 CAD 坐标系的 +X 轴逆时针计，单位为度）。这三者都不是样式属性。线性标注的 `rotation` 描述测量基准旋转，便于在旋转或镜像后保持其线性语义；`axis: 'vertical'` 在该旋转基础上再偏转 90°。
+
+### 标注样式管理
+
+内置工作台的「绘图辅助 → 标注样式…」可新建、复制、修改样式，将样式设为当前，或将其应用到选中的可编辑标注。样式更新后会同步影响引用它的标注。样式 API 和图纸 JSON 使用 [CAD DIMSTYLE 属性名](https://ezdxf.readthedocs.io/en/stable/tables/dimstyle_table_entry.html#dimstyle)，工作台标签显示对应的变量名：
+
+| 样式属性 | 含义 |
+| --- | --- |
+| `dimblk` | 两端共用的箭头。当前支持 `''`（闭合实心）、`OPEN`（开放）、`OBLIQUE`（沿用现有短线渲染）。 |
+| `dimasz` | 箭头大小。 |
+| `dimtxt` | 文字高度。 |
+| `dimexo` | 尺寸界线从测量点起的偏移。 |
+| `dimexe` | 尺寸界线超出尺寸线的长度。 |
+| `dimgap` | 文字间距。CadCanvas 保留原来的带符号文字中心偏移算法，并不模拟完整的 CAD 文字排布。 |
+| `dimscale` | 标注样式的整体比例，为有限正数，默认 `1`。缩放箭头大小、字高、尺寸界线偏移与超出量以及文字间距；不影响测量值。 |
+
+命名样式和实体的样式替代只支持上表的标注样式变量。实体用 `dimensionStyleId` 引用命名样式、用 `dimOverride`（`CadDimensionOverride`）保存替代值：例如 `dimOverride.dimtxt` 优先于样式的 `dimtxt`，有效的 `dimscale` 同时缩放继承和替代的长度。
+
+选中标注后，可在「属性 → 常规」的「标注样式」下拉框中查看或切换它引用的样式。切换或选择「无命名样式」只影响该标注，不会改变绘图时使用的当前样式，也不会清除 `dimOverride`。从这里打开编辑器，可选择编辑命名样式本身（影响引用它的标注），或仅编辑当前实体的样式替代。替代字段留空时继承命名样式；没有命名样式时使用绘图默认值。
+
+```ts
+const detail = canvas.addDimensionStyle({
+  name: '详图标注',
+  dimblk: 'OPEN',
+  dimasz: 3,
+  dimtxt: 5,
+  dimexo: 1,
+})
+canvas.setActiveDimensionStyle(detail.id) // 影响随后在工作台绘制的标注
+canvas.applyDimensionStyle(canvas.getSelectedIds(), detail.id)
+canvas.updateDimensionStyle(detail.id, { dimtxt: 6 })
+```
+
+- `getDimensionStyles()`、`getDimensionStyle(id)` 返回与画布独立的副本。`updateDimensionStyle(id, patch)` 按顶层字段更新；传入 `undefined` 可清除该字段、恢复默认值。样式名称不区分大小写，重命名不会改变其 ID。
+- `removeDimensionStyle(id)` 不能删除当前样式、仍被引用的样式，或内置的 `Standard`；`Standard` 不能重命名，但可以调整属性。其 ID 可通过 `CAD_STANDARD_DIMENSION_STYLE_ID` 获取。
+- 程序创建标注时可显式传入 `dimensionStyleId` 继承样式；省略时仅应用实体自己的 `dimOverride` 和默认值。`getResolvedData()` 的 `dimOverride` 提供已合并、已缩放的样式字段；`toObject()` 只输出实体自身的覆盖值。样式定义、当前样式和实体的样式引用、覆盖值都随图纸 JSON 保存。读取标注实体、命名样式和 `dimOverride` 时忽略不支持的额外字段，不转换旧设置；仍校验支持的字段及标注子类型的几何约束。
 
 先选中独立标注，文字中心会显示拖动夹点。用鼠标单击该夹点开始移动，再单击放置，只改变文字位置，不会改变尺寸线、尺寸界线、箭头或测量值。拖动支持对象捕捉与正交，按 `Escape` 可还原。新位置以 CAD 坐标写入 `textPosition` 并随文档保存；设置 `dimension.textPosition = undefined` 可恢复自动排布。编组与块实例仍然只支持整体夹点拖动。
 
@@ -264,7 +295,7 @@ const copy = arc.clone().mirror({ point: [100, 100], angle: 30 })
 - **原地 + 链式**：`translate` / `rotate` / `scale` / `mirror` 直接修改当前实体并返回 `this`，因此可以任意顺序串联。所有变形都不会自动重绘画布；修改后调用 `canvas.render(entities)`。
 - **`translate(dx, dy)`**：沿 CAD 坐标轴平移。
 - **`rotate(angle, origin = [0, 0])`**：绕 `origin` 逆时针旋转 `angle` 度。线段、折线与样条旋转端点，圆与圆弧旋转圆心，圆弧角度同步增加，椭圆增加自身旋转角。
-- **`scale(factor, origin = [0, 0])`**：绕 `origin` 等比缩放，`factor` 必须为 `(0, 1_000_000]` 内的有限数。圆的半径、椭圆的半径轴按比例缩放，圆弧角度不变；标注会同步缩放箭头、文字高度、文字偏移和尺寸界线间隙/超出量。
+- **`scale(factor, origin = [0, 0])`**：绕 `origin` 等比缩放，`factor` 必须为 `(0, 1_000_000]` 内的有限数。圆的半径、椭圆的半径轴按比例缩放，圆弧角度不变；标注会更新 `dimOverride.dimscale` 来同步缩放箭头、字高、文字间距和尺寸界线偏移/超出量，不会改写这些长度的原始字段。
 - **`mirror(axis)`**：`'x'` 表示沿 X 轴反射（翻转 Y），`'y'` 表示沿 Y 轴反射（翻转 X）；`{ point, angle }` 表示沿经过 `point`、方向角为 `angle` 度的直线反射。圆弧镜像时会重排起止角以保持正确的逆时针扫掠几何，整圆保持整圆；椭圆旋转角重新归一化。
 - **`setTransform(matrix, …)` / `transform(matrix, …)`**：Leafer 风格的矩阵入口，两者都把 `{ a, b, c, d, e, f }` 指定的仿射变换立即写回几何字段并同步 `element`；后续查询、`toObject()`、`clone()` 和普通变形都会基于变换后的几何。线段、折线和样条支持任意有限仿射矩阵；圆和圆弧仅支持等比缩放、旋转、反射及其组合，非等比、错切或退化矩阵抛 `RangeError`；椭圆支持任意非退化仿射矩阵，结果以新的半径轴和归一化旋转角表示。省略 `matrix` 时不做任何事；矩阵字段缺失或非有限、或结果超出坐标/半径限制时抛 `RangeError`，且失败不会修改实体。为兼容 Leafer 签名而保留的 `resize`、`transition`、`boundsType` 参数不产生额外效果。
 - **错误处理**：普通变形参数类型错误抛 `TypeError`；矩阵无效或字段非有限、普通变形数值非有限、缩放系数不在允许范围、圆/圆弧遇到非等比/错切/退化矩阵，或坐标/半径超出限制时抛 `RangeError`；单次调用失败不会留下部分修改。
@@ -282,7 +313,7 @@ interface CadStyle {
 }
 ```
 
-`defaultStyle` 与实体 `style` 逐字段合并，实体字段优先。`fill` 可用于闭合折线、闭合样条、圆和椭圆；圆弧与开放曲线只绘制轮廓。标注还支持 `dimensionLineStyle`、`extensionLineStyle`、`arrowStyle` 和 `textStyle`；部件样式在实体基础样式/CAD 颜色之后应用，悬停、选中和拖动样式最后覆盖，因此整个标注仍能保持统一交互反馈。`textStyle` 复用 `CadStyle` 的颜色/线宽/透明度，并额外提供 `height`、`fontFamily`、`lineHeight` 和 `rotation`。
+`defaultStyle` 与实体 `style` 逐字段合并，实体字段优先。`fill` 可用于闭合折线、闭合样条、圆和椭圆；圆弧与开放曲线只绘制轮廓。标注沿用通用的实体与图层颜色及交互状态渲染，不再单独设置部件渲染风格；标注专用外观由 DIMSTYLE 变量控制，例如用 `dimtxt` 指定字高。
 
 交互状态样式分为画布级和实体级两层：
 
@@ -668,7 +699,7 @@ interface CadImageEncodeOptions extends CadImageExportOptions {
 - **`id` / `resetIds()`**：每个画布有稳定 id（省略时自动生成 UUID）；`canvas.resetIds()` 一次更换画布自身、全部图层、全部活动实体、全部块定义内实体的 id，并同步块成员引用、选择、悬停和拖动状态。组 id、块定义名、块实例 id、图层名、文档/图层/实体属性和监听器保持不变；若原先有选择，会发出一次从旧 id 集合到新 id 集合的 `selectionChange`。`clone(container, { resetId: true })` 对新画布应用同样的整套重标识，默认则保留所有 id、属性和组织关系。
 - **`getDocumentProperties()` / `setDocumentProperties(properties)`**：读取或替换文档级自定义 JSON 对象；读写都深拷贝。成功设置后派发 `documentChange`（`reason: 'properties'`）。`properties` 只接受有限数字、字符串、布尔、`null`、普通对象和数组，拒绝函数、`undefined`、`NaN`/`Infinity`、`BigInt`、循环引用和非普通对象。
 - **`exportDocument()` / `exportToJson()`**：返回完整文档的独立快照或缩进 JSON 文本，包含 `canvasId`、`properties`、完整图层表、块定义、块实例引用、全部实体（含隐藏层实体），以及图层和实体的 `properties`。快照可自由修改，不会影响画布。所有内置 CAD `color` 字段（图层、块实例、活动实体及块定义内的局部实体）在导出时统一为小写六位 `#rrggbb` 字符串（如 `#000000`）或 ACI 索引数字（`0..256`，`'ByLayer'` 转为 `256`）；内部颜色对象、三元短写、大写十六进制和颜色关键字不会出现在导出结果中。`style`/`*Style` 中的 CSS 描边与填充字符串不在此转换范围内。
-- **`importDocument(document, { resetId? })` / `importJson(text, { resetId? })`**：严格校验格式和版本后原子替换文档，拒绝旧式裸实体数组、未知字段和悬空引用。省略的可选 `canvasId`、图层 `id`、块局部实体 `id` 和实体 `id` 会各生成一次 UUID；显式传入的任意非空字符串 id（包括 `canvasId`、图层和实体）会原样保留。默认沿用文件中的 `canvasId`；`resetId: true` 会在安装前为整份文档换新身份并重映射成员引用。背景、默认样式、状态样式、交互设置、监听器和宿主元素保持不变；旧选择、悬停和手势被清除，按现约取消进行中的拖动，若此前有选择则触发一次 `selectionChange`，成功后调用 `fitToView()` 重新适配（空图或全隐藏时保留原视口）。输入解析或校验失败时，连画布 id、视口和选择状态在内的现有文档都不会改变。导入 `JSON` 文本允许 UTF-8 BOM。
+- **`importDocument(document, { resetId? })` / `importJson(text, { resetId? })`**：校验格式和版本后原子替换文档，拒绝旧式裸实体数组和悬空引用。除标注实体、命名样式和 `dimOverride` 中会忽略不支持的额外字段外，其他位置的未知字段仍会被拒绝。省略的可选 `canvasId`、图层 `id`、块局部实体 `id` 和实体 `id` 会各生成一次 UUID；显式传入的任意非空字符串 id（包括 `canvasId`、图层和实体）会原样保留。默认沿用文件中的 `canvasId`；`resetId: true` 会在安装前为整份文档换新身份并重映射成员引用。背景、默认样式、状态样式、交互设置、监听器和宿主元素保持不变；旧选择、悬停和手势被清除，按现约取消进行中的拖动，若此前有选择则触发一次 `selectionChange`，成功后调用 `fitToView()` 重新适配（空图或全隐藏时保留原视口）。输入解析或校验失败时，连画布 id、视口和选择状态在内的现有文档都不会改变。导入 `JSON` 文本允许 UTF-8 BOM。
 - **`getEntities()`**：返回当前实体类实例的深拷贝（含 `layer`、`color`），可继续调用变形方法；不会返回画布内部的实时引用。
 - **`getEntity(id)` / `addEntity(entity)` / `addEntities(entities)`**：查询单个实体（不存在返回 `undefined`），或追加一个/一批已校验的实体。入参可为实体实例或纯数据，返回值是新增实体的独立副本；查询结果修改后需通过 `updateEntity()` 写回。新增会校验唯一 id、已知图层及编组/块元数据，整批校验失败时不会改动画布。详见“实体增删改查与剪贴板”。
 - **`updateEntity(id, entity)` / `removeEntity(id)` / `removeEntities(ids)`**：按 id 原地替换完整实体数据（保留 id、列表位置与组织归属），或删除一个/一批实体。`removeEntity` 返回是否删除成功，`removeEntities` 返回实际删除的 id；批量删除中不存在的 id 会被忽略。详见“实体增删改查与剪贴板”。
@@ -789,6 +820,8 @@ interface CadDocument {
   version: 1 // CAD_DOCUMENT_VERSION；当前只支持 1
   canvasId: string
   properties: CadDocumentProperties // 缺省为 {}
+  dimensionStyles?: CadDimensionStyleData[] // 缺省包含内置 Standard
+  activeDimensionStyleId?: string // 缺省为 'standard'
   layers: CadLayerOutputData[] // 至少包含 '0' 层，name 和 id 均不能重复；可带独立 properties
   blocks: CadBlockDefinition[] // 块内实体使用局部坐标；新生成的 id 为 UUID
   blockInstances: CadDocumentBlockInstance[] // color 为 ACI 数字或小写 #rrggbb；entityIds 必须与实体的块归属一致
@@ -929,6 +962,7 @@ canvas.emit('part:saved', { partId: 'P-01' })
 | -------------------------- | ---------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `viewportChange`           | `CadViewportChangeEvent`           | `setViewport` / 缩放 / 复位（`set`）、`fitToContent`（`fit`）、用户平移（`pan`）或缩放（`zoom`）、宿主尺寸变化（`resize`）后；`viewport` 与 `previousViewport` 为独立的 `{ center, zoom }` 快照，`originalEvent` 为驱动用户操作的 `WheelEvent` 或 `PointerEvent`，其余为 `null`。 |
 | `documentChange`           | `CadDocumentChangeEvent`           | `importDocument` / `importJson`（`import`）、`render`（`render`）、`resetIds`（`resetIds`）或 `setDocumentProperties`（`properties`）成功之后；`document` 是 `exportDocument()` 形状的完整快照。                                                                                  |
+| `dimensionStyleChange`     | `CadDimensionStyleChangeEvent`     | 样式新增、更新、删除、切换当前样式或导入图纸后；事件含 `action`、`activeStyleId` 和独立的 `styles` 快照。                                                                                                                    |
 | `layersChange`             | `CadLayersChangeEvent`             | `addLayer`（`add`）、`updateLayer` / `renameLayer`（`update`）、`removeLayer`（`remove`）成功后；`layer` 为变化后的图层快照，删除时为被删图层的副本，`previousLayer` 为更新前快照或 `null`，`layers` 为当前全部图层快照。重命名同样派发 `update`，`layer.name` 为新名称、`previousLayer.name` 为旧名称。 |
 | `blocksChange`             | `CadBlocksChangeEvent`             | `createBlock`（`create`）、`removeBlock`（`remove`）、`insertBlock`（`insert`）或 `explodeBlock`（`explode`）成功后；`name`、`block` 快照、`instance`（插入/分解相关时）和受影响的实体 `affectedIds`。                                                                            |
 | `clipboardChange`          | `CadClipboardChangeEvent`          | `copyEntities`（`copy`）、`clearClipboard` 且确有内容（`clear`）、导入文档（`import`）或 `resetIds` 清空剪贴板（`resetIds`）后；包含 `hasClipboard`、剪贴板内的 `entityIds` 与 CAD 坐标 `anchor`。                                                                                |

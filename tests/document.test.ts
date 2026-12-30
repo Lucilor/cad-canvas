@@ -15,7 +15,11 @@ import {
 } from '../src/cad/document'
 import { CadDocumentError, type CadDocumentErrorCode } from '../src/cad/errors'
 import { CadCircle, CadLine, CadPolyline } from '../src/cad/entities'
-import type { CadDocument } from '../src/cad/types'
+import type {
+  CadAlignedDimensionData,
+  CadDimensionStyleData,
+  CadDocument,
+} from '../src/cad/types'
 
 const UUID_V4 =
   /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
@@ -123,6 +127,69 @@ function expectInvalid(document: unknown, pattern?: RegExp): void {
 }
 
 describe('CAD document normalization and serialization', () => {
+  it('round-trips DIMSTYLE attributes without rewriting entity overrides', () => {
+    const source = makeDocument()
+    const dimension = {
+      id: 'detail-dimension',
+      type: 'dimension',
+      dimensionType: 'aligned',
+      start: [0, 0],
+      end: [40, 0],
+      dimensionLinePoint: [0, 10],
+      dimensionStyleId: 'detail',
+      textRotation: 15,
+      dimOverride: {
+        dimblk: 'OPEN' as const,
+        dimtxt: 9,
+        dimscale: 2,
+      },
+    }
+    const raw = {
+      ...source,
+      activeDimensionStyleId: 'detail',
+      entities: [...source.entities, dimension],
+      dimensionStyles: [
+        { id: 'standard', name: 'Standard', dimblk: '' },
+        {
+          id: 'detail',
+          name: 'Detail',
+          dimblk: 'OBLIQUE',
+          dimasz: 3,
+          dimtxt: 4,
+          dimexo: 1,
+          dimexe: 2,
+          dimgap: -3,
+          dimscale: 1.5,
+        },
+      ] satisfies CadDimensionStyleData[],
+    }
+    const parsed = parseCadDocument(JSON.stringify(raw))
+    expect(parsed.dimensionStyles).toEqual(raw.dimensionStyles)
+    expect(parsed.activeDimensionStyleId).toBe('detail')
+    expect(parsed.entities.at(-1)).toMatchObject(dimension)
+    const parsedDimension = parsed.entities.at(-1)
+    expect(
+      parsedDimension?.type === 'dimension' && parsedDimension.dimOverride,
+    ).toEqual(dimension.dimOverride)
+    expect(parseCadDocument(serializeCadDocument(parsed))).toEqual(parsed)
+  })
+
+  it('rejects effective dimension length overflow with the new override path', () => {
+    const source = makeDocument()
+    const dimension = {
+      id: 'detail-dimension',
+      type: 'dimension',
+      dimensionType: 'aligned',
+      start: [0, 0],
+      end: [40, 0],
+      dimensionLinePoint: [0, 10],
+      dimOverride: { dimtxt: Number.MAX_VALUE, dimscale: 2 },
+    }
+    expect(() =>
+      normalizeCadDocument({ ...source, entities: [dimension] }),
+    ).toThrow('entities[0].dimOverride.dimscale')
+  })
+
   it('ignores legacy renderer widths on entities and block members', () => {
     const source = makeDocument()
     Object.assign(source.entities[0]!, {
@@ -145,6 +212,52 @@ describe('CAD document normalization and serialization', () => {
     expect(parsed.blocks[0]?.entities[0]?.style).toBeUndefined()
     expect(parsed.blocks[0]?.entities[0]?.lineWeight).toBe('ByBlock')
     expect(parseCadDocument(serializeCadDocument(source))).toEqual(parsed)
+  })
+
+  it('ignores removed settings when importing dimensions, named styles, and overrides', () => {
+    const source = makeDocument()
+    const dimension: CadAlignedDimensionData = {
+      id: 'detail-dimension',
+      type: 'dimension',
+      dimensionType: 'aligned',
+      start: [0, 0],
+      end: [40, 0],
+      dimensionLinePoint: [0, 10],
+      dimensionStyleId: 'detail',
+    }
+    const detail = { id: 'detail', name: 'Detail', dimtxt: 5 }
+    const removed = {
+      dimensionLineStyle: { stroke: 'red' },
+      extensionLineStyle: { strokeWidth: 3 },
+      arrowStyle: { fill: 'blue' },
+      textStyle: { height: 10 },
+      arrow: { type: 'tick' },
+      dimensionStyleScale: 2,
+    }
+    const dimensionWithExtras = {
+      ...dimension,
+      ...removed,
+      dimOverride: { ...removed, dimasz: 3 },
+    }
+    const raw = {
+      ...source,
+      entities: [...source.entities, dimensionWithExtras],
+      blocks: [
+        ...source.blocks,
+        { name: 'DETAIL', basePoint: [0, 0], entities: [dimensionWithExtras] },
+      ],
+      dimensionStyles: [{ ...detail, ...removed }],
+    }
+    const parsed = parseCadDocument(JSON.stringify(raw))
+    const expected = { ...dimension, dimOverride: { dimasz: 3 } }
+    expect(parsed.dimensionStyles?.find(({ id }) => id === 'detail')).toEqual(
+      detail,
+    )
+    expect(parsed.entities.at(-1)).toEqual(expected)
+    expect(parsed.blocks.at(-1)?.entities).toEqual([
+      { ...expected, visible: true },
+    ])
+    expect(parseCadDocument(serializeCadDocument(parsed))).toEqual(parsed)
   })
 
   it('round-trips a complete document without losing built-in or custom data', () => {

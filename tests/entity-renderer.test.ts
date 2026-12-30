@@ -3547,7 +3547,7 @@ test('dimension text moves only through its selected grip', () => {
     end: [40, 0],
     dimensionLinePoint: [20, 15],
     textOverride: 'Dimension label',
-    textOffset: 20,
+    dimOverride: { dimgap: 20 },
   }) as CadAlignedDimensionData
   const { canvas } = mount({
     entities: [dimension],
@@ -3594,6 +3594,171 @@ test('dimension text moves only through its selected grip', () => {
   expect(current()).toEqual({ ...before, textPosition: [x + 30, y + 10] })
   canvas.setSelectedIds([])
   expect(markers()).toHaveLength(0)
+  canvas.destroy()
+})
+
+test('named dimension styles update rendering and hit geometry without rewriting overrides', () => {
+  const dimension = draftingEntity('managed-dimension', {
+    type: 'dimension',
+    dimensionType: 'aligned',
+    start: [0, 0],
+    end: [100, 0],
+    dimensionLinePoint: [0, 20],
+    color: '#ff0000',
+    dimOverride: { dimasz: 4 },
+  }) as CadAlignedDimensionData
+  const locked = {
+    ...dimension,
+    id: testUuid('locked-dimension'),
+    layer: 'LOCKED',
+  }
+  const { canvas } = mount({
+    layers: [{ name: 'LOCKED', locked: true }],
+    entities: [dimension, locked],
+    viewport: { center: [0, 0], zoom: 1 },
+  })
+  const scene = internals(canvas)
+  const renderedPart = (name: string) =>
+    scene.entityViews
+      .get(dimension.id)!
+      .children!.find((node) => node.name === name)!
+  const renderedText = () => renderedPart('dimension-text')
+  const actions: string[] = []
+  const updates: string[][] = []
+  canvas.on('dimensionStyleChange', (event) => {
+    actions.push(event.action)
+    event.styles[0]!.name = 'Detached'
+  })
+  canvas.on('entitiesChange', (event) => updates.push(event.updatedIds))
+
+  expect(canvas.getActiveDimensionStyleId()).toBe('standard')
+  const style = canvas.addDimensionStyle({
+    name: '  Technical  ',
+    dimtxt: 8,
+    dimasz: 3,
+    dimgap: 25,
+    dimscale: 2,
+  })
+  expect(style.name).toBe('Technical')
+  style.dimtxt = 99
+  expect(canvas.getDimensionStyle(style.id)?.dimtxt).toBe(8)
+  expect(() => canvas.addDimensionStyle({ name: 'TECHNICAL' })).toThrow(
+    'Duplicate',
+  )
+  expect(() =>
+    canvas.updateDimensionStyle('standard', { name: 'Other' }),
+  ).toThrow('Standard')
+
+  canvas.setActiveDimensionStyle(style.id)
+  expect(() => canvas.removeDimensionStyle(style.id)).toThrow('current')
+  expect(
+    canvas.applyDimensionStyle(
+      [dimension.id, locked.id, dimension.id],
+      style.id,
+    ),
+  ).toEqual([dimension.id])
+  expect(canvas.applyDimensionStyle([dimension.id], style.id)).toEqual([])
+  expect(updates).toEqual([[dimension.id]])
+  expect(canvas.getEntity(locked.id)?.toObject()).not.toHaveProperty(
+    'dimensionStyleId',
+  )
+  expect(canvas.getEntity(dimension.id)?.toObject()).toEqual({
+    ...dimension,
+    dimensionStyleId: style.id,
+  })
+  expect(renderedText()).toMatchObject({
+    fill: '#ff0000',
+    fontSize: 16,
+  })
+  expect(renderedPart('dimension-line').stroke).toBe('#ff0000')
+  expect(renderedPart('extension-line-0').stroke).toBe('#ff0000')
+  expect(renderedPart('arrow-0').fill).toBe('#ff0000')
+  const textLocation = (offset: number) =>
+    getDimensionLayout({ ...dimension, dimOverride: { dimgap: offset } }).text
+      .position
+  expect(hitEntity(scene, textLocation(50))?.id).toBe(dimension.id)
+  canvas.updateDimensionStyle(style.id, {
+    dimgap: 65,
+    dimtxt: 12,
+  })
+  expect(renderedText()).toMatchObject({ fill: '#ff0000', fontSize: 24 })
+  expect(hitEntity(scene, textLocation(50))).toBeNull()
+  expect(hitEntity(scene, textLocation(130))?.id).toBe(dimension.id)
+  canvas.setActiveDimensionStyle('standard')
+  expect(() => canvas.removeDimensionStyle(style.id)).toThrow('in use')
+  canvas.applyDimensionStyle([dimension.id], 'standard')
+  expect(canvas.removeDimensionStyle(style.id)).toBe(true)
+  expect(canvas.getDimensionStyles()).toEqual([
+    { id: 'standard', name: 'Standard' },
+  ])
+  expect(actions).toEqual([
+    'add',
+    'set-active',
+    'update',
+    'set-active',
+    'remove',
+  ])
+  canvas.destroy()
+})
+
+test('dimension style documents restore definitions and scaled block references', () => {
+  const dimension = draftingEntity('style-block-source', {
+    type: 'dimension',
+    dimensionType: 'aligned',
+    start: [0, 0],
+    end: [40, 0],
+    dimensionLinePoint: [0, 10],
+    dimensionStyleId: 'detail',
+    dimOverride: { dimgap: 3 },
+  })
+  const { canvas } = mount({
+    dimensionStyles: [
+      { id: 'detail', name: 'Detail', dimtxt: 5, dimscale: 1.5 },
+    ],
+    activeDimensionStyleId: 'detail',
+    entities: [dimension],
+  })
+  canvas.createBlock('DETAIL-DIM', [dimension.id], [0, 0])
+  const instance = canvas.insertBlock('DETAIL-DIM', [100, 0], { scale: 2 })
+  const member = instance.entityIds[0]!
+  expect(canvas.getEntity(member)?.toObject()).toMatchObject({
+    dimensionStyleId: 'detail',
+    dimOverride: { dimgap: 3, dimscale: 3 },
+  })
+  const memberData = canvas.getEntity(member)?.toObject()
+  expect(memberData?.type === 'dimension' && memberData.dimOverride).toEqual({
+    dimgap: 3,
+    dimscale: 3,
+  })
+  const json = canvas.exportToJson()
+  const { canvas: copy } = mount({})
+  const actions: string[] = []
+  copy.on('dimensionStyleChange', ({ action }) => actions.push(action))
+  copy.importJson(json)
+  expect(copy.exportToJson()).toBe(json)
+  expect(copy.getActiveDimensionStyleId()).toBe('detail')
+  const fontSize = (id: string) =>
+    (
+      internals(copy)
+        .entityViews.get(id)!
+        .children!.find(
+          (node) => node.name === 'dimension-text',
+        ) as InstanceType<typeof Text>
+    ).fontSize
+  expect(fontSize(dimension.id)).toBe(7.5)
+  expect(fontSize(member)).toBe(15)
+
+  const broken = copy.exportDocument()
+  broken.dimensionStyles = []
+  broken.activeDimensionStyleId = 'standard'
+  expect(() => copy.importDocument(broken)).toThrow(
+    'blocks[0].entities[0].dimensionStyleId',
+  )
+  expect(copy.exportToJson()).toBe(json)
+  copy.updateDimensionStyle('detail', { dimtxt: 7 })
+  expect(fontSize(member)).toBe(21)
+  expect(actions).toEqual(['import', 'update'])
+  copy.destroy()
   canvas.destroy()
 })
 

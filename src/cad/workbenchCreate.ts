@@ -186,8 +186,8 @@ export function mountCadWorkbenchCreate(
     picked: readonly CadPoint[],
     value?: number,
     pickedTargets = targets,
-  ) =>
-    buildCadCreateEntity(currentTool, mode, picked, {
+  ): CadEntityInput | undefined => {
+    const draft = buildCadCreateEntity(currentTool, mode, picked, {
       text,
       textHeight,
       dimensionMode,
@@ -195,6 +195,12 @@ export function mountCadWorkbenchCreate(
       targets: pickedTargets,
       continuation,
     })
+    const data = draft && 'toObject' in draft ? draft.toObject() : draft
+    if (data?.type === 'dimension') {
+      return { ...data, dimensionStyleId: canvas.getActiveDimensionStyleId() }
+    }
+    return draft
+  }
 
   function updatePanel() {
     panel.hidden = !tool
@@ -576,6 +582,9 @@ export function mountCadWorkbenchCreate(
     }),
     canvas.on('draftingChange', () => {
       if (tool) preview()
+    }),
+    canvas.on('dimensionStyleChange', () => {
+      if (tool === 'dimension') preview()
     }),
     canvas.on('documentChange', () => {
       if (tool) reset()

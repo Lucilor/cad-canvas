@@ -256,6 +256,11 @@ export const cadWorkbenchStyles = `
 .cad-workbench-inspector fieldset { min-inline-size: 0; margin: 0 0 .65rem; border: 1px solid var(--cad-ui-line); border-radius: 5px; padding: 7px; }
 .cad-workbench-inspector legend, .cad-inspector-hint { color: var(--cad-ui-muted); }
 .cad-inspector-field { display: block; margin-block: 6px; }
+.cad-inspector-dimension-style { display: flex; flex-wrap: wrap; align-items: end; column-gap: .5rem; }
+.cad-inspector-dimension-style > .cad-inspector-field { flex: 1 1 8rem; min-inline-size: 0; }
+.cad-inspector-dimension-style label { display: block; margin-block-end: .25rem; }
+.cad-inspector-dimension-style select { inline-size: 100%; min-block-size: 2rem; color: inherit; font: inherit; }
+.cad-inspector-dimension-style > wa-button { margin-block: 6px; }
 .cad-workbench-inspector :where(input:not([type="checkbox"]), textarea, select) {
   box-sizing: border-box;
   min-width: 0;

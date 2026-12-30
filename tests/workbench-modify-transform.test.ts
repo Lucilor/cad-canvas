@@ -136,7 +136,8 @@ test('linear dimensions retain their axis and transform definition and text geom
     end: [8, 3],
     dimensionLinePoint: [2, 6],
     textPosition: [4, 6],
-    textStyle: { rotation: 20 },
+    textRotation: 20,
+    dimOverride: { dimtxt: 8 },
   } satisfies CadEntityData
   expect(transformCadEntity('rotate', dimension, [0, 0], [0, 1])).toMatchObject(
     {
@@ -147,10 +148,11 @@ test('linear dimensions retain their axis and transform definition and text geom
       end: [-3, 8],
       dimensionLinePoint: [-6, 2],
       textPosition: [-6, 4],
-      textStyle: { rotation: 110 },
+      textRotation: 110,
+      dimOverride: { dimtxt: 8 },
     },
   )
-  expect(dimension.textStyle.rotation).toBe(20)
+  expect(dimension.textRotation).toBe(20)
 })
 
 test('invalid directions or out-of-range geometry return no transform', () => {

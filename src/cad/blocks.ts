@@ -1,10 +1,12 @@
 import { createCadEntities, createCadEntity } from './entities/factory'
 import type { CadEntity } from './entities/CadEntity'
+import { CadDimension } from './entities/CadDimension'
 import { parseCadColor } from './color'
 import { createCadUuid } from './ids'
 import type {
   CadBlockDefinition,
   CadBlockInsertOptions,
+  CadDimensionStyleData,
   CadPoint,
 } from './types'
 
@@ -110,6 +112,7 @@ export function createBlockInstanceEntities(
   instanceId: string,
   point: CadPoint,
   options: CadBlockInsertOptions = {},
+  dimensionStyles?: ReadonlyMap<string, CadDimensionStyleData>,
 ): CadEntity[] {
   assertPoint(point, 'Block insertion point')
   const rotation = options.rotation ?? 0
@@ -137,6 +140,12 @@ export function createBlockInstanceEntities(
   const usedIds = new Set(definition.entities.map((entity) => entity.id))
   return definition.entities.map((localData) => {
     const entity = createCadEntity(localData)
+    if (
+      entity instanceof CadDimension &&
+      entity.dimensionStyleId !== undefined
+    ) {
+      entity._setDimensionStyle(dimensionStyles?.get(entity.dimensionStyleId))
+    }
     entity.translate(point[0], point[1])
     if (rotation !== 0) entity.rotate(rotation, point)
     if (scale !== 1) entity.scale(scale, point)
