@@ -60,8 +60,15 @@ import {
   createCadSettingsPersistence,
   readLineWeightSettings,
   restoreWorkbenchOptions,
+  type CadCanvasSettings,
 } from './canvasSettings'
-import { mountCadWorkbench, type CadWorkbench } from './workbench'
+import {
+  cadWorkbenchModules,
+  mountCadWorkbench,
+  type CadWorkbench,
+  type CadWorkbenchModule,
+  type CadWorkbenchOptions,
+} from './workbench'
 import {
   cloneInteractionConfig,
   isEntityInteractionEnabled,
@@ -888,6 +895,9 @@ export class CadCanvas {
   private readonly root: HTMLDivElement
   private readonly workbenchMount?: ReturnType<typeof mountCadWorkbench>
   private readonly persistence: ReturnType<typeof createCadSettingsPersistence>
+  private readonly settingsDefaults: Required<
+    Omit<CadCanvasSettings, 'version' | 'inspectorLayout' | 'moduleVisibility'>
+  > & { moduleVisibility: Record<CadWorkbenchModule, boolean> }
   private readonly leafer: Leafer
   private readonly viewportLayer: Group
   private readonly worldLayer: Group
@@ -1035,6 +1045,36 @@ export class CadCanvas {
       }
       this.objectSnapEnabled = objectSnapEnabled === true
       this.orthoEnabled = orthoEnabled === true
+    }
+    const workbenchOptions =
+      typeof ui === 'object' ? (ui as CadWorkbenchOptions) : undefined
+    const theme = workbenchOptions?.theme
+    const moduleVisibilityFor = (module: CadWorkbenchModule) => {
+      const config = workbenchOptions?.modules?.[module]
+      return typeof config === 'object'
+        ? config?.visible !== false
+        : config !== false
+    }
+    this.settingsDefaults = {
+      background,
+      autoInvertColor: autoInvertColor.option,
+      defaultStyle,
+      stateStyles,
+      lineWeightSettings,
+      interaction: configuredInteraction,
+      drafting: {
+        objectSnapEnabled: this.objectSnapEnabled,
+        orthoEnabled: this.orthoEnabled,
+      },
+      selectionMode,
+      moduleVisibility: {
+        menu: moduleVisibilityFor('menu'),
+        toolbar: moduleVisibilityFor('toolbar'),
+        inspector: moduleVisibilityFor('inspector'),
+        statusBar: moduleVisibilityFor('statusBar'),
+      },
+      locale: workbenchOptions?.locale ?? 'en',
+      theme: { colorScheme: theme?.colorScheme, colors: { ...theme?.colors } },
     }
     this.objectSnapEnabled =
       saved?.drafting?.objectSnapEnabled ?? this.objectSnapEnabled
@@ -2548,6 +2588,30 @@ export class CadCanvas {
       previousLayer: null,
       layers: this.getLayers(),
     })
+  }
+
+  /** Restores the constructor's preferences without replacing the drawing. */
+  resetSettings(): void {
+    this.assertAlive()
+    const defaults = this.settingsDefaults
+    this.setInteractionOptions(defaults.interaction)
+    this.setSelectionMode(defaults.selectionMode)
+    this.setDraftingOptions(defaults.drafting)
+    this.setBackground(defaults.background)
+    this.setAutoInvertColor(defaults.autoInvertColor)
+    this.setDefaultStyle(defaults.defaultStyle)
+    this.setStateStyles(defaults.stateStyles)
+    this.setLineWeightSettings(defaults.lineWeightSettings)
+    const workbench = this.workbench
+    if (workbench) {
+      workbench.setLocale(defaults.locale)
+      workbench.setTheme(defaults.theme)
+      for (const module of cadWorkbenchModules) {
+        workbench.setModuleVisible(module, defaults.moduleVisibility[module])
+      }
+      workbench.resetInspectorLayout()
+    }
+    this.persistence?.reset()
   }
 
   /** Replaces default styling and re-renders the current entities. */

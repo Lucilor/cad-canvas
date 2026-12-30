@@ -48,6 +48,13 @@ export {
 
 export type CadWorkbenchModule = 'menu' | 'toolbar' | 'inspector' | 'statusBar'
 
+export const cadWorkbenchModules = [
+  'menu',
+  'toolbar',
+  'inspector',
+  'statusBar',
+] as const satisfies readonly CadWorkbenchModule[]
+
 export interface CadWorkbenchModuleOptions {
   /** Whether this module is available. Defaults to true. */
   enabled?: boolean
@@ -119,7 +126,7 @@ export function mountCadWorkbench(
   let locale = resolveCadWorkbenchLocale(options.locale)
   const commonColors = normalizeCommonColors(options.commonColors)
   const modules = new Map(
-    (['menu', 'toolbar', 'inspector', 'statusBar'] as const).map((module) => {
+    cadWorkbenchModules.map((module) => {
       const config = options.modules?.[module]
       return [
         module,

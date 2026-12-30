@@ -29,9 +29,12 @@ import {
   createDemoDrawingRenderer,
   demoDrawingBackground,
 } from './drawingTheme'
-import { demoText } from './locale'
+import { defaultDemoLocale, demoText } from './locale'
 import type { WorkbenchModules } from './workbenchModules'
-import type { DemoWorkbenchTheme } from './workbenchTheme'
+import {
+  defaultWorkbenchTheme,
+  type DemoWorkbenchTheme,
+} from './workbenchTheme'
 import {
   applyEntityStylePreset,
   createRegistry,
@@ -148,6 +151,7 @@ export interface CadDemoState {
 export interface CadDemoModel extends CadDemoState {
   hostRef: RefObject<HTMLDivElement | null>
   resetInspectorLayout(): void
+  resetSettings(): void
   actions: CadDemoActions | null
 }
 
@@ -167,6 +171,7 @@ export function useCadDemo(
     visible: boolean,
   ) => void,
   theme: DemoWorkbenchTheme,
+  resetDemoPreferences: () => void,
 ): CadDemoModel {
   const hostRef = useRef<HTMLDivElement | null>(null)
   const canvasRef = useRef<CadCanvas | null>(null)
@@ -210,18 +215,21 @@ export function useCadDemo(
   const [importing, setImporting] = useState(false)
   const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null)
 
-  const initialModules = useRef(modules)
   const initialLocale = useRef(locale)
   const initialTheme = useRef(theme)
   const renderTypeCaptionRef = useRef<HTMLSpanElement | null>(null)
   const openPanelRef = useRef(openPanel)
   const onModuleVisibilityChangeRef = useRef(onModuleVisibilityChange)
+  const resetDemoPreferencesRef = useRef(resetDemoPreferences)
   useEffect(() => {
     openPanelRef.current = openPanel
   }, [openPanel])
   useEffect(() => {
     onModuleVisibilityChangeRef.current = onModuleVisibilityChange
   }, [onModuleVisibilityChange])
+  useEffect(() => {
+    resetDemoPreferencesRef.current = resetDemoPreferences
+  }, [resetDemoPreferences])
 
   useEffect(() => {
     const container = hostRef.current
@@ -240,7 +248,7 @@ export function useCadDemo(
         entities,
         layers: demoCadLayers,
         documentProperties: demoDocumentProperties,
-        background: demoDrawingBackground(initialTheme.current.colorScheme),
+        background: demoDrawingBackground(defaultWorkbenchTheme.colorScheme),
         entityRenderer: createDemoDrawingRenderer(
           seedIds,
           initialTheme.current,
@@ -249,14 +257,9 @@ export function useCadDemo(
         clearSelectionOnBlankClick: false,
         stateStyles: demoStateStyles,
         ui: {
-          locale: initialLocale.current,
+          locale: defaultDemoLocale,
           commonColors: demoCommonColors,
-          modules: {
-            menu: initialModules.current.ribbon,
-            toolbar: initialModules.current.toolbar,
-            inspector: initialModules.current.inspector,
-            statusBar: initialModules.current.statusBar,
-          },
+          theme: { colorScheme: defaultWorkbenchTheme.colorScheme },
           onModuleVisibilityChange: (module, visible) => {
             onModuleVisibilityChangeRef.current(
               module === 'menu' ? 'ribbon' : module,
@@ -285,6 +288,12 @@ export function useCadDemo(
             [CAD_WORKBENCH_MENU_IDS.fit]: {
               action: ({ canvas }) => {
                 canvas.fitToView(FIT_PADDING)
+              },
+            },
+            [CAD_WORKBENCH_MENU_IDS.resetSettings]: {
+              action: ({ canvas }) => {
+                canvas.resetSettings()
+                resetDemoPreferencesRef.current()
               },
             },
           },
@@ -1450,6 +1459,10 @@ export function useCadDemo(
     hostRef,
     resetInspectorLayout: () =>
       canvasRef.current?.workbench?.resetInspectorLayout(),
+    resetSettings: () => {
+      canvasRef.current?.resetSettings()
+      resetDemoPreferences()
+    },
     actions,
     errorMessage,
     layers,

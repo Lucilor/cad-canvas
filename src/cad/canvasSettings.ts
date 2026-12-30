@@ -8,6 +8,7 @@ import type {
   CadStyle,
 } from './types'
 import type { CadWorkbenchModule, CadWorkbenchOptions } from './workbench'
+import { cadWorkbenchModules } from './workbench'
 import {
   normalizeCadInspectorLayout,
   type CadInspectorLayout,
@@ -57,8 +58,6 @@ export interface CadCanvasPersistenceOptions {
 }
 
 type SettingsPatch = Omit<CadCanvasSettings, 'version'>
-
-const modules = ['menu', 'toolbar', 'inspector', 'statusBar'] as const
 
 const defaultLineWeightSettings: CadLineWeightSettings = {
   visible: false,
@@ -150,7 +149,7 @@ function normalizeSettings(value: unknown): CadCanvasSettings {
   read('moduleVisibility', (input) => {
     if (!isRecord(input)) return
     const visibility: CadCanvasSettings['moduleVisibility'] = {}
-    for (const module of modules) {
+    for (const module of cadWorkbenchModules) {
       if (typeof input[module] === 'boolean') visibility[module] = input[module]
     }
     return visibility
@@ -190,6 +189,7 @@ export function createCadSettingsPersistence(
   if (typeof key !== 'string' || !key.trim()) {
     throw new TypeError('CadCanvas persistence key must be a non-empty string')
   }
+  const storageKey = key
   const custom = options?.storage
   if (custom !== undefined && !isSettingsStorage(custom)) {
     throw new TypeError(
@@ -215,18 +215,34 @@ export function createCadSettingsPersistence(
     // Disabled browser storage or adapter read failures are non-fatal.
   }
   let stored = JSON.stringify(current)
+  function save() {
+    try {
+      const next = JSON.stringify(current)
+      if (next === stored) return
+      storage.save(storageKey, JSON.parse(next))
+      stored = next
+    } catch {
+      // Quota or adapter write failures do not undo a successful edit.
+    }
+  }
   return {
     initial: current,
     update(patch: SettingsPatch): void {
-      current = { ...current, ...patch }
-      try {
-        const next = JSON.stringify(current)
-        if (next === stored) return
-        storage.save(key, JSON.parse(next))
-        stored = next
-      } catch {
-        // Quota or adapter write failures do not undo a successful edit.
+      current = {
+        ...current,
+        ...patch,
+        ...(patch.moduleVisibility && {
+          moduleVisibility: {
+            ...current.moduleVisibility,
+            ...patch.moduleVisibility,
+          },
+        }),
       }
+      save()
+    },
+    reset(): void {
+      current = { version: 1 }
+      save()
     },
   }
 }
@@ -237,10 +253,9 @@ export function restoreWorkbenchOptions(
 ): CadWorkbenchOptions {
   if (!persistence) return options
   const { initial } = persistence
-  let visibility = initial.moduleVisibility
   const restoredModules = { ...options.modules }
-  for (const module of modules) {
-    const visible = visibility?.[module]
+  for (const module of cadWorkbenchModules) {
+    const visible = initial.moduleVisibility?.[module]
     if (visible === undefined) continue
     const option = restoredModules[module]
     restoredModules[module] = {
@@ -254,8 +269,7 @@ export function restoreWorkbenchOptions(
     theme: initial.theme ?? options.theme,
     modules: restoredModules,
     onModuleVisibilityChange(module, visible) {
-      visibility = { ...visibility, [module]: visible }
-      persistence.update({ moduleVisibility: visibility })
+      persistence.update({ moduleVisibility: { [module]: visible } })
       options.onModuleVisibilityChange?.(module, visible)
     },
   }

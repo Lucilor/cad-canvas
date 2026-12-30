@@ -17,12 +17,14 @@ interface TopBarProps {
   modules: WorkbenchModules
   onSetModule(id: keyof WorkbenchModules, visible: boolean): void
   onResetModules(): void
+  onResetSettings(): void
 }
 
 export function TopBar({
   modules,
   onSetModule,
   onResetModules,
+  onResetSettings,
   locale,
   onSetLocale,
   theme,
@@ -152,6 +154,9 @@ export function TopBar({
           ))}
           <Button appearance="outlined" onClick={onResetModules}>
             {t('恢复默认布局', 'Restore default layout')}
+          </Button>
+          <Button appearance="outlined" onClick={onResetSettings}>
+            {t('恢复默认设置', 'Restore default settings')}
           </Button>
         </Popover>
       </div>

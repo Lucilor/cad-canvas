@@ -6,6 +6,10 @@ export interface DemoWorkbenchTheme {
 }
 
 export const workbenchThemeStorageKey = 'cadcanvas:demo-theme:v1'
+export const defaultWorkbenchTheme: DemoWorkbenchTheme = {
+  colorScheme: 'dark',
+  accent: '',
+}
 
 export function readWorkbenchTheme(): DemoWorkbenchTheme {
   try {
@@ -13,14 +17,17 @@ export function readWorkbenchTheme(): DemoWorkbenchTheme {
       window.localStorage.getItem(workbenchThemeStorageKey) ?? 'null',
     )
     return {
-      colorScheme: value?.colorScheme === 'light' ? 'light' : 'dark',
+      colorScheme:
+        value?.colorScheme === 'light'
+          ? 'light'
+          : defaultWorkbenchTheme.colorScheme,
       accent:
         typeof value?.accent === 'string' &&
         /^#[0-9a-f]{6}$/i.test(value.accent)
           ? value.accent
-          : '',
+          : defaultWorkbenchTheme.accent,
     }
   } catch {
-    return { colorScheme: 'dark', accent: '' }
+    return { ...defaultWorkbenchTheme }
   }
 }

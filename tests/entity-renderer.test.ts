@@ -404,6 +404,85 @@ test('canvas settings round-trip via the owning window localStorage by default',
   ).toBe('#abc123')
 })
 
+test('restoring defaults clears preferences without resetting the drawing', () => {
+  let saved: CadCanvasSettings = {
+    version: 1,
+    background: '#abc123',
+    autoInvertColor: { threshold: 2 },
+    defaultStyle: { stroke: '#123456' },
+    stateStyles: { selected: { stroke: '#00ff00' } },
+    lineWeightSettings: { visible: true, defaultLayerWeight: 0.5, scale: 2 },
+    drafting: { objectSnapEnabled: false, orthoEnabled: true },
+    selectionMode: 'single',
+    moduleVisibility: { toolbar: false },
+    locale: 'en',
+  }
+  const persistence = {
+    storage: {
+      load: () => saved,
+      save: (_key: string, snapshot: CadCanvasSettings) => {
+        saved = snapshot
+      },
+    },
+  }
+  const { canvas } = mount({
+    persistence,
+    background: '#112233',
+    defaultStyle: { strokeWidth: 2 },
+    lineWeightSettings: { scale: 1.5 },
+    interaction: { pan: false },
+    drafting: { objectSnapEnabled: true },
+    selectionMode: 'multiple',
+    viewport: { center: [10, 20], zoom: 3 },
+  })
+  canvas.setInteractionOptions({ pan: true, zoom: false })
+  const detail = canvas.addDimensionStyle({ name: 'Detail', dimtxt: 8 })
+  const dimension = canvas.addEntity({
+    type: 'dimension',
+    dimensionType: 'aligned',
+    start: [0, 0],
+    end: [20, 0],
+    dimensionLinePoint: [0, 10],
+    dimensionStyleId: detail.id,
+    dimOverride: { dimtxt: 9 },
+  })
+  canvas.setActiveDimensionStyle(detail.id)
+  canvas.setSelectedIds([dimension.id])
+  const document = canvas.exportDocument()
+  const viewport = canvas.getViewport()
+
+  canvas.resetSettings()
+
+  expect(internals(canvas).host.style.backgroundColor).toBe('#112233')
+  expect(canvas.getAutoInvertColor()).toBe(false)
+  expect(canvas.getDefaultStyle()).toEqual({ strokeWidth: 2 })
+  expect(canvas.getStateStyles()).toEqual({})
+  expect(canvas.getLineWeightSettings()).toEqual({
+    visible: false,
+    defaultLayerWeight: 0.25,
+    scale: 1.5,
+  })
+  expect(canvas.getInteractionOptions()).toMatchObject({
+    pan: false,
+    zoom: true,
+  })
+  expect(canvas.getDraftingOptions()).toEqual({
+    objectSnapEnabled: true,
+    orthoEnabled: false,
+  })
+  expect(canvas.getSelectionMode()).toBe('multiple')
+  expect(canvas.getSelectedIds()).toEqual([dimension.id])
+  expect(canvas.getViewport()).toEqual(viewport)
+  expect(canvas.exportDocument()).toEqual(document)
+  expect(saved).toEqual({ version: 1 })
+  canvas.setOrthoEnabled(true)
+  expect(saved).toEqual({
+    version: 1,
+    drafting: { objectSnapEnabled: true, orthoEnabled: true },
+  })
+  canvas.destroy()
+})
+
 test('custom settings adapter receives a detached snapshot and tolerates invalid or unavailable storage', () => {
   const calls: string[] = []
   let lastSettings: CadCanvasSettings | undefined

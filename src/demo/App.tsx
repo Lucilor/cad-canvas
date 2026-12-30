@@ -5,6 +5,7 @@ import { Sidebar, type InspectorPanel } from './Sidebar'
 import { Stage } from './Stage'
 import { ContextMenu } from './ContextMenu'
 import {
+  defaultDemoLocale,
   DemoLocaleContext,
   demoLocaleStorageKey,
   demoText,
@@ -17,7 +18,11 @@ import {
   workbenchStorageKey,
 } from './workbenchModules'
 import './workbench.css'
-import { readWorkbenchTheme, workbenchThemeStorageKey } from './workbenchTheme'
+import {
+  defaultWorkbenchTheme,
+  readWorkbenchTheme,
+  workbenchThemeStorageKey,
+} from './workbenchTheme'
 
 export function App() {
   const [modules, setModules] = useState(readWorkbenchModules)
@@ -32,7 +37,19 @@ export function App() {
     },
     [],
   )
-  const demo = useCadDemo(modules, setPanel, locale, setModule, theme)
+  const resetDemoPreferences = useCallback(() => {
+    setModules(defaultWorkbenchModules)
+    setLocale(defaultDemoLocale)
+    setTheme(defaultWorkbenchTheme)
+  }, [])
+  const demo = useCadDemo(
+    modules,
+    setPanel,
+    locale,
+    setModule,
+    theme,
+    resetDemoPreferences,
+  )
   const { actions } = demo
 
   useEffect(() => {
@@ -84,6 +101,7 @@ export function App() {
             demo.resetInspectorLayout()
             setModules(defaultWorkbenchModules)
           }}
+          onResetSettings={demo.resetSettings}
         />
         <main
           className="workbench-main"

@@ -61,6 +61,30 @@ describe('workbench menu configuration', () => {
     expect(resolveCadWorkbenchMenus({}, file)[0]?.label).toBe('File')
   })
 
+  test('restores preferences from the localized View menu', () => {
+    const resetSettings = mock(() => {})
+    const canvas = { resetSettings } as unknown as CadCanvas
+    for (const [locale, label] of [
+      ['en', 'Restore Default Settings'],
+      ['zh-CN', '恢复默认设置'],
+    ] as const) {
+      const view = resolveCadWorkbenchMenus({}, file, locale).find(
+        ({ id }) => id === 'view',
+      )
+      const item = view?.items
+        .filter(isAction)
+        .find(({ id }) => id === ids.resetSettings)
+      expect(item?.label).toBe(label)
+      item?.action({
+        canvas,
+        selectedIds: [],
+        locale,
+        originalEvent: {} as MouseEvent,
+      })
+    }
+    expect(resetSettings).toHaveBeenCalledTimes(2)
+  })
+
   test('preserves locale-dependent labels supplied by an extension', () => {
     const label = ({ locale }: CadMenuContext) =>
       locale === 'zh-CN' ? '项目' : 'Project'
@@ -152,6 +176,7 @@ describe('workbench menu configuration', () => {
           [ids.inspector]: false,
           [ids.statusBar]: false,
           [ids.lineWeightSettings]: false,
+          [ids.resetSettings]: false,
         },
       },
       file,
@@ -179,6 +204,7 @@ describe('workbench menu configuration', () => {
       [ids.toolbar, '工具栏'],
       [ids.inspector, '属性栏'],
       [ids.lineWeightSettings, '线宽设置…'],
+      [ids.resetSettings, '恢复默认设置'],
     ])
     const toggle = items?.[0]
     const checked = toggle?.checked as (context: CadMenuContext) => boolean
