@@ -148,6 +148,8 @@ a {
 }
 
 .reference {
+  /* Web Awesome's scoped theme must not override the document scheme. */
+  color-scheme: inherit;
   min-inline-size: 0;
   overflow-wrap: anywhere;
 }
@@ -201,7 +203,6 @@ a {
   display: block;
   margin-block: 1em;
   overflow-wrap: normal;
-  color-scheme: light dark;
   font: 0.88rem / 1.6 var(--mono);
   --syntax-background: var(--surface);
   --syntax-foreground: var(--ink);

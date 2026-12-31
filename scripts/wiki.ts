@@ -77,6 +77,7 @@ export async function renderWikiPage(locale: DemoLocale, automatic = false) {
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
   <meta name="description" content="${text.description}">
   <title>${text.title} · CadCanvas</title>
   <link rel="icon" href="${wikiRoot}assets/favicon.svg" type="image/svg+xml">

@@ -4,7 +4,15 @@ import { readDemoLocale, saveDemoLocale } from '../demo/localePreference'
 import { installCadWebAwesomeTheme } from '../webAwesomeTheme'
 
 const reference = document.querySelector<HTMLElement>('.reference')
-if (reference) installCadWebAwesomeTheme(reference)
+if (reference) {
+  installCadWebAwesomeTheme(reference)
+  const scheme = matchMedia('(prefers-color-scheme: dark)')
+  const syncTheme = ({ matches }: MediaQueryList | MediaQueryListEvent) => {
+    reference.classList.toggle('wa-dark', matches)
+  }
+  syncTheme(scheme)
+  scheme.addEventListener('change', syncTheme)
+}
 
 const localeLinks = Array.from(
   document.querySelectorAll<HTMLAnchorElement>('.languages a[data-locale]'),
