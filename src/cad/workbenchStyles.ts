@@ -244,6 +244,36 @@ export const cadWorkbenchStyles = `
   overscroll-behavior: contain;
   padding: 12px;
 }
+.cad-inspector-search {
+  position: relative;
+  z-index: 1;
+  flex: 0 0 auto;
+  margin: 8px 12px 0;
+}
+.cad-inspector-search > input {
+  inline-size: 100%;
+  min-block-size: 32px;
+  padding-inline: 8px;
+  color: inherit;
+  font: inherit;
+}
+.cad-inspector-search-popup {
+  position: absolute;
+  inset-inline: 0;
+  inset-block-start: calc(100% + 3px);
+  max-block-size: 12rem;
+  overflow: auto;
+  overscroll-behavior: contain;
+  background: var(--cad-workbench-inspector-background, var(--cad-ui-bg));
+  border: 1px solid var(--cad-ui-line);
+  border-radius: 4px;
+  box-shadow: var(--wa-shadow-m);
+}
+.cad-inspector-search-option, .cad-inspector-search-empty { padding: 5px 8px; }
+.cad-inspector-search-option { cursor: pointer; }
+.cad-inspector-search-option:is(:hover, [aria-selected="true"]) { background: var(--cad-module-highlight); }
+.cad-inspector-search-option small, .cad-inspector-search-empty { color: var(--cad-ui-muted); }
+.cad-inspector-search-option small { display: block; }
 .cad-inspector-layout-live {
   position: absolute;
   width: 1px;

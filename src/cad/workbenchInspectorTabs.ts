@@ -19,6 +19,10 @@ import {
   type CadInspectorSectionState,
 } from './workbenchInspectorSection'
 import {
+  createInspectorSearch,
+  getInspectorSearchTitles,
+} from './workbenchInspectorSearch'
+import {
   workbenchInput,
   workbenchOption,
   workbenchSelect,
@@ -151,6 +155,65 @@ export function mountCadInspectorTabs(
   }
 
   const [drawing, entity, layer] = items.map(({ builtIn }) => builtIn)
+  let renderEntity: (
+    root: HTMLElement,
+    sections: CadInspectorSectionState,
+  ) => void = () => {}
+  const search = createInspectorSearch(doc, () => {
+    for (const key of tabs) {
+      try {
+        renderTab(key)
+      } catch (error) {
+        report(error)
+      }
+    }
+    return items.flatMap(({ key, panel }) =>
+      getInspectorSearchTitles(panel).map(({ title, target, groups }) => ({
+        title,
+        context: [text[key], ...groups].join(' › '),
+        select: () => void reveal(key, panel, target),
+      })),
+    )
+  })
+  root.before(search.node)
+
+  async function reveal(
+    key: CadInspectorTab,
+    panel: HTMLElementTagNameMap['wa-tab-panel'],
+    target: HTMLElement,
+  ) {
+    if (!panel.contains(target)) return
+    const switched = setActive(key)
+    if (switched) {
+      list.active = key
+      options?.onChange?.(key)
+      onTabChange()
+      await list.updateComplete
+      await panel.updateComplete
+      if (active !== key || !panel.contains(target)) return
+    }
+    for (
+      let node = target.parentElement;
+      node && node !== panel;
+      node = node.parentElement
+    ) {
+      if (node.localName === 'details') (node as HTMLDetailsElement).open = true
+    }
+    const destination = target.getBoundingClientRect()
+    const viewport = root.getBoundingClientRect()
+    root.scrollTop +=
+      destination.top -
+      viewport.top -
+      Math.max(0, (root.clientHeight - destination.height) / 2)
+    if (
+      !target.hasAttribute('tabindex') &&
+      target.tabIndex < 0 &&
+      target.localName !== 'summary'
+    )
+      target.tabIndex = -1
+    target.focus({ preventScroll: true })
+  }
+
   const forms = new WeakMap<HTMLElement, () => void>()
   const formKeys = new Set<string>()
   const picker = workbenchSelect(doc)
@@ -172,6 +235,7 @@ export function mountCadInspectorTabs(
   picker.addEventListener('change', () => {
     layerId = String(picker.value ?? '')
     refreshLayer()
+    search.refresh()
   })
 
   function hint(message: string) {
@@ -398,6 +462,12 @@ export function mountCadInspectorTabs(
     layerFields.sync(current)
   }
 
+  function renderTab(key: CadInspectorTab) {
+    if (key === 'document') refreshDrawing()
+    else if (key === 'layer') refreshLayer()
+    else renderEntity(entity, sections)
+  }
+
   return {
     addForm(
       tab: CadInspectorTab,
@@ -426,13 +496,16 @@ export function mountCadInspectorTabs(
         forms.delete(form)
         if (formKey !== undefined) formKeys.delete(formKey)
         if (node.parentNode === target) node.remove()
+        search.refresh()
       }
       forms.set(form, remove)
+      search.refresh()
       return remove
     },
     setLocale(next: CadWorkbenchLocale) {
       locale = next
       text = labels[next]
+      search.setLocale(next)
       drawingFields = undefined
       layerFields = undefined
       root.setAttribute('aria-label', text.inspector)
@@ -451,6 +524,7 @@ export function mountCadInspectorTabs(
       drawingGeneral.setTitle(text.general)
       layerGeneral.setTitle(text.general)
       picker.label = text.chooseLayer
+      search.refresh()
     },
     reset() {
       sections.reset()
@@ -459,14 +533,10 @@ export function mountCadInspectorTabs(
       onTabChange()
     },
     refresh(
-      renderEntity: (
-        root: HTMLElement,
-        sections: CadInspectorSectionState,
-      ) => void,
+      render: (root: HTMLElement, sections: CadInspectorSectionState) => void,
     ) {
-      if (active === 'document') refreshDrawing()
-      else if (active === 'layer') refreshLayer()
-      else renderEntity(entity, sections)
+      renderEntity = render
+      if (!search.refresh()) renderTab(active)
     },
   }
 }

@@ -66,13 +66,16 @@ describe('workbench inspector locale', () => {
   })
 })
 
-test('property tabs show localized live drawing and layer details', () => {
+test('property tabs show localized live drawing and layer details', async () => {
   class Node {
     ownerDocument = {
       createElement: (tag: string) => new Node(tag),
       createElementNS: (_namespace: string, tag: string) => new Node(tag),
     }
-    readonly classList = { add() {} }
+    readonly classList = {
+      add() {},
+      contains: (name: string) => this.className.split(' ').includes(name),
+    }
     readonly updateComplete = Promise.resolve(true)
     readonly tag: string
     constructor(tag = 'div') {
@@ -82,7 +85,13 @@ test('property tabs show localized live drawing and layer details', () => {
     get tagName() {
       return this.tag.toUpperCase()
     }
+    get localName() {
+      return this.tag
+    }
     parentNode: Node | null = null
+    get parentElement() {
+      return this.parentNode
+    }
     children: Node[] = []
     attrs = new Map<string, string>()
     listeners = new Map<string, (event?: unknown) => void>()
@@ -96,6 +105,10 @@ test('property tabs show localized live drawing and layer details', () => {
     tabIndex = 0
     value = ''
     textContent = ''
+    scrollTop = 0
+    clientHeight = 100
+    top = 0
+    focused = false
     append(...nodes: Node[]) {
       for (const node of nodes) {
         node.remove()
@@ -113,6 +126,16 @@ test('property tabs show localized live drawing and layer details', () => {
       node.parentNode = this.parentNode
       this.parentNode.children.splice(
         this.parentNode.children.indexOf(this) + 1,
+        0,
+        node,
+      )
+    }
+    before(node: Node) {
+      if (!this.parentNode) return
+      node.remove()
+      node.parentNode = this.parentNode
+      this.parentNode.children.splice(
+        this.parentNode.children.indexOf(this),
         0,
         node,
       )
@@ -135,17 +158,42 @@ test('property tabs show localized live drawing and layer details', () => {
     removeAttribute(name: string) {
       this.attrs.delete(name)
     }
+    hasAttribute(name: string) {
+      return this.attrs.has(name)
+    }
     addEventListener(name: string, fn: (event?: unknown) => void) {
       this.listeners.set(name, fn)
     }
     querySelectorAll(selector: string): Node[] {
+      const selectors = selector.split(', ')
       const visit = (node: Node): Node[] => [
-        ...(node.tag === 'details' && selector.includes(`.${node.className}`)
+        ...(selectors.includes(node.tag) ||
+        selectors.some(
+          (part) =>
+            part.startsWith('.') && node.classList.contains(part.slice(1)),
+        ) ||
+        (node.tag === 'details' && selector.includes(`.${node.className}`))
           ? [node]
           : []),
         ...node.children.flatMap(visit),
       ]
       return this.children.flatMap(visit)
+    }
+    querySelector(selector: string) {
+      if (selector === ':scope > summary')
+        return this.children.find((node) => node.tag === 'summary')
+      return this.querySelectorAll(selector)[0] ?? null
+    }
+    closest(selector: string): Node | null {
+      return selector === '[hidden]' && this.hidden
+        ? this
+        : (this.parentNode?.closest(selector) ?? null)
+    }
+    getBoundingClientRect() {
+      return { top: this.top, bottom: this.top + 20, height: 20 }
+    }
+    focus() {
+      this.focused = true
     }
     scrollIntoView() {}
     get text(): string {
@@ -451,4 +499,70 @@ test('property tabs show localized live drawing and layer details', () => {
   restoredPreferences.reset()
   expect(persistence().initial.inspectorTab).toBeUndefined()
   expect(persistence().initial.inspectorSectionStates).toBeUndefined()
+
+  const inspector = new Node()
+  const scroll = new Node()
+  inspector.append(scroll)
+  const changes: string[] = []
+  const searchable = mountCadInspectorTabs(
+    scroll as unknown as HTMLElement,
+    canvas,
+    () => {},
+    () => null,
+    (error) => {
+      throw error
+    },
+    undefined,
+    { onChange: (tab) => changes.push(tab) },
+  )
+  searchable.setLocale('en')
+  searchable.refresh(renderEntity)
+  const [search] = inspector.children
+  const [input, popup] = search.children
+  const [suggestions, empty] = popup.children
+  function searchFor(value: string) {
+    input.value = value
+    input.listeners.get('input')?.()
+  }
+  expect(popup.hidden).toBe(true)
+  searchFor('cad-id')
+  expect(suggestions.children).toHaveLength(0)
+  expect(empty.hidden).toBe(false)
+  searchFor(' NAME ')
+  expect(
+    suggestions.children.map((result) =>
+      result.children.map((part) => part.textContent),
+    ),
+  ).toEqual([
+    ['Name', 'Drawing properties › General'],
+    ['Name', 'Layer properties › General'],
+  ])
+  const [, , , , , searchLayer] = scroll.children[0].children
+  const layerSection = searchLayer.children[1].children[0]
+  layerSection.open = false
+  const layerNameField = layerSection.children[1].children[1].children[1]
+  layerNameField.top = 240
+  const key = (value: string) =>
+    input.listeners.get('keydown')?.({ ...enter, key: value })
+  key('ArrowDown')
+  key('ArrowDown')
+  key('Enter')
+  await Promise.resolve()
+  await Promise.resolve()
+  expect(changes).toEqual(['layer'])
+  expect(layerSection.open).toBe(true)
+  expect(layerNameField.focused).toBe(true)
+  expect(scroll.scrollTop).toBe(200)
+  expect(popup.hidden).toBe(true)
+
+  const addedForm = new Node('form')
+  const removeAdded = searchable.addForm(
+    'document',
+    addedForm as unknown as HTMLElement,
+    { title: 'Approval' },
+  )
+  searchFor('Approval')
+  expect(suggestions.children).toHaveLength(1)
+  removeAdded?.()
+  expect(suggestions.children).toHaveLength(0)
 })
