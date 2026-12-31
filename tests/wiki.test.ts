@@ -1,5 +1,9 @@
 import { expect, test } from 'bun:test'
-import { buildWikiAssets, renderWikiPage } from '../scripts/wiki'
+import { buildWikiAssets, renderWikiPage as renderPage } from '../scripts/wiki'
+
+const { entrypoints, files } = await buildWikiAssets()
+const renderWikiPage = (locale: 'en' | 'zh-CN', automatic = false) =>
+  renderPage(locale, entrypoints, automatic)
 
 test('the wiki renders localized static HTML with matching deep links', async () => {
   const [en, zh] = await Promise.all([
@@ -19,6 +23,7 @@ test('the wiki renders localized static HTML with matching deep links', async ()
   expect(headingIds(zh)).toEqual(ids)
 
   for (const html of [en, zh]) {
+    expect(html).toContain('<meta name="color-scheme" content="light dark">')
     expect(html).toContain('<h1 id="reference" tabindex="-1">')
     expect(html).toContain('<table>')
     const targets = new Set(
@@ -82,17 +87,22 @@ test('the wiki landing and explicit locale pages work under a project prefix', a
     expect(urls).toContain(`${projectBase}/perf.html`)
     expect(urls).toContain(`${projectBase}/wiki/en/`)
     expect(urls).toContain(`${projectBase}/wiki/zh-CN/`)
-    expect(urls).toContain(`${projectBase}/wiki/assets/wiki.js`)
-    expect(urls).toContain(`${projectBase}/wiki/assets/wiki.css`)
+    expect(urls).toContain(`${projectBase}/wiki/assets/${entrypoints.script}`)
+    expect(urls).toContain(
+      `${projectBase}/wiki/assets/${entrypoints.stylesheet}`,
+    )
     const [, base] = /data-webawesome="([^"]+)"/.exec(html) ?? []
     expect(base).toBeDefined()
     expect(new URL(base, projectBase + route).href).toBe(`${projectBase}/wiki/`)
   }
 })
 
-test('the wiki ships the Bash grammar at the Web Awesome asset path', async () => {
-  const assets = await buildWikiAssets()
-  const bash = assets.find(({ name }) => name === 'grammars/bash.js')
+test('Wiki bundles are fingerprinted while the grammar keeps its Web Awesome path', async () => {
+  expect(entrypoints.script).toMatch(/^wiki-[\w-]+\.js$/)
+  expect(entrypoints.stylesheet).toMatch(/^wiki-[\w-]+\.css$/)
+  expect(files.map(({ name }) => name)).toContain(entrypoints.script)
+  expect(files.map(({ name }) => name)).toContain(entrypoints.stylesheet)
+  const bash = files.find(({ name }) => name === 'grammars/bash.js')
   expect(bash).toBeDefined()
   expect(await bash?.data.text()).toContain('source.shell')
 })

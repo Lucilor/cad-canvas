@@ -38,7 +38,13 @@ const copy = {
   },
 }
 
-export async function renderWikiPage(locale: DemoLocale, automatic = false) {
+type WikiEntrypoints = { script: string; stylesheet: string }
+
+export async function renderWikiPage(
+  locale: DemoLocale,
+  { script, stylesheet }: WikiEntrypoints,
+  automatic = false,
+) {
   const text = copy[locale]
   const wikiRoot = automatic ? './' : '../'
   const markdown = await Bun.file(
@@ -81,8 +87,8 @@ export async function renderWikiPage(locale: DemoLocale, automatic = false) {
   <meta name="description" content="${text.description}">
   <title>${text.title} · CadCanvas</title>
   <link rel="icon" href="${wikiRoot}assets/favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="${wikiRoot}assets/wiki.css">
-  <script type="module" src="${wikiRoot}assets/wiki.js" data-webawesome="${wikiRoot}"></script>
+  <link rel="stylesheet" href="${wikiRoot}assets/${stylesheet}">
+  <script type="module" src="${wikiRoot}assets/${script}" data-webawesome="${wikiRoot}"></script>
 </head>
 <body>
   <a class="skip-link" href="#reference">${text.skip}</a>
@@ -117,14 +123,19 @@ export async function buildWikiAssets() {
     entrypoints: [join(source, 'wiki.ts'), join(source, 'wiki.css')],
     target: 'browser',
     minify: true,
+    naming: '[name]-[hash].[ext]',
   })
   if (!result.success)
     throw new AggregateError(result.logs, 'Wiki build failed')
-  return [
-    ...result.outputs.map((output) => ({
-      name: basename(output.path),
-      data: output,
-    })),
+  const bundles = result.outputs.map((output) => ({
+    name: basename(output.path),
+    data: output,
+  }))
+  const script = bundles.find(({ name }) => name.endsWith('.js'))?.name
+  const stylesheet = bundles.find(({ name }) => name.endsWith('.css'))?.name
+  if (!script || !stylesheet) throw new Error('Wiki entrypoints are missing')
+  const files = [
+    ...bundles,
     {
       name: 'favicon.svg',
       data: Bun.file(join(root, 'public', 'favicon.svg')),
@@ -137,13 +148,14 @@ export async function buildWikiAssets() {
       ),
     },
   ]
+  return { entrypoints: { script, stylesheet }, files }
 }
 
 export async function buildWiki(outdir: string) {
-  const assets = await buildWikiAssets()
+  const { entrypoints, files } = await buildWikiAssets()
   const assetsDir = join(outdir, 'wiki', 'assets')
   await Promise.all([
-    ...assets.map(async ({ name, data }) => {
+    ...files.map(async ({ name, data }) => {
       const path = join(assetsDir, name)
       await mkdir(dirname(path), { recursive: true })
       await Bun.write(path, data)
@@ -153,7 +165,7 @@ export async function buildWiki(outdir: string) {
       await mkdir(dir, { recursive: true })
       await Bun.write(
         join(dir, 'index.html'),
-        await renderWikiPage(locale, automatic),
+        await renderWikiPage(locale, entrypoints, automatic),
       )
     }),
   ])

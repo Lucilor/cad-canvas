@@ -13,7 +13,7 @@ function readPort(): number {
   return port
 }
 
-const wikiAssets = await buildWikiAssets()
+const { entrypoints, files: wikiAssets } = await buildWikiAssets()
 const server = Bun.serve({
   port: readPort(),
   development: true,
@@ -27,7 +27,7 @@ const server = Bun.serve({
         [
           route,
           async () =>
-            new Response(await renderWikiPage(locale, automatic), {
+            new Response(await renderWikiPage(locale, entrypoints, automatic), {
               headers: { 'content-type': 'text/html; charset=utf-8' },
             }),
         ],
