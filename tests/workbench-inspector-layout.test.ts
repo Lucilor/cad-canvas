@@ -26,6 +26,13 @@ describe('workbench inspector layout geometry', () => {
       mode: 'docked',
       side: 'left',
     })
+    expect(normalizeCadInspectorLayout({ mode: 'docked', width: 325 })).toEqual(
+      {
+        mode: 'docked',
+        side: 'right',
+        width: 325,
+      },
+    )
     const source = { ...saved, x: -200, y: 0, height: 0.5, extra: true }
     expect(normalizeCadInspectorLayout(source)).toEqual({
       ...saved,
@@ -40,6 +47,9 @@ describe('workbench inspector layout geometry', () => {
       {},
       { mode: 'left' },
       { mode: 'docked', side: 'top' },
+      { mode: 'docked', width: '325' },
+      { mode: 'docked', width: Infinity },
+      { mode: 'docked', width: 0 },
       { ...saved, x: '1' },
       { ...saved, y: Infinity },
       { ...saved, width: NaN },
@@ -118,7 +128,11 @@ function fixture(initial?: CadInspectorLayout) {
       return !event.defaultPrevented
     }
     style = new Proxy(
-      { removeProperty: (name: string) => this.styles.delete(name) },
+      {
+        removeProperty: (name: string) => this.styles.delete(name),
+        setProperty: (name: string, value: string) =>
+          this.styles.set(name, value),
+      },
       {
         set: (_target, name, value) => {
           this.styles.set(String(name), String(value))
@@ -182,6 +196,12 @@ function fixture(initial?: CadInspectorLayout) {
   const drawing = new ElementNode()
   const inspector = new ElementNode()
   inspector.rect = { left: 520, top: 105, width: 300, height: 470 }
+  inspector.getBoundingClientRect = () => {
+    const width = shell.styles.get(dockWidthProperty)
+    return width === undefined
+      ? inspector.rect
+      : { ...inspector.rect, width: parseFloat(width) }
+  }
   const changes: CadInspectorLayout[] = []
   const originalObserver = globalThis.ResizeObserver
   globalThis.ResizeObserver = class {
@@ -207,9 +227,13 @@ function fixture(initial?: CadInspectorLayout) {
   } finally {
     globalThis.ResizeObserver = originalObserver
   }
-  const [header, controls, , footer] = inspector.children
+  const [header] = inspector.children
   const [move, dockLeft, dockRight] = header.children
-  const [resizeHandle] = footer.children
+  const edges = Object.fromEntries(
+    inspector.children
+      .filter((node) => node.attrs.has('data-edge'))
+      .map((node) => [node.attrs.get('data-edge'), node]),
+  )
   const pointer = (
     handle: ElementNode,
     name: string,
@@ -243,9 +267,7 @@ function fixture(initial?: CadInspectorLayout) {
     move,
     dockLeft,
     dockRight,
-    resizeHandle,
-    controls,
-    footer,
+    edges,
     layout,
     resize: () => resize(),
     disconnected: () => disconnected,
@@ -260,6 +282,12 @@ function fixture(initial?: CadInspectorLayout) {
 test('only commits dragging after pointer release and clamps resize at the drawing boundary', () => {
   const f = fixture()
   expect(f.observed).toBe(2)
+  expect(f.inspector.children.map(({ className }) => className)).toEqual([
+    'cad-inspector-layout-header',
+    'cad-inspector-scroll',
+    ...Array(4).fill('cad-inspector-resize-edge'),
+    'cad-inspector-layout-live',
+  ])
   expect(f.dockRight.attrs.get('aria-pressed')).toBe('true')
   f.pointer(f.move, 'pointerdown', 540, 120, { button: 2 })
   f.pointer(f.move, 'pointerdown', 540, 120, { isPrimary: false })
@@ -279,10 +307,10 @@ test('only commits dragging after pointer release and clamps resize at the drawi
   expect(f.changes).toEqual([
     { mode: 'floating', x: 355, y: 160, width: 300, height: 352.5 },
   ])
-  f.click(f.move, 1)
-  expect(f.controls.hidden).toBe(true)
-  f.pointer(f.resizeHandle, 'pointerdown', 660, 515)
-  f.pointer(f.resizeHandle, 'pointerup', 2000, 2000)
+  f.pointer(f.edges.right, 'pointerdown', 670, 350)
+  f.pointer(f.edges.right, 'pointerup', 2000, 2000)
+  f.pointer(f.edges.bottom, 'pointerdown', 550, 525)
+  f.pointer(f.edges.bottom, 'pointerup', 2000, 2000)
   expect(f.changes.at(-1)).toEqual({
     mode: 'floating',
     x: 355,
@@ -293,17 +321,81 @@ test('only commits dragging after pointer release and clamps resize at the drawi
   f.layout.destroy()
 })
 
-test('the resize control is available while docked and floats only for a size change', () => {
+test.each([
+  ['left', -40, 50, { x: 320, width: 340 }],
+  ['right', 200, 50, { width: 440 }],
+  ['top', 50, 200, { y: 346, height: 144 }],
+  ['bottom', 50, 200, { height: 350 }],
+] as const)(
+  'resizes the floating %s edge while anchoring the opposite edge',
+  (edge, dx, dy, expected) => {
+    const f = fixture(saved)
+    const handle = f.edges[edge]
+    expect(handle.hidden).toBe(false)
+    f.pointer(handle, 'pointerdown', 500, 300)
+    f.pointer(handle, 'pointermove', 500 + dx, 300 + dy)
+    expect(f.changes).toEqual([])
+    f.pointer(handle, 'pointerup', 500 + dx, 300 + dy)
+    expect(f.changes).toEqual([{ ...saved, ...expected }])
+    f.layout.destroy()
+  },
+)
+
+const dockWidthProperty = '--cad-inspector-resized-width'
+
+test('dock edges resize without floating or changing height', () => {
   const f = fixture()
-  expect(f.footer.hidden).toBe(false)
-  f.key(f.resizeHandle, 'ArrowRight')
+  expect(f.edges.left.hidden).toBe(false)
+  expect(f.edges.right.hidden).toBe(true)
+  expect(f.edges.top.hidden).toBe(true)
+  expect(f.edges.bottom.hidden).toBe(true)
+  f.pointer(f.edges.top, 'pointerdown', 550, 105)
+  expect(f.edges.top.captured.size).toBe(0)
+  f.pointer(f.edges.left, 'pointerdown', 520, 300)
+  f.pointer(f.edges.left, 'pointerup', 520, 400)
   expect(f.changes).toEqual([])
+  f.pointer(f.edges.left, 'pointerdown', 520, 300)
+  f.pointer(f.edges.left, 'pointermove', 455, 360)
+  expect(f.shell.styles.get(dockWidthProperty)).toBe('365px')
+  expect(f.changes).toEqual([])
+  f.pointer(f.edges.left, 'pointercancel', 455, 360)
+  expect(f.shell.styles.has(dockWidthProperty)).toBe(false)
+  f.pointer(f.edges.left, 'pointerdown', 520, 300)
+  f.pointer(f.edges.left, 'pointerup', 455, 360)
+  expect(f.changes).toEqual([{ mode: 'docked', side: 'right', width: 365 }])
+
+  f.click(f.dockLeft)
+  expect(f.edges.left.hidden).toBe(true)
+  expect(f.edges.right.hidden).toBe(false)
+  expect(f.shell.styles.get(dockWidthProperty)).toBe('365px')
+  f.pointer(f.edges.right, 'pointerdown', 385, 300)
+  f.pointer(f.edges.right, 'pointerup', 410, 460)
+  expect(f.changes.at(-1)).toEqual({ mode: 'docked', side: 'left', width: 390 })
+
+  f.click(f.dockRight)
+  f.click(f.dockRight)
+  expect(f.changes).toHaveLength(4)
+  expect(f.shell.styles.get(dockWidthProperty)).toBe('390px')
   expect(f.shell.attrs.has('data-inspector-floating')).toBe(false)
-  f.pointer(f.resizeHandle, 'pointerdown', 810, 565)
-  f.pointer(f.resizeHandle, 'pointerup', 745, 500)
-  expect(f.changes).toEqual([
-    { mode: 'floating', x: 500, y: 90, width: 235, height: 405 },
-  ])
+  expect(f.inspector.styles.size).toBe(0)
+  f.layout.destroy()
+  expect(f.shell.styles.has(dockWidthProperty)).toBe(false)
+})
+
+test('restores a saved dock width after a temporary shrink', () => {
+  const f = fixture({ mode: 'docked', side: 'left', width: 380 })
+  expect(f.shell.styles.get(dockWidthProperty)).toBe('380px')
+  f.shell.clientWidth = 250
+  f.resize()
+  expect(f.shell.styles.get(dockWidthProperty)).toBe('130px')
+  f.click(f.dockRight)
+  expect(f.changes).toEqual([{ mode: 'docked', side: 'right', width: 380 }])
+  f.shell.clientWidth = 800
+  f.resize()
+  expect(f.shell.styles.get(dockWidthProperty)).toBe('380px')
+  f.layout.reset()
+  expect(f.shell.styles.has(dockWidthProperty)).toBe(false)
+  expect(f.changes.at(-1)).toEqual({ mode: 'docked', side: 'right' })
   f.layout.destroy()
 })
 
@@ -331,11 +423,8 @@ test('re-clamps restored bounds without saving, preserves placement on expand, a
     height: '280px',
   })
   expect(f.changes).toEqual([])
-  f.click(f.resizeHandle)
-  f.controls.children[0].focus()
   f.layout.reset()
   f.layout.reset()
-  expect(f.owner.activeElement).toBe(f.move)
   expect(f.shell.attrs.has('data-inspector-floating')).toBe(false)
   expect(f.inspector.styles.size).toBe(0)
   expect(f.changes).toEqual([{ mode: 'docked', side: 'right' }])
@@ -377,8 +466,9 @@ test('restores the saved left side and switches docks without starting a drag', 
   f.click(f.dockLeft)
   expect(f.shell.attrs.has('data-inspector-floating')).toBe(false)
   expect(f.inspector.styles.size).toBe(0)
+  expect(f.shell.styles.get(dockWidthProperty)).toBe('300px')
   expect(f.owner.activeElement).toBe(f.dockLeft)
-  expect(f.changes.at(-1)).toEqual({ mode: 'docked', side: 'left' })
+  expect(f.changes.at(-1)).toEqual({ mode: 'docked', side: 'left', width: 300 })
   f.layout.reset()
   expect(f.changes.at(-1)).toEqual({ mode: 'docked', side: 'right' })
   f.layout.dock('left')
@@ -386,7 +476,7 @@ test('restores the saved left side and switches docks without starting a drag', 
   expect(f.shell.attrs.has('data-inspector-dock-left')).toBe(false)
 })
 
-test('cancels lost or hidden gestures and supports keyboard, tap controls and cleanup', () => {
+test('cancels gestures and keeps title keyboard movement without click controls', () => {
   const f = fixture(saved)
   f.pointer(f.move, 'pointerdown', 430, 205)
   f.pointer(f.move, 'pointermove', 400, 235)
@@ -401,19 +491,15 @@ test('cancels lost or hidden gestures and supports keyboard, tap controls and cl
   f.inspector.hidden = false
   f.layout.setVisible(true)
   expect(f.key(f.move, 'ArrowLeft')).toBe(false)
-  expect(f.key(f.resizeHandle, 'ArrowUp', true)).toBe(false)
   f.layout.setLocale('zh-CN')
-  f.click(f.resizeHandle)
-  expect(f.controls.hidden).toBe(false)
-  expect(f.inspector.children.indexOf(f.controls)).toBe(
-    f.inspector.children.indexOf(f.footer) + 1,
-  )
-  expect(f.controls.children[1].attrs.get('aria-label')).toBe('增大宽度')
-  f.click(f.controls.children[1])
+  expect(f.move.attrs.get('aria-label')).toBe('拖动或使用方向键移动属性面板。')
+  f.click(f.move)
+  expect(f.move.attrs.has('aria-expanded')).toBe(false)
+  expect(f.changes).toEqual([{ ...saved, x: 344 }])
+  expect(f.key(f.move, 'ArrowUp')).toBe(false)
   expect(f.changes).toEqual([
     { ...saved, x: 344 },
-    { ...saved, x: 344, height: 232 },
-    { ...saved, x: 344, height: 232, width: 324 },
+    { ...saved, x: 344, y: 194 },
   ])
   f.pointer(f.move, 'pointerdown', 370, 225)
   f.layout.destroy()
@@ -421,5 +507,5 @@ test('cancels lost or hidden gestures and supports keyboard, tap controls and cl
   expect(f.disconnected()).toBe(true)
   expect(f.shell.attrs.has('data-inspector-floating')).toBe(false)
   expect(f.key(f.move, 'ArrowDown')).toBe(true)
-  expect(f.changes).toHaveLength(3)
+  expect(f.changes).toHaveLength(2)
 })
