@@ -61,3 +61,39 @@
     }
   }
 }
+
+.demo-drawing-properties {
+  border-block-start: 1px solid var(--cad-ui-line);
+  margin-block-start: 0.75rem;
+  padding-block-start: 0.75rem;
+}
+
+.demo-drawing-properties h3 {
+  font-weight: 600;
+  margin-block-end: 0.5rem;
+}
+
+.demo-drawing-properties :is(input, textarea) {
+  display: block;
+  inline-size: 100%;
+  margin-block-start: 0.25rem;
+  padding: 0.35rem 0.5rem;
+  border: 1px solid var(--cad-ui-line);
+  border-radius: 4px;
+  background: var(--cad-workbench-input-background, var(--cad-ui-bg));
+  color: inherit;
+}
+
+.demo-drawing-properties textarea {
+  resize: vertical;
+}
+
+.demo-drawing-properties :is(input, textarea):focus-visible {
+  outline: 2px solid var(--cad-ui-accent);
+  outline-offset: 2px;
+}
+
+.demo-drawing-properties [role='status'] {
+  margin-block-start: 0.35rem;
+  min-block-size: 1lh;
+}

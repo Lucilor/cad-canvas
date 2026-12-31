@@ -57,6 +57,13 @@ import { createCadUuid, readCadCloneOptions, readCadId } from './ids'
 import { CadDocumentError } from './errors'
 import { CadEventEmitter } from './events'
 import {
+  CAD_HISTORY_LIMIT,
+  equalCadHistoryData,
+  shareCadHistoryRecords,
+  type CadHistoryEntry,
+  type CadHistorySnapshot,
+} from './history'
+import {
   createCadSettingsPersistence,
   readLineWeightSettings,
   restoreWorkbenchOptions,
@@ -138,6 +145,7 @@ import type {
   CadGroupInput,
   CadGroupOptions,
   CadGripKind,
+  CadHistoryChangeAction,
   CadImportOptions,
   CadImageEncodeOptions,
   CadImageExportOptions,
@@ -317,6 +325,7 @@ const EVENT_NAMES: readonly CadCanvasEventName[] = [
   'entitiesChange',
   'viewportChange',
   'documentChange',
+  'historyChange',
   'dimensionStyleChange',
   'layersChange',
   'blocksChange',
@@ -918,6 +927,10 @@ export class CadCanvas {
   private readonly resizeObserver: ResizeObserver
   private readonly abortController = new AbortController()
   private readonly eventEmitter = new CadEventEmitter()
+  private readonly undoHistory: CadHistoryEntry[] = []
+  private readonly redoHistory: CadHistoryEntry[] = []
+  private recordingHistory = false
+  private restoringHistory = false
   private interaction: Required<CadInteractionOptions>
   private selectionMode: CadSelectionMode = 'single'
   private readonly clearSelectionOnBlankClick: boolean
@@ -1362,6 +1375,8 @@ export class CadCanvas {
    */
   resetIds(): this {
     this.assertAlive()
+    if (!this.recordingHistory)
+      return this.recordOperation('resetIds', () => this.resetIds())
     const hadClipboard = this.clipboard !== null
     this.clipboard = null
     const previousSelection = new Set(this.selection)
@@ -1419,9 +1434,416 @@ export class CadCanvas {
     return cloneCadProperties(this._documentProperties, 'document properties')
   }
 
+  /** Returns whether there is a committed drawing operation to undo. */
+  canUndo(): boolean {
+    this.assertAlive()
+    return this.undoHistory.length > 0
+  }
+
+  /** Returns whether there is an undone drawing operation to reapply. */
+  canRedo(): boolean {
+    this.assertAlive()
+    return this.redoHistory.length > 0
+  }
+
+  /** Undoes the last committed drawing operation, if any. */
+  undo(originalEvent: Event | null = null): boolean {
+    return this.replayHistory('undo', originalEvent)
+  }
+
+  /** Reapplies the last undone drawing operation, if any. */
+  redo(originalEvent: Event | null = null): boolean {
+    return this.replayHistory('redo', originalEvent)
+  }
+
+  /** Discards undo and redo entries without changing the drawing. */
+  clearHistory(): void {
+    this.assertAlive()
+    if (this.recordingHistory || this.restoringHistory) return
+    if (!this.canUndo() && !this.canRedo()) return
+    this.undoHistory.length = 0
+    this.redoHistory.length = 0
+    this.emitHistoryChange('clear', null, null)
+  }
+
+  /**
+   * Groups synchronous drawing changes as one undo step. Nested calls join
+   * the outer operation; this does not roll back a callback that throws.
+   */
+  runOperation<T>(operation: string, callback: () => T): T {
+    this.assertAlive()
+    return this.recordOperation(
+      readNonEmptyString(operation, 'Operation name'),
+      callback,
+    )
+  }
+
+  private recordOperation<T>(
+    operation: string,
+    callback: () => T,
+    originalEvent: Event | null = null,
+  ): T {
+    if (this.restoringHistory) {
+      throw new Error('Cannot edit the drawing while restoring history')
+    }
+    if (this.recordingHistory) return callback()
+    const before = this.captureHistorySnapshot()
+    this.recordingHistory = true
+    let result: T
+    try {
+      result = callback()
+    } catch (error) {
+      // A listener can throw after mutation, or a batch can partially succeed.
+      // Preserve its original error, but still allow the applied edit to be undone.
+      try {
+        this.finishHistoryOperation(operation, before, originalEvent)
+      } catch {
+        /* Preserve the error from the operation. */
+      }
+      throw error
+    } finally {
+      this.recordingHistory = false
+    }
+    this.finishHistoryOperation(operation, before, originalEvent)
+    return result
+  }
+
+  private captureHistorySnapshot(): CadHistorySnapshot {
+    const preview =
+      this.gesture?.kind === 'entity' && this.gesture.dragging
+        ? this.gesture.originalData
+        : undefined
+    return {
+      id: this._id,
+      properties: this.getDocumentProperties(),
+      entities: this.entities.map(
+        (entity) => preview?.get(entity.id) ?? entity.toObject(),
+      ),
+      layers: [...this.layers.values()].map((layer) => layer.toObject()),
+      blocks: this.getBlocks(),
+      instances: this.getBlockInstances(),
+      dimensionStyles: this.getDimensionStyles(),
+      activeDimensionStyleId: this.activeDimensionStyleId,
+    }
+  }
+
+  private finishHistoryOperation(
+    operation: string,
+    before: CadHistorySnapshot,
+    originalEvent: Event | null,
+  ): void {
+    this.recordingHistory = false
+    if (this.destroyed) return
+    const after = this.captureHistorySnapshot()
+    if (equalCadHistoryData(before, after)) return
+    const previous = this.undoHistory.at(-1)?.after
+    const share = (
+      snapshot: CadHistorySnapshot,
+      source: CadHistorySnapshot,
+    ) => {
+      if (equalCadHistoryData(snapshot, source)) return source
+      snapshot.entities = shareCadHistoryRecords(
+        snapshot.entities,
+        source.entities,
+        (entity) => entity.id,
+      )
+      snapshot.layers = shareCadHistoryRecords(
+        snapshot.layers,
+        source.layers,
+        (layer) => layer.id,
+      )
+      snapshot.blocks = shareCadHistoryRecords(
+        snapshot.blocks,
+        source.blocks,
+        (block) => block.name,
+      )
+      snapshot.instances = shareCadHistoryRecords(
+        snapshot.instances,
+        source.instances,
+        (instance) => instance.id,
+      )
+      snapshot.dimensionStyles = shareCadHistoryRecords(
+        snapshot.dimensionStyles,
+        source.dimensionStyles,
+        (style) => style.id,
+      )
+      return snapshot
+    }
+    const base = previous ? share(before, previous) : before
+    this.undoHistory.push({
+      operation,
+      before: base,
+      after: share(after, base),
+    })
+    if (this.undoHistory.length > CAD_HISTORY_LIMIT) this.undoHistory.shift()
+    this.redoHistory.length = 0
+    this.emitHistoryChange('commit', operation, originalEvent)
+  }
+
+  private emitHistoryChange(
+    action: CadHistoryChangeAction,
+    operation: string | null,
+    originalEvent: Event | null,
+  ): void {
+    this.emit('historyChange', {
+      type: 'historyChange',
+      action,
+      operation,
+      canUndo: this.canUndo(),
+      canRedo: this.canRedo(),
+      originalEvent,
+    })
+  }
+
+  private replayHistory(
+    action: 'undo' | 'redo',
+    originalEvent: Event | null,
+  ): boolean {
+    this.assertAlive()
+    if (this.recordingHistory || this.restoringHistory) return false
+    const source = action === 'undo' ? this.undoHistory : this.redoHistory
+    const target = action === 'undo' ? this.redoHistory : this.undoHistory
+    const entry = source.at(-1)
+    if (!entry) return false
+    this.restoringHistory = true
+    try {
+      this.finishGestureForRender()
+      const previous = this.captureHistorySnapshot()
+      const next = action === 'undo' ? entry.before : entry.after
+      const previousSelection = this.selection
+      this.restoreHistorySnapshot(previous, next)
+      source.pop()
+      target.push(entry)
+      this.emitHistoryReplayEvents(
+        previous,
+        next,
+        action,
+        entry.operation,
+        originalEvent,
+        previousSelection,
+      )
+    } finally {
+      this.restoringHistory = false
+    }
+    return true
+  }
+
+  private restoreHistorySnapshot(
+    previous: CadHistorySnapshot,
+    snapshot: CadHistorySnapshot,
+  ): void {
+    const entities = createCadEntities(snapshot.entities)
+    const styles = normalizeCadDimensionStyles(snapshot.dimensionStyles)
+    bindDimensionStyles(entities, styles)
+    if (this.clipboard !== null) {
+      // Clipboard is not history, but a replayed rename must keep its references
+      // in sync, including content copied after the original operation.
+      const names = new Map(snapshot.layers.map(({ id, name }) => [id, name]))
+      const renamed = new Map(
+        previous.layers.flatMap(({ id, name }) => {
+          const next = names.get(id)
+          return next !== undefined && next !== name
+            ? [[name, next] as const]
+            : []
+        }),
+      )
+      for (const item of [
+        ...this.clipboard.entities,
+        ...this.clipboard.instances,
+      ]) {
+        const name =
+          item.layer === undefined ? undefined : renamed.get(item.layer)
+        if (name !== undefined) item.layer = name
+      }
+    }
+    this.unbindIdentityListeners(this.entities)
+    this._id = snapshot.id
+    this._documentProperties = structuredClone(snapshot.properties)
+    this.entities = entities
+    this.layers = new Map(
+      snapshot.layers.map((layer) => [layer.name, new CadLayer(layer)]),
+    )
+    this.blockDefinitions = new Map(
+      snapshot.blocks.map((block) => [block.name, cloneBlockDefinition(block)]),
+    )
+    this.blockReferences = new Map(
+      snapshot.instances.map((instance) => [
+        instance.id,
+        cloneBlockInstance(instance),
+      ]),
+    )
+    this.dimensionStyles = styles
+    this.activeDimensionStyleId = snapshot.activeDimensionStyleId
+    this.bindIdentityListeners(entities)
+    const selected = entities.filter(
+      (entity) =>
+        this.selection.has(entity.id) &&
+        this.isEntityRendered(entity) &&
+        this.isEntityInteractive(entity),
+    )
+    const ids = new Set(selected.map((entity) => entity.id))
+    this.selection = new Set(
+      expandSelectionUnitIds(
+        entities,
+        [...this.selection].filter((id) => ids.has(id)),
+      ),
+    )
+    this.hoveredId = null
+    this.hoveredIds.clear()
+    this.pointerEntityId = null
+    this.pointerInteraction = undefined
+    this.refreshCursor()
+    this.renderEntities()
+  }
+
+  private emitHistoryReplayEvents(
+    previous: CadHistorySnapshot,
+    next: CadHistorySnapshot,
+    action: 'undo' | 'redo',
+    operation: string,
+    originalEvent: Event | null,
+    previousSelection: ReadonlySet<string>,
+  ): void {
+    // As with listeners for a single event, one failing listener should not
+    // prevent the other observers from learning about the committed state.
+    let failure: { error: unknown } | undefined
+    const notify = (callback: () => void) => {
+      try {
+        callback()
+      } catch (error) {
+        failure ??= { error }
+      }
+    }
+    const oldEntities = new Map(
+      previous.entities.map((entity) => [entity.id, entity]),
+    )
+    const newEntities = new Map(
+      next.entities.map((entity) => [entity.id, entity]),
+    )
+    const addedIds = next.entities
+      .filter((entity) => !oldEntities.has(entity.id))
+      .map((entity) => entity.id)
+    const removedIds = previous.entities
+      .filter((entity) => !newEntities.has(entity.id))
+      .map((entity) => entity.id)
+    const updatedIds = next.entities
+      .filter((entity) => {
+        const old = oldEntities.get(entity.id)
+        return old !== undefined && !equalCadHistoryData(old, entity)
+      })
+      .map((entity) => entity.id)
+    const survivingPrevious = previous.entities
+      .filter((entity) => newEntities.has(entity.id))
+      .map((entity) => entity.id)
+    const survivingNext = next.entities
+      .filter((entity) => oldEntities.has(entity.id))
+      .map((entity) => entity.id)
+    if (!equalCadHistoryData(survivingPrevious, survivingNext)) {
+      const moved = new Set(
+        survivingNext.filter((id, index) => id !== survivingPrevious[index]),
+      )
+      const updated = new Set(updatedIds)
+      updatedIds.push(
+        ...survivingNext.filter((id) => moved.has(id) && !updated.has(id)),
+      )
+    }
+    if (addedIds.length || removedIds.length || updatedIds.length) {
+      notify(() =>
+        this.emitEntitiesChange(
+          { addedIds, updatedIds, removedIds },
+          originalEvent,
+        ),
+      )
+    }
+    if (
+      previousSelection.size !== this.selection.size ||
+      [...previousSelection].some((id) => !this.selection.has(id))
+    ) {
+      notify(() =>
+        this.emitSelectionChange(
+          previousSelection,
+          this.selection,
+          originalEvent,
+        ),
+      )
+    }
+    const oldLayers = new Map(previous.layers.map((layer) => [layer.id, layer]))
+    const newLayers = new Map(next.layers.map((layer) => [layer.id, layer]))
+    for (const id of new Set([...oldLayers.keys(), ...newLayers.keys()])) {
+      const old = oldLayers.get(id)
+      const layer = newLayers.get(id)
+      if (equalCadHistoryData(old, layer)) continue
+      notify(() =>
+        this.emit('layersChange', {
+          type: 'layersChange',
+          action: old && layer ? 'update' : layer ? 'add' : 'remove',
+          layer: new CadLayer((layer ?? old)!),
+          previousLayer: old && layer ? new CadLayer(old) : null,
+          layers: this.getLayers(),
+        }),
+      )
+    }
+    if (
+      previous.activeDimensionStyleId !== next.activeDimensionStyleId ||
+      !equalCadHistoryData(previous.dimensionStyles, next.dimensionStyles)
+    ) {
+      notify(() => this.emitDimensionStylesChange(action))
+    }
+    const oldBlocks = new Map(
+      previous.blocks.map((block) => [block.name, block]),
+    )
+    const newBlocks = new Map(next.blocks.map((block) => [block.name, block]))
+    const blockChange = (name: string, instance: CadBlockInstance | null) => {
+      const block = newBlocks.get(name) ?? oldBlocks.get(name)
+      if (!block) return
+      notify(() =>
+        this.emit('blocksChange', {
+          type: 'blocksChange',
+          action,
+          name,
+          block: cloneBlockDefinition(block),
+          instance: instance && cloneBlockInstance(instance),
+          affectedIds: instance ? [...instance.entityIds] : [],
+        }),
+      )
+    }
+    for (const name of new Set([...oldBlocks.keys(), ...newBlocks.keys()])) {
+      if (!equalCadHistoryData(oldBlocks.get(name), newBlocks.get(name)))
+        blockChange(name, null)
+    }
+    const oldInstances = new Map(
+      previous.instances.map((instance) => [instance.id, instance]),
+    )
+    const newInstances = new Map(
+      next.instances.map((instance) => [instance.id, instance]),
+    )
+    for (const id of new Set([
+      ...oldInstances.keys(),
+      ...newInstances.keys(),
+    ])) {
+      const old = oldInstances.get(id)
+      const instance = newInstances.get(id) ?? old!
+      if (!equalCadHistoryData(old, newInstances.get(id)))
+        blockChange(instance.blockName, instance)
+    }
+    notify(() =>
+      this.emit('documentChange', {
+        type: 'documentChange',
+        reason: action,
+        document: this.exportDocument(),
+      }),
+    )
+    notify(() => this.emitHistoryChange(action, operation, originalEvent))
+    if (failure) throw failure.error
+  }
+
   /** Atomically replaces the custom document-level JSON data. */
   setDocumentProperties(properties: CadDocumentProperties): void {
     this.assertAlive()
+    if (!this.recordingHistory)
+      return this.recordOperation('setDocumentProperties', () =>
+        this.setDocumentProperties(properties),
+      )
     const next = cloneCadProperties(properties, 'document properties')
     this._documentProperties = next
     this.emit('documentChange', {
@@ -1548,6 +1970,10 @@ export class CadCanvas {
    */
   importDocument(document: CadDocument, options?: CadImportOptions): void {
     this.assertAlive()
+    if (!this.recordingHistory)
+      return this.recordOperation('importDocument', () =>
+        this.importDocument(document, options),
+      )
     const resetId = readCadCloneOptions(options, 'Document import')
     const normalized = normalizeCadDocument(document)
     const nextDocument = resetId ? resetCadDocumentIds(normalized) : normalized
@@ -1677,6 +2103,8 @@ export class CadCanvas {
   /** Replaces all entities while preserving the current viewport. */
   render(entities: readonly CadEntityInput[]): void {
     this.assertAlive()
+    if (!this.recordingHistory)
+      return this.recordOperation('render', () => this.render(entities))
     const next = createCadEntities(entities)
     assertKnownLayers(next, this.layers)
     bindDimensionStyles(next, this.dimensionStyles)
@@ -1906,6 +2334,10 @@ export class CadCanvas {
    */
   addEntities(entities: readonly CadEntityInput[]): CadEntity[] {
     this.assertAlive()
+    if (!this.recordingHistory)
+      return this.recordOperation('addEntities', () =>
+        this.addEntities(entities),
+      )
     if (!Array.isArray(entities)) {
       throw new TypeError('CadCanvas addEntities expects an array')
     }
@@ -1938,6 +2370,10 @@ export class CadCanvas {
    */
   updateEntity(id: string, entity: CadEntityInput): CadEntity {
     this.assertAlive()
+    if (!this.recordingHistory)
+      return this.recordOperation('updateEntity', () =>
+        this.updateEntity(id, entity),
+      )
     const entityId = readNonEmptyString(id, 'Entity id')
     const index = this.entities.findIndex(
       (candidate) => candidate.id === entityId,
@@ -2002,6 +2438,10 @@ export class CadCanvas {
    */
   removeEntities(ids: readonly string[]): string[] {
     this.assertAlive()
+    if (!this.recordingHistory)
+      return this.recordOperation('removeEntities', () =>
+        this.removeEntities(ids),
+      )
     if (!Array.isArray(ids)) {
       throw new TypeError(
         'CadCanvas removeEntities expects an array of entity ids',
@@ -2161,6 +2601,10 @@ export class CadCanvas {
    */
   pasteEntities(point: CadPoint): string[] {
     this.assertAlive()
+    if (!this.recordingHistory)
+      return this.recordOperation('pasteEntities', () =>
+        this.pasteEntities(point),
+      )
     const target = readCadPointTuple(point, 'Paste point')
     if (this.clipboard === null) return []
     const snapshot: CadClipboardSnapshot = {
@@ -2274,6 +2718,10 @@ export class CadCanvas {
     style: Omit<CadDimensionStyleData, 'id'> & { id?: string },
   ): CadDimensionStyleData {
     this.assertAlive()
+    if (!this.recordingHistory)
+      return this.recordOperation('addDimensionStyle', () =>
+        this.addDimensionStyle(style),
+      )
     if (!isRecord(style))
       throw new TypeError('Dimension style must be an object')
     const id =
@@ -2296,6 +2744,10 @@ export class CadCanvas {
     patch: Partial<Omit<CadDimensionStyleData, 'id'>>,
   ): CadDimensionStyleData {
     this.assertAlive()
+    if (!this.recordingHistory)
+      return this.recordOperation('updateDimensionStyle', () =>
+        this.updateDimensionStyle(id, patch),
+      )
     const key = readNonEmptyString(id, 'Dimension style id')
     const previous = requireDimensionStyle(this.dimensionStyles, key)
     if (!isRecord(patch) || Object.hasOwn(patch, 'id')) {
@@ -2349,6 +2801,10 @@ export class CadCanvas {
   /** Removes an unused, non-current user-defined style. */
   removeDimensionStyle(id: string): boolean {
     this.assertAlive()
+    if (!this.recordingHistory)
+      return this.recordOperation('removeDimensionStyle', () =>
+        this.removeDimensionStyle(id),
+      )
     const key = readNonEmptyString(id, 'Dimension style id')
     if (!this.dimensionStyles.has(key)) return false
     if (key === CAD_STANDARD_DIMENSION_STYLE_ID) {
@@ -2385,6 +2841,10 @@ export class CadCanvas {
   /** Sets the current style for subsequently drawn workbench dimensions. */
   setActiveDimensionStyle(id: string): void {
     this.assertAlive()
+    if (!this.recordingHistory)
+      return this.recordOperation('setActiveDimensionStyle', () =>
+        this.setActiveDimensionStyle(id),
+      )
     const key = readNonEmptyString(id, 'Dimension style id')
     requireDimensionStyle(this.dimensionStyles, key)
     if (key === this.activeDimensionStyleId) return
@@ -2395,6 +2855,10 @@ export class CadCanvas {
   /** Assigns a style to editable dimensions, preserving per-entity overrides. */
   applyDimensionStyle(ids: readonly string[], styleId: string): string[] {
     this.assertAlive()
+    if (!this.recordingHistory)
+      return this.recordOperation('applyDimensionStyle', () =>
+        this.applyDimensionStyle(ids, styleId),
+      )
     const style = requireDimensionStyle(
       this.dimensionStyles,
       readNonEmptyString(styleId, 'Dimension style id'),
@@ -2472,6 +2936,8 @@ export class CadCanvas {
   /** Adds a new CAD layer. Layer `'0'` always exists and cannot be duplicated. */
   addLayer(layer: CadLayerData): CadLayer {
     this.assertAlive()
+    if (!this.recordingHistory)
+      return this.recordOperation('addLayer', () => this.addLayer(layer))
     const created =
       layer instanceof CadLayer ? layer.clone() : new CadLayer(layer)
     if (this.layers.has(created.name)) {
@@ -2500,6 +2966,10 @@ export class CadCanvas {
    */
   updateLayer(name: string, update: CadLayerUpdate): CadLayer {
     this.assertAlive()
+    if (!this.recordingHistory)
+      return this.recordOperation('updateLayer', () =>
+        this.updateLayer(name, update),
+      )
     const key = readNonEmptyString(name, 'Layer name')
     const current = this.layers.get(key)
     if (current === undefined) {
@@ -2577,6 +3047,8 @@ export class CadCanvas {
   /** Removes an unused, non-default layer. */
   removeLayer(name: string): void {
     this.assertAlive()
+    if (!this.recordingHistory)
+      return this.recordOperation('removeLayer', () => this.removeLayer(name))
     const key = readNonEmptyString(name, 'Layer name')
     if (key === '0') {
       throw new RangeError('Cannot remove the default CAD layer "0"')
@@ -2945,6 +3417,8 @@ export class CadCanvas {
    */
   group(entityIds: readonly string[], options: CadGroupOptions = {}): string {
     this.assertAlive()
+    if (!this.recordingHistory)
+      return this.recordOperation('group', () => this.group(entityIds, options))
     if (!Array.isArray(entityIds)) {
       throw new TypeError('Group entityIds must be an array')
     }
@@ -3000,6 +3474,8 @@ export class CadCanvas {
   /** Dissolves a group without changing entity geometry. Returns its member ids. */
   ungroup(groupId: string): string[] {
     this.assertAlive()
+    if (!this.recordingHistory)
+      return this.recordOperation('ungroup', () => this.ungroup(groupId))
     const id = readNonEmptyString(groupId, 'Group id')
     const members = this.entities.filter((entity) => entity.groupId === id)
     if (members.length === 0) throw new RangeError(`Unknown CAD group "${id}"`)
@@ -3036,6 +3512,10 @@ export class CadCanvas {
     basePoint: CadPoint,
   ): CadBlockDefinition {
     this.assertAlive()
+    if (!this.recordingHistory)
+      return this.recordOperation('createBlock', () =>
+        this.createBlock(name, entityIds, basePoint),
+      )
     if (!Array.isArray(entityIds)) {
       throw new TypeError('Block entityIds must be an array')
     }
@@ -3063,6 +3543,8 @@ export class CadCanvas {
   /** Removes an unused block definition. Existing instances must be exploded first. */
   removeBlock(name: string): void {
     this.assertAlive()
+    if (!this.recordingHistory)
+      return this.recordOperation('removeBlock', () => this.removeBlock(name))
     const key = readNonEmptyString(name, 'Block name')
     if (!this.blockDefinitions.has(key)) {
       throw new RangeError(`Unknown block definition "${key}"`)
@@ -3091,6 +3573,10 @@ export class CadCanvas {
     options: CadBlockInsertOptions = {},
   ): CadBlockInstance {
     this.assertAlive()
+    if (!this.recordingHistory)
+      return this.recordOperation('insertBlock', () =>
+        this.insertBlock(blockName, point, options),
+      )
     const name = readNonEmptyString(blockName, 'Block name')
     const definition = this.blockDefinitions.get(name)
     if (definition === undefined) {
@@ -3206,6 +3692,10 @@ export class CadCanvas {
    */
   explodeBlock(instanceId: string): string[] {
     this.assertAlive()
+    if (!this.recordingHistory)
+      return this.recordOperation('explodeBlock', () =>
+        this.explodeBlock(instanceId),
+      )
     const id = readNonEmptyString(instanceId, 'Block instance id')
     const reference = this.blockReferences.get(id)
     const previousInstance =
@@ -3408,6 +3898,8 @@ export class CadCanvas {
       this.marqueePreview = null
       this.selection.clear()
       this.clipboard = null
+      this.undoHistory.length = 0
+      this.redoHistory.length = 0
       this.workbenchMount?.destroy()
       this.eventEmitter.clear()
       this.resizeObserver.disconnect()
@@ -5307,23 +5799,32 @@ export class CadCanvas {
         gesture.appliedDelta[0],
         gesture.appliedDelta[1],
       ]
-      this.gesture = null
-      this.releasePointerCapture(gesture)
-      this.ignoreClick = true
-      this.draggingIds = new Set()
-      this.refreshCursor()
-      this.renderEntities()
-      if (entity !== undefined) {
-        this.dispatchEntityEvent('dragEnd', entity, event, pointer, {
-          startPoint: gesture.startPoint,
-          delta: finalDelta,
-          affectedIds: [...gesture.affectedIds],
-          grip: this.gripSnapshot(gesture),
-        })
-        if (finalDelta[0] !== 0 || finalDelta[1] !== 0) {
-          this.emitEntitiesChange({ updatedIds: gesture.affectedIds }, event)
-        }
-      }
+      this.recordOperation(
+        'drag',
+        () => {
+          this.gesture = null
+          this.releasePointerCapture(gesture)
+          this.ignoreClick = true
+          this.draggingIds = new Set()
+          this.refreshCursor()
+          this.renderEntities()
+          if (entity !== undefined) {
+            this.dispatchEntityEvent('dragEnd', entity, event, pointer, {
+              startPoint: gesture.startPoint,
+              delta: finalDelta,
+              affectedIds: [...gesture.affectedIds],
+              grip: this.gripSnapshot(gesture),
+            })
+            if (finalDelta[0] !== 0 || finalDelta[1] !== 0) {
+              this.emitEntitiesChange(
+                { updatedIds: gesture.affectedIds },
+                event,
+              )
+            }
+          }
+        },
+        event,
+      )
       return
     }
 
@@ -5610,6 +6111,14 @@ export class CadCanvas {
         }
         this.actionRegistry.invoke(action, context)
         return
+      }
+      if ((event.ctrlKey || event.metaKey) && !event.altKey) {
+        const key = event.key.toLowerCase()
+        if (key === 'z' || (key === 'y' && event.ctrlKey && !event.shiftKey)) {
+          event.preventDefault()
+          if (key === 'y' || event.shiftKey) this.redo(event)
+          else this.undo(event)
+        }
       }
     }
   }

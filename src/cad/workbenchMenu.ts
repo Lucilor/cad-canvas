@@ -21,6 +21,8 @@ export const CAD_WORKBENCH_MENU_IDS = {
   importJson: 'file.import-json',
   exportJson: 'file.export-json',
   exportPng: 'file.export-png',
+  undo: 'edit.undo',
+  redo: 'edit.redo',
   copy: 'edit.copy',
   paste: 'edit.paste',
   delete: 'edit.delete',
@@ -137,6 +139,8 @@ const zhCN = {
   importJson: '导入 JSON…',
   exportJson: '导出 JSON',
   exportPng: '导出 PNG',
+  undo: '撤销',
+  redo: '重做',
   copy: '复制',
   paste: '粘贴',
   delete: '删除',
@@ -163,7 +167,9 @@ const zhCN = {
 function builtInMenus(
   commands: MenuCommands,
   locale: CadWorkbenchLocale,
+  platform: string,
 ): CadMenuGroup[] {
+  const isApple = /^(Mac|iPhone|iPad|iPod)/i.test(platform)
   const t = (id: keyof typeof zhCN, english: string) =>
     locale === 'zh-CN' ? zhCN[id] : english
   const noSelection = ({ selectedIds }: CadMenuContext) =>
@@ -211,6 +217,25 @@ function builtInMenus(
       id: 'edit',
       label: t('edit', 'Edit'),
       items: [
+        {
+          id: ids.undo,
+          label: t('undo', 'Undo'),
+          shortcut: isApple ? 'Cmd+Z' : 'Ctrl+Z',
+          disabled: ({ canvas }) => !canvas.canUndo(),
+          action: ({ canvas }) => {
+            canvas.undo()
+          },
+        },
+        {
+          id: ids.redo,
+          label: t('redo', 'Redo'),
+          shortcut: isApple ? 'Cmd+Shift+Z' : 'Ctrl+Shift+Z, Ctrl+Y',
+          disabled: ({ canvas }) => !canvas.canRedo(),
+          action: ({ canvas }) => {
+            canvas.redo()
+          },
+        },
+        { type: 'separator' },
         {
           id: ids.copy,
           label: t('copy', 'Copy'),
@@ -376,6 +401,7 @@ export function resolveCadWorkbenchMenus(
   commands: MenuCommands,
   locale: CadWorkbenchLocale = 'en',
   isModuleEnabled: (module: CadWorkbenchModule) => boolean = () => true,
+  platform = '',
 ): CadMenuGroup[] {
   const groups = new Map<
     string,
@@ -428,7 +454,7 @@ export function resolveCadWorkbenchMenus(
     return output
   }
   for (const group of [
-    ...builtInMenus(commands, locale),
+    ...builtInMenus(commands, locale, platform),
     ...(options.menus ?? []),
   ]) {
     if (
@@ -676,6 +702,7 @@ export function renderCadWorkbenchMenu(
     },
     locale,
     isModuleEnabled,
+    doc.defaultView?.navigator.platform,
   )
 
   const context = (): CadMenuContext => ({
@@ -1193,6 +1220,7 @@ export function renderCadWorkbenchMenu(
     'layersChange',
     'draftingChange',
     'documentChange',
+    'historyChange',
   ] as const
   const unsubscribe = events.map((event) => canvas.on(event, refreshOpen))
   const sizing = new ResizeObserver(positionPanels)

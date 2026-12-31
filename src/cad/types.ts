@@ -712,13 +712,26 @@ export interface CadViewportChangeEvent {
 }
 
 export type CadDocumentChangeReason =
-  'import' | 'render' | 'resetIds' | 'properties'
+  'import' | 'render' | 'resetIds' | 'properties' | 'undo' | 'redo'
 
 /** Fired after an operation replaces or reconfigures the document. */
 export interface CadDocumentChangeEvent {
   type: 'documentChange'
   reason: CadDocumentChangeReason
   document: CadDocument
+}
+
+export type CadHistoryChangeAction = 'commit' | 'undo' | 'redo' | 'clear'
+
+/** Fired after the drawing history changes, once per logical operation. */
+export interface CadHistoryChangeEvent {
+  type: 'historyChange'
+  action: CadHistoryChangeAction
+  /** Operation being committed or replayed; `null` when history is cleared. */
+  operation: string | null
+  canUndo: boolean
+  canRedo: boolean
+  originalEvent: Event | null
 }
 
 export type CadLayersChangeAction = 'add' | 'update' | 'remove'
@@ -734,7 +747,8 @@ export interface CadLayersChangeEvent {
   layers: CadLayer[]
 }
 
-export type CadBlocksChangeAction = 'create' | 'remove' | 'insert' | 'explode'
+export type CadBlocksChangeAction =
+  'create' | 'remove' | 'insert' | 'explode' | 'undo' | 'redo'
 
 export interface CadBlocksChangeEvent {
   type: 'blocksChange'
@@ -769,7 +783,8 @@ export interface CadStyleChangeEvent {
 
 export interface CadDimensionStyleChangeEvent {
   type: 'dimensionStyleChange'
-  action: 'add' | 'update' | 'remove' | 'set-active' | 'import'
+  action:
+    'add' | 'update' | 'remove' | 'set-active' | 'import' | 'undo' | 'redo'
   styleId?: string
   activeStyleId: string
   styles: CadDimensionStyleData[]
@@ -842,6 +857,7 @@ export interface CadCanvasEventMap {
   entitiesChange: CadEntitiesChangeEvent
   viewportChange: CadViewportChangeEvent
   documentChange: CadDocumentChangeEvent
+  historyChange: CadHistoryChangeEvent
   layersChange: CadLayersChangeEvent
   blocksChange: CadBlocksChangeEvent
   clipboardChange: CadClipboardChangeEvent

@@ -167,7 +167,6 @@ const inspectorText = {
     height: 'Height',
     wrapWidth: 'Wrap width',
     points: 'Points',
-    pointsHint: 'Enter one X, Y pair per line.',
     closed: 'Closed',
     dimensionLine: 'Dimension line',
     dimensionStyle: 'Dimension style',
@@ -176,7 +175,6 @@ const inspectorText = {
     displayText: 'Display text',
     textRotation: 'Text rotation (°)',
     invalidValue: 'Enter a valid value.',
-    multilineHint: 'Press Shift+Enter to insert a line break.',
     readOnly: 'This entity is on a locked layer. Its details are read-only.',
     chooseUnlockedLayer: 'Choose an unlocked layer.',
     entityTypeChanged:
@@ -231,7 +229,6 @@ const inspectorText = {
     height: '高度',
     wrapWidth: '换行宽度',
     points: '坐标点',
-    pointsHint: '每行输入一组 X、Y 坐标，并用英文逗号分隔。',
     closed: '闭合',
     dimensionLine: '尺寸线',
     dimensionStyle: '标注样式',
@@ -240,7 +237,6 @@ const inspectorText = {
     displayText: '显示文字',
     textRotation: '文字旋转角（°）',
     invalidValue: '请输入有效值。',
-    multilineHint: '按 Shift+Enter 插入换行。',
     readOnly: '此实体所在的图层已锁定，详情仅供查看。',
     chooseUnlockedLayer: '请选择未锁定的图层。',
     entityTypeChanged: '实体类型已更改，请重新打开详情后再编辑。',
@@ -620,14 +616,10 @@ function renderEntityDetails(
       control.addEventListener('change', commit)
     else {
       control.addEventListener('blur', commit)
+      if (multiline) return
       control.addEventListener('keydown', (event) => {
         const key = event as KeyboardEvent
-        if (
-          key.key !== 'Enter' ||
-          key.isComposing ||
-          key.keyCode === 229 ||
-          (multiline && key.shiftKey)
-        )
+        if (key.key !== 'Enter' || key.isComposing || key.keyCode === 229)
           return
         key.preventDefault()
         commit()
@@ -879,20 +871,14 @@ function renderEntityDetails(
     title: string,
     value: string,
     apply: (next: CadEntityData, value: string) => void,
-    hint?: string,
+    rows = 2,
   ) {
     const control = doc.createElement('wa-textarea')
     control.size = 's'
-    control.rows = hint ? 4 : 2
+    control.rows = rows
     control.value = value
     control.readonly = !editable
-    bind(
-      geometry,
-      key,
-      title,
-      control,
-      hint ? `${hint} ${text.multilineHint}` : text.multilineHint,
-    )
+    bind(geometry, key, title, control)
     track(control, () => control.value ?? '', apply)
   }
 
@@ -950,7 +936,7 @@ function renderEntityDetails(
           if (next.type === 'polyline' || next.type === 'spline')
             next.points = readPoints(value, text.invalidPoint)
         },
-        text.pointsHint,
+        4,
       )
       checkbox(
         geometry,
@@ -1053,7 +1039,9 @@ function renderEntityDetails(
         if (canvas.getLayer(next.layer ?? '0')?.locked)
           throw new Error(text.chooseUnlockedLayer)
         if (JSON.stringify(next) !== before)
-          canvas.updateEntity(current.id, next)
+          canvas.runOperation('inspector.update', () =>
+            canvas.updateEntity(current.id, next),
+          )
         notice.textContent = ''
         return true
       } catch (error) {

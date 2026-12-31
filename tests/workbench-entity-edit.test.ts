@@ -146,6 +146,7 @@ test('multi-selection shows ordered collapsed details and edits only the expande
   ])
   let selected = ['two', 'one']
   const canvas = {
+    runOperation: <T>(_operation: string, run: () => T) => run(),
     getSelectedIds: () => selected,
     getEntity(id: string) {
       const model = models.get(id)
@@ -286,7 +287,12 @@ test('entity changes commit independently on Enter and blur without replacing th
     visible: true,
   }
   const updates: CadLineData[] = []
+  const operations: string[] = []
   const canvas = {
+    runOperation<T>(operation: string, run: () => T): T {
+      operations.push(operation)
+      return run()
+    },
     getSelectedIds: () => ['line'],
     getEntity: () => ({ ...model, toObject: () => structuredClone(model) }),
     getLayers: () => [{ name: '0', locked: false }],
@@ -334,6 +340,7 @@ test('entity changes commit independently on Enter and blur without replacing th
   visible.checked = false
   visible.dispatch('change')
   expect(updates).toHaveLength(3)
+  expect(operations).toEqual(Array(3).fill('inspector.update'))
   expect(model.visible).toBe(false)
   refresh('zh-CN')
   const [localizedGeneral, localizedGeometry] = root.children[0].children
@@ -353,6 +360,7 @@ test('entity line style fields accept supported values and restore inheritance',
   }
   const errors: unknown[] = []
   const canvas = {
+    runOperation: <T>(_operation: string, run: () => T) => run(),
     getSelectedIds: () => ['line'],
     getEntity: () => ({ ...model, toObject: () => structuredClone(model) }),
     getLayers: () => [{ name: '0', locked: false }],
@@ -392,6 +400,56 @@ test('entity line style fields accept supported values and restore inheritance',
   expect(model.lineType).toBeUndefined()
 })
 
+test('MTEXT lets Enter insert a line break and commits on blur only', () => {
+  const root = new FakeElement('DIV')
+  const original: CadMTextData = {
+    id: 'note',
+    type: 'mtext',
+    layer: '0',
+    position: [0, 0],
+    height: 10,
+    text: 'First line',
+  }
+  let model = original
+  const operations: string[] = []
+  const canvas = {
+    runOperation<T>(operation: string, run: () => T): T {
+      operations.push(operation)
+      return run()
+    },
+    getSelectedIds: () => [model.id],
+    getEntity: () => ({ ...model, toObject: () => structuredClone(model) }),
+    getLayers: () => [{ name: '0', locked: false }],
+    getLayer: () => ({ locked: false }),
+    updateEntity(_id: string, next: CadMTextData) {
+      model = next
+    },
+  } as unknown as CadCanvas
+  renderCadInspector(root as unknown as HTMLElement, canvas, [], (error) => {
+    throw error
+  })
+  const editor = root.field('text')!
+  editor.value = 'Edited line'
+  let prevented = false
+  editor.dispatch('keydown', {
+    key: 'Enter',
+    preventDefault() {
+      prevented = true
+    },
+  })
+  expect(prevented).toBe(false)
+  expect(model).toBe(original)
+  expect(operations).toEqual([])
+
+  // The real textarea inserts the newline through its default action.
+  editor.value += '\nSecond line'
+  editor.dispatch('input')
+  editor.dispatch('blur')
+  editor.dispatch('blur')
+  expect(model.text).toBe('Edited line\nSecond line')
+  expect(operations).toEqual(['inspector.update'])
+})
+
 test('MTEXT anchor editor previews, snaps, cancels, and accepts precise coordinates', () => {
   const root = new FakeElement('DIV')
   const initial: CadMTextData = {
@@ -407,6 +465,7 @@ test('MTEXT anchor editor previews, snaps, cancels, and accepts precise coordina
   let model = initial
   const layer = { name: '0', locked: false }
   const canvas = {
+    runOperation: <T>(_operation: string, run: () => T) => run(),
     getSelectedIds: () => [model.id],
     getEntity: () => ({ ...model, toObject: () => structuredClone(model) }),
     getLayers: () => [layer],
@@ -513,6 +572,7 @@ test('dimension properties switch named styles and open the editor for the entit
   const opened: string[] = []
   const open = (id: string) => opened.push(id)
   const canvas = {
+    runOperation: <T>(_operation: string, run: () => T) => run(),
     getSelectedIds: () => ['dimension'],
     getEntity: () => ({ ...model, toObject: () => structuredClone(model) }),
     getLayers: () => [layer],

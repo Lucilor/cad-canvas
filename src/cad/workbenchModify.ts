@@ -343,8 +343,11 @@ export function mountCadWorkbenchModify(
         canvas.setSelectedIds(duplicate(entities).map(({ id }) => id))
         clearFields()
       } else {
+        const operation = tool ?? 'transform'
         reset(true)
-        for (const data of entities) canvas.updateEntity(data.id, data)
+        canvas.runOperation(operation, () => {
+          for (const data of entities) canvas.updateEntity(data.id, data)
+        })
         return
       }
     }
@@ -355,8 +358,11 @@ export function mountCadWorkbenchModify(
   function commitMirror(remove: boolean) {
     const entities = mirrored
     reset(true)
-    if (remove) for (const data of entities) canvas.updateEntity(data.id, data)
-    else canvas.setSelectedIds(duplicate(entities).map(({ id }) => id))
+    canvas.runOperation('mirror', () => {
+      if (remove)
+        for (const data of entities) canvas.updateEntity(data.id, data)
+      else canvas.setSelectedIds(duplicate(entities).map(({ id }) => id))
+    })
   }
   function cut(at: NonNullable<typeof pointer>) {
     if (tool !== 'trim' && tool !== 'extend') return
@@ -378,11 +384,13 @@ export function mountCadWorkbenchModify(
         : undefined
     invalid = !result
     if (result && target) {
-      const [first, ...others] = result.replacements
-      if (first) canvas.updateEntity(target.id, first)
-      else canvas.removeEntity(target.id)
-      if (others.length)
-        canvas.addEntities(others.map((data) => ({ ...data, id: undefined })))
+      canvas.runOperation(tool, () => {
+        const [first, ...others] = result.replacements
+        if (first) canvas.updateEntity(target.id, first)
+        else canvas.removeEntity(target.id)
+        if (others.length)
+          canvas.addEntities(others.map((data) => ({ ...data, id: undefined })))
+      })
     }
     refresh()
   }

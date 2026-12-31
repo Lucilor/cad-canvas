@@ -839,6 +839,28 @@ interface CadDocument {
 - 按住鼠标中键拖拽可平移画布，平移不会改变缩放值；`interaction.pan: false` 可关闭中键平移，`setInteractionOptions({ pan: true })` 可重新开启。
 - 容器尺寸变化时保留视口中心与当前缩放。如果希望尺寸变化后重新适配，请自行再次调用 `fitToView()`。
 
+### 操作历史
+
+每个画布在内存中保留最近 50 步图纸修改。实体增删改、完成的夹点拖动、粘贴、编组、块和标注样式操作、图纸导入，以及属性面板提交的实体、图纸和图层修改都可撤销。选择、视口、绘图辅助开关和画布偏好不是历史步骤。无实际变化、校验失败或取消的拖动不会新增历史；撤销后执行新的修改会丢弃重做分支。
+
+通过工作台「编辑 → 撤销 / 重做」、键盘快捷键，或 `canvas.undo()` / `canvas.redo()` 执行。菜单按系统显示：macOS 使用 `Cmd+Z` 撤销、`Cmd+Shift+Z` 重做；Windows 和 Linux 使用 `Ctrl+Z` 撤销、`Ctrl+Shift+Z` 或 `Ctrl+Y` 重做。API 返回是否实际回放；`canUndo()` / `canRedo()` 查询可用性，`clearHistory()` 清空记录而不修改图纸。可编辑输入控件保留自身的撤销快捷键。
+
+```ts
+canvas.on('historyChange', ({ action, operation, canUndo, canRedo }) => {
+  // action: 'commit' | 'undo' | 'redo' | 'clear'
+  console.log(action, operation, { canUndo, canRedo })
+})
+
+canvas.runOperation('move-selection', () => {
+  for (const id of canvas.getSelectedIds()) {
+    const entity = canvas.getEntity(id)
+    if (entity) canvas.updateEntity(id, entity.translate(10, 0))
+  }
+})
+```
+
+`runOperation()` 将同步修改合为一步，保留外层操作名；它不回滚回调内已执行的修改。普通提交仍发出对应的业务事件，撤销和重做根据实际变化发出实体、图层、块或标注样式事件，以及 `documentChange`（`reason` 为 `undo` / `redo`），最后发出 `historyChange`。`operation` 标识原始操作（例如 `updateEntity`、`drag`、`inspector.update`、`inspector.updateDocument` 或 `inspector.updateLayer`），清空历史时为 `null`。
+
 ### 交互与事件
 
 交互默认启用，且与视口导航共存：按住鼠标中键拖拽始终优先用于平移画布，不会触发实体拖动或框选。`interaction: false` 会关闭全部交互开关（悬停、点击、双击、拖动、右键、框选、平移和缩放），但仍可编程设置选择、样式和视口。
@@ -1436,4 +1458,4 @@ tests/
 
 ## 当前范围
 
-CadCanvas 聚焦于二维 CAD 实体的矢量渲染、几何变形、指针交互与视口内核，不解析 DXF/DWG。交互能力覆盖轮廓/填充拾取、窗口/交叉框选、编组、CAD 块的保存/插入/分解、图层显示/锁定、ACI 颜色与 ByLayer/ByBlock 继承、悬停/选中/拖动样式、夹点编辑及取消、实体增删改查与内部剪贴板、可扩展的多级右键菜单数据与带快捷键的动作配置、版本化 JSON 文档导入导出、当前视口的 PNG/JPEG/WebP 图片导出与自定义业务属性。绘图辅助包含可选的对象捕捉（端点、中点、交点、圆心、象限点、插入点、节点等特征）和正交约束。暂不包含嵌套块、块属性、块内编辑、通用控制点或旋转手柄、键盘微移和撤销栈，也不提供极轴追踪、自动追线、栅格、完整 CAD 对象捕捉配置或持续几何约束求解。`getEntities()` 只返回实体列表；需要持久化图层表、块定义、块实例和文档属性时应使用 `exportToJson()` / `exportDocument()`，演示页侧栏提供“导出 JSON”“导入 JSON”和“导出图片”按钮。`render()` 不会隐式创建图层，图层表通过 `layers` / `addLayer()` 或完整文档导入维护。图层状态目前提供 `visible` 与 `locked`（业务数据可放入 `properties`），不包含冻结、线型、打印样式等扩展 CAD 属性。内部剪贴板不跨画布持久化；右键菜单数据的内置文案为中文，界面由外部实现。性能测试页的随机增删计时用于观察当前浏览器与设备上的渲染表现，不代表跨设备的吞吐承诺。
+CadCanvas 聚焦于二维 CAD 实体的矢量渲染、几何变形、指针交互与视口内核，不解析 DXF/DWG。交互能力覆盖轮廓/填充拾取、窗口/交叉框选、编组、CAD 块的保存/插入/分解、图层显示/锁定、ACI 颜色与 ByLayer/ByBlock 继承、悬停/选中/拖动样式、夹点编辑及取消、实体增删改查与内部剪贴板、可扩展的多级右键菜单数据与带快捷键的动作配置、版本化 JSON 文档导入导出、当前视口的 PNG/JPEG/WebP 图片导出与自定义业务属性。绘图辅助包含可选的对象捕捉（端点、中点、交点、圆心、象限点、插入点、节点等特征）和正交约束。暂不包含嵌套块、块属性、块内编辑、通用控制点或旋转手柄和键盘微移，也不提供极轴追踪、自动追线、栅格、完整 CAD 对象捕捉配置或持续几何约束求解。`getEntities()` 只返回实体列表；需要持久化图层表、块定义、块实例和文档属性时应使用 `exportToJson()` / `exportDocument()`，演示页侧栏提供“导出 JSON”“导入 JSON”和“导出图片”按钮。`render()` 不会隐式创建图层，图层表通过 `layers` / `addLayer()` 或完整文档导入维护。图层状态目前提供 `visible` 与 `locked`（业务数据可放入 `properties`），不包含冻结、线型、打印样式等扩展 CAD 属性。内部剪贴板不跨画布持久化；右键菜单数据的内置文案为中文，界面由外部实现。性能测试页的随机增删计时用于观察当前浏览器与设备上的渲染表现，不代表跨设备的吞吐承诺。

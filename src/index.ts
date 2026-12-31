@@ -279,6 +279,8 @@ export type {
   CadViewportChangeEvent,
   CadDocumentChangeReason,
   CadDocumentChangeEvent,
+  CadHistoryChangeAction,
+  CadHistoryChangeEvent,
   CadLayersChangeAction,
   CadLayersChangeEvent,
   CadBlocksChangeAction,

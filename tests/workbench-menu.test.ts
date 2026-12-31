@@ -61,6 +61,76 @@ describe('workbench menu configuration', () => {
     expect(resolveCadWorkbenchMenus({}, file)[0]?.label).toBe('File')
   })
 
+  test('localizes Edit history commands and shows platform-specific shortcuts', () => {
+    for (const [locale, platform, undoLabel, redoLabel, undo, redo] of [
+      ['en', 'MacIntel', 'Undo', 'Redo', 'Cmd+Z', 'Cmd+Shift+Z'],
+      ['zh-CN', 'Win32', '撤销', '重做', 'Ctrl+Z', 'Ctrl+Shift+Z, Ctrl+Y'],
+      ['en', 'Linux x86_64', 'Undo', 'Redo', 'Ctrl+Z', 'Ctrl+Shift+Z, Ctrl+Y'],
+      ['en', '', 'Undo', 'Redo', 'Ctrl+Z', 'Ctrl+Shift+Z, Ctrl+Y'],
+    ] as const) {
+      const items = resolveCadWorkbenchMenus(
+        {},
+        file,
+        locale,
+        undefined,
+        platform,
+      ).find(({ id }) => id === 'edit')?.items
+      expect(items?.slice(0, 3)).toMatchObject([
+        { id: ids.undo, label: undoLabel, shortcut: undo },
+        {
+          id: ids.redo,
+          label: redoLabel,
+          shortcut: redo,
+        },
+        { type: 'separator' },
+      ])
+    }
+  })
+
+  test('Edit history actions read current availability and call the canvas', () => {
+    let position = 0
+    let length = 0
+    const undo = mock(() => {
+      position--
+      return true
+    })
+    const redo = mock(() => {
+      position++
+      return true
+    })
+    const canvas = {
+      canUndo: () => position > 0,
+      canRedo: () => position < length,
+      undo,
+      redo,
+    } as unknown as CadCanvas
+    const event = {
+      canvas,
+      selectedIds: [],
+      locale: 'en',
+      originalEvent: {} as MouseEvent,
+    } as const
+    const items = resolveCadWorkbenchMenus({}, file)
+      .find(({ id }) => id === 'edit')
+      ?.items.filter(isAction)
+    const undoItem = items?.find(({ id }) => id === ids.undo)
+    const redoItem = items?.find(({ id }) => id === ids.redo)
+    const disabled = (item: CadMenuItem | undefined) =>
+      typeof item?.disabled === 'function'
+        ? item.disabled(event)
+        : item?.disabled
+
+    expect([disabled(undoItem), disabled(redoItem)]).toEqual([true, true])
+    position = length = 1
+    expect([disabled(undoItem), disabled(redoItem)]).toEqual([false, true])
+    undoItem?.action(event)
+    expect(undo).toHaveBeenCalledTimes(1)
+    expect([disabled(undoItem), disabled(redoItem)]).toEqual([true, false])
+    redoItem?.action(event)
+    expect(redo).toHaveBeenCalledTimes(1)
+    expect([disabled(undoItem), disabled(redoItem)]).toEqual([false, true])
+  })
+
   test('restores preferences from the localized View menu', () => {
     const resetSettings = mock(() => {})
     const canvas = { resetSettings } as unknown as CadCanvas

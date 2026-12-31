@@ -784,7 +784,11 @@ export function mountCadDimensionStyles(
             if (!localDraft) return
             const draft = readVariables()
             if (!draft) return
-            if (!saveCadWorkbenchDimensionOverride(canvas, entityId, draft))
+            if (
+              !canvas.runOperation('inspector.update', () =>
+                saveCadWorkbenchDimensionOverride(canvas, entityId, draft),
+              )
+            )
               return notify(t.entityUnavailable, true)
             localDraft = undefined
             editTarget.focus()
@@ -958,6 +962,8 @@ export function mountCadDimensionStyles(
           canvas.on('dimensionStyleChange', ({ action, styleId }) =>
             refreshStyles(
               action === 'import' ||
+                action === 'undo' ||
+                action === 'redo' ||
                 (mode === 'edit' &&
                   !dirty &&
                   action === 'update' &&

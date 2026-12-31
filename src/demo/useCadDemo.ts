@@ -25,6 +25,7 @@ import {
   isCadResolvedContextMenuSeparatorData,
 } from '../index'
 import { inspectorTitles, type InspectorPanel } from './Sidebar'
+import { mountDemoDrawingPropertiesForm } from './drawingPropertiesForm'
 import {
   createDemoDrawingRenderer,
   demoDrawingBackground,
@@ -218,6 +219,8 @@ export function useCadDemo(
   const initialLocale = useRef(locale)
   const initialTheme = useRef(theme)
   const renderTypeCaptionRef = useRef<HTMLSpanElement | null>(null)
+  const drawingPropertiesFormRef =
+    useRef<ReturnType<typeof mountDemoDrawingPropertiesForm>>(undefined)
   const openPanelRef = useRef(openPanel)
   const onModuleVisibilityChangeRef = useRef(onModuleVisibilityChange)
   const resetDemoPreferencesRef = useRef(resetDemoPreferences)
@@ -307,6 +310,12 @@ export function useCadDemo(
     }
     canvasRef.current = canvas
     const doc = container.ownerDocument
+    const drawingPropertiesForm = mountDemoDrawingPropertiesForm(
+      doc,
+      canvas,
+      initialLocale.current,
+    )
+    drawingPropertiesFormRef.current = drawingPropertiesForm
     const renderTypeField = doc.createElement('label')
     renderTypeField.className = 'cad-inspector-field'
     const renderTypeCaption = doc.createElement('span')
@@ -1409,6 +1418,8 @@ export function useCadDemo(
       stopRenderTypeSelection()
       stopRenderTypeEntities()
       removeRenderType?.()
+      drawingPropertiesForm?.destroy()
+      drawingPropertiesFormRef.current = undefined
       renderTypeCaptionRef.current = null
       canvasRef.current = null
       contextMenuRef.current = null
@@ -1431,6 +1442,7 @@ export function useCadDemo(
 
   useEffect(() => {
     canvasRef.current?.workbench?.setLocale(locale)
+    drawingPropertiesFormRef.current?.setLocale(locale)
     if (renderTypeCaptionRef.current) {
       renderTypeCaptionRef.current.textContent = demoText(
         locale,

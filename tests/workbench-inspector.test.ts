@@ -173,6 +173,7 @@ test('property tabs show localized live drawing and layer details', () => {
   ]
   const canvas = {
     id: 'cad-id',
+    runOperation: <T>(_operation: string, run: () => T) => run(),
     getDocumentProperties: () => structuredClone(properties),
     setDocumentProperties: (next: typeof properties) => {
       properties = next

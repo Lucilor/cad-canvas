@@ -245,7 +245,9 @@ export function mountCadInspectorTabs(
         const next = canvas.getDocumentProperties()
         if (name) next.name = name
         else delete next.name
-        canvas.setDocumentProperties(next)
+        canvas.runOperation('inspector.updateDocument', () =>
+          canvas.setDocumentProperties(next),
+        )
       },
     )
     const size = binding(text.size, () => {
@@ -270,7 +272,9 @@ export function mountCadInspectorTabs(
     const update = (patch: Parameters<CadCanvas['updateLayer']>[1]) => {
       const existing = canvas.getLayer(current.name)
       if (existing?.id !== initial.id) return
-      current = canvas.updateLayer(existing.name, patch)
+      current = canvas.runOperation('inspector.updateLayer', () =>
+        canvas.updateLayer(existing.name, patch),
+      )
     }
     const id = binding(text.id, () => current.id)
     const name = binding(
