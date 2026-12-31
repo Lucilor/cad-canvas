@@ -221,10 +221,6 @@ export function CanvasHud({ demo, modules, hintId }: CanvasHudProps) {
     }
   })
 
-  // Keep continuous hover and drag telemetry readable without announcing it
-  // on every pointer update. Only discrete action feedback is live.
-  const passiveFeedback = /^(悬停|拖动中) · /.test(pill.text)
-
   return (
     <div className="canvas-hud">
       <canvas
@@ -240,10 +236,11 @@ export function CanvasHud({ demo, modules, hintId }: CanvasHudProps) {
           {localizedHints.join(' ')}
         </span>
       )}
+      {/* Keep continuous hover and drag telemetry out of the live region. */}
       <span className="canvas-hud__reader" role="status">
-        {modules.feedback && pill.visible && !passiveFeedback ? pill.text : ''}
+        {modules.feedback && pill.visible && !pill.passive ? pill.text : ''}
       </span>
-      {modules.feedback && pill.visible && passiveFeedback && (
+      {modules.feedback && pill.visible && pill.passive && (
         <span className="canvas-hud__reader">{pill.text}</span>
       )}
     </div>

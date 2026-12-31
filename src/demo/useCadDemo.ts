@@ -19,6 +19,7 @@ import {
   type CadContextMenuRequestEvent,
   type CadEntity,
   type CadPoint,
+  type CadResolvedContextMenuEntry,
   type CadSelectionChangeEvent,
   type CadSerializedColor,
   type CadWorkbenchLocale,
@@ -30,7 +31,13 @@ import {
   createDemoDrawingRenderer,
   demoDrawingBackground,
 } from './drawingTheme'
-import { defaultDemoLocale, demoText } from './locale'
+import {
+  entityCountLabel,
+  formatDemoMessage,
+  type DemoMessage,
+} from './feedbackText'
+import { demoText } from './locale'
+import { detectDemoLocale } from './localePreference'
 import type { WorkbenchModules } from './workbenchModules'
 import {
   defaultWorkbenchTheme,
@@ -101,6 +108,7 @@ export interface SelectionInfo {
 export interface PillState {
   text: string
   visible: boolean
+  passive: boolean
 }
 
 export interface ContextMenuState {
@@ -156,7 +164,59 @@ export interface CadDemoModel extends CadDemoState {
   actions: CadDemoActions | null
 }
 
-const HIDDEN_PILL: PillState = { text: '', visible: false }
+const NO_SELECTION: DemoMessage = [
+  'CadCanvas · 未选中对象',
+  'CadCanvas · No entity selected',
+]
+const SELECTED_FOR_GRIPS: DemoMessage = [
+  '已选择 · 单击夹点编辑',
+  'Selected · Click a grip to edit',
+]
+const IDLE_FEEDBACK = {
+  message: ['尚未导入或导出', 'No import or export yet'],
+  state: 'idle',
+} as const
+
+interface DemoPill {
+  message: DemoMessage
+  visible: boolean
+  kind: 'action' | 'hover' | 'drag'
+}
+
+const HIDDEN_PILL: DemoPill = {
+  message: ['', ''],
+  visible: false,
+  kind: 'action',
+}
+
+const contextMenuLabels = new Map<string, DemoMessage>([
+  ['copy', ['复制', 'Copy']],
+  ['paste', ['粘贴', 'Paste']],
+  ['delete', ['删除', 'Delete']],
+  ['group', ['组合', 'Group']],
+  ['group-create', ['组合所选', 'Group selected']],
+  ['group-remove', ['取消组合', 'Ungroup']],
+  ['group-select', ['选择整个组合', 'Select whole group']],
+  ['block-explode', ['分解块实例', 'Explode block instance']],
+  ['select-all', ['选择全部', 'Select all']],
+  ['clear-selection', ['取消选中全部', 'Clear selection']],
+  ['demo-mirror-horizontal', ['水平镜像', 'Mirror horizontally']],
+])
+
+function localizeMenuItems(
+  items: readonly CadResolvedContextMenuEntry[],
+  locale: CadWorkbenchLocale,
+): CadResolvedContextMenuEntry[] {
+  return items.map((item) => {
+    if (isCadResolvedContextMenuSeparatorData(item)) return item
+    const label = contextMenuLabels.get(item.id)
+    return {
+      ...item,
+      label: label ? demoText(locale, ...label) : item.label,
+      ...(item.items && { items: localizeMenuItems(item.items, locale) }),
+    }
+  })
+}
 
 /**
  * Owns the CadCanvas instance, mirrors its state into React, and exposes the
@@ -184,18 +244,28 @@ export function useCadDemo(
   const activeDragIdRef = useRef<string | null>(null)
   const nextBlockNumberRef = useRef(1)
   const pillTimerRef = useRef<number | null>(null)
-  const pillTextRef = useRef('')
+  const pillKindRef = useRef<DemoPill['kind']>('action')
   const contextMenuRef = useRef<ContextMenuState | null>(null)
 
   const [actions, setActions] = useState<CadDemoActions | null>(null)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
-  const [layers, setLayers] = useState<LayerRow[]>([])
+  const [layers, setLayers] = useState<
+    (Omit<LayerRow, 'label' | 'meta'> & {
+      label: DemoMessage
+      meta: DemoMessage
+    })[]
+  >([])
   const [visibleCount, setVisibleCount] = useState(22)
   const [layerCount, setLayerCount] = useState(7)
-  const [targetGroups, setTargetGroups] = useState<TargetOptionGroup[]>([])
+  const [targetGroups, setTargetGroups] = useState<
+    (Omit<TargetOptionGroup, 'label' | 'options'> & {
+      label: DemoMessage
+      options: (Omit<TargetOption, 'label'> & { label: DemoMessage })[]
+    })[]
+  >([])
   const [selectedTargetId, setSelectedTargetId] = useState('')
   const [transformStatus, setTransformStatus] =
-    useState('CadCanvas · 未选中对象')
+    useState<DemoMessage>(NO_SELECTION)
   const [stylePreset, setStylePreset] = useState<StylePresetId>('neon')
   const [selection, setSelection] = useState<SelectionInfo>({
     selectedCount: 0,
@@ -208,15 +278,15 @@ export function useCadDemo(
   })
   const [blocks, setBlocks] = useState<BlockOption[]>([])
   const [selectedBlockName, setSelectedBlockName] = useState('')
-  const [dataFeedback, setFeedback] = useState<DataFeedback>({
-    message: '尚未导入或导出',
-    state: 'idle',
-  })
-  const [pill, setPill] = useState<PillState>(HIDDEN_PILL)
+  const [dataFeedback, setFeedback] = useState<{
+    message: DemoMessage
+    state: DataFeedbackState
+  }>(IDLE_FEEDBACK)
+  const [pill, setPill] = useState<DemoPill>(HIDDEN_PILL)
   const [importing, setImporting] = useState(false)
   const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null)
 
-  const initialLocale = useRef(locale)
+  const currentLocale = useRef(locale)
   const initialTheme = useRef(theme)
   const renderTypeCaptionRef = useRef<HTMLSpanElement | null>(null)
   const drawingPropertiesFormRef =
@@ -260,7 +330,7 @@ export function useCadDemo(
         clearSelectionOnBlankClick: false,
         stateStyles: demoStateStyles,
         ui: {
-          locale: defaultDemoLocale,
+          locale: detectDemoLocale(),
           commonColors: demoCommonColors,
           theme: { colorScheme: defaultWorkbenchTheme.colorScheme },
           onModuleVisibilityChange: (module, visible) => {
@@ -313,7 +383,7 @@ export function useCadDemo(
     const drawingPropertiesForm = mountDemoDrawingPropertiesForm(
       doc,
       canvas,
-      initialLocale.current,
+      currentLocale.current,
     )
     drawingPropertiesFormRef.current = drawingPropertiesForm
     const renderTypeField = doc.createElement('label')
@@ -321,7 +391,7 @@ export function useCadDemo(
     const renderTypeCaption = doc.createElement('span')
     const renderTypeOutput = doc.createElement('output')
     renderTypeCaption.textContent = demoText(
-      initialLocale.current,
+      currentLocale.current,
       '渲染类型',
       'Render type',
     )
@@ -347,7 +417,7 @@ export function useCadDemo(
     activeDragIdRef.current = null
     nextBlockNumberRef.current = 1
     setStylePreset('neon')
-    setFeedback({ message: '尚未导入或导出', state: 'idle' })
+    setFeedback(IDLE_FEEDBACK)
     setImporting(false)
     contextMenuRef.current = null
     setContextMenu(null)
@@ -359,15 +429,19 @@ export function useCadDemo(
       setSelectedTargetId(id)
     }
 
-    function labelFor(entity: CadEntity): string {
+    function labelFor(entity: CadEntity): DemoMessage {
       const target = registry.targetById.get(entity.id)
       if (target) return target.label
       return getEntityLabel(entity, demoLayerLabel(entity.layer))
     }
 
-    function showPill(text: string, persist = false): void {
-      pillTextRef.current = text
-      setPill({ text, visible: true })
+    function showPill(
+      message: DemoMessage,
+      kind: DemoPill['kind'] = 'action',
+      persist = kind !== 'action',
+    ): void {
+      pillKindRef.current = kind
+      setPill({ message, kind, visible: true })
       if (pillTimerRef.current !== null) {
         window.clearTimeout(pillTimerRef.current)
       }
@@ -411,11 +485,11 @@ export function useCadDemo(
       setContextMenu(null)
     }
 
-    function setStatus(entity: CadEntity, detail: string): void {
+    function setStatus(entity: CadEntity, detail: DemoMessage): void {
       setTransformStatus(entityStatus(entity, detail))
     }
 
-    function announceLayerAction(detail: string): void {
+    function announceLayerAction(detail: DemoMessage): void {
       showPill(detail)
       const target = registry.targetById.get(selectedTargetIdRef.current)
       if (target) setStatus(target.entity, detail)
@@ -594,8 +668,12 @@ export function useCadDemo(
         canvas.setSelectedIds([target.id])
       }
       chooseTarget(target.id)
-      setStatus(target.entity, '已选择 · 单击夹点编辑')
-      showPill(`当前对象 · ${target.label}`)
+      setStatus(target.entity, SELECTED_FOR_GRIPS)
+      showPill(
+        formatDemoMessage(
+          (t) => `${t('当前对象', 'Current entity')} · ${t(...target.label)}`,
+        ),
+      )
     }
 
     function applyTransform(action: TransformAction): void {
@@ -603,22 +681,14 @@ export function useCadDemo(
       if (selectedIds.length === 0) return
       const selectedSet = new Set(selectedIds)
       const center = getSelectionCenter(selectedIds)
-      let detail = ''
-
-      switch (action) {
-        case 'translate':
-          detail = 'translate(24, 0)'
-          break
-        case 'rotate':
-          detail = 'rotate(15°, center)'
-          break
-        case 'scale':
-          detail = 'scale(1.12, center)'
-          break
-        case 'mirror':
-          detail = 'mirror(水平轴)'
-          break
-      }
+      const detail: DemoMessage = (
+        {
+          translate: ['translate(24, 0)', 'translate(24, 0)'],
+          rotate: ['rotate(15°, center)', 'rotate(15°, center)'],
+          scale: ['scale(1.12, center)', 'scale(1.12, center)'],
+          mirror: ['mirror(水平轴)', 'mirror(horizontal axis)'],
+        } satisfies Record<TransformAction, DemoMessage>
+      )[action]
 
       const entities = canvas.getEntities()
       for (const entity of entities) {
@@ -636,22 +706,30 @@ export function useCadDemo(
         registry.targetById.get(selectedTargetIdRef.current) ??
         registry.targetById.get(selectedIds.at(-1) ?? '') ??
         getTransformTarget()
+      const count = selectedIds.length
       setStatus(
         primary.entity,
-        selectedIds.length > 1
-          ? `${detail} · ${selectedIds.length} 个对象`
+        count > 1
+          ? formatDemoMessage(
+              (t) =>
+                `${t(...detail)} · ${t(`${count} 个对象`, entityCountLabel(count))}`,
+            )
           : detail,
       )
       showPill(
-        selectedIds.length > 1
-          ? `变形 · ${selectedIds.length} 个对象 · ${detail}`
-          : `变形 · ${primary.label} · ${detail}`,
+        formatDemoMessage((t) => {
+          const subject =
+            count > 1
+              ? t(`${count} 个对象`, entityCountLabel(count))
+              : t(...primary.label)
+          return `${t('变形', 'Transform')} · ${subject} · ${t(...detail)}`
+        }),
       )
     }
 
     function resetSelectedEntities(
       preferredId: string | undefined,
-      detail: string,
+      detail: DemoMessage,
     ): void {
       const ids = canvas.getSelectedIds()
       if (ids.length === 0) return
@@ -686,11 +764,18 @@ export function useCadDemo(
       }
     }
 
-    function showOrganizationError(error: unknown): void {
-      const message = error instanceof Error ? error.message : String(error)
+    function showOrganizationError(message: DemoMessage): void {
+      const detail = formatDemoMessage(
+        (t) => `${t('操作未完成', 'Action failed')} · ${t(...message)}`,
+      )
       const primary = registry.targetById.get(selectedTargetIdRef.current)
-      if (primary) setStatus(primary.entity, `操作未完成 · ${message}`)
-      showPill(`操作未完成 · ${message}`)
+      if (primary) setStatus(primary.entity, detail)
+      showPill(detail)
+    }
+
+    function reportOrganizationError(error: unknown): void {
+      const message = error instanceof Error ? error.message : String(error)
+      showOrganizationError([message, message])
     }
 
     function groupCurrentSelection(): void {
@@ -702,13 +787,16 @@ export function useCadDemo(
           registry.targetById.get(selectedTargetIdRef.current) ??
           registry.targetById.get(selectedIds[0] ?? '') ??
           getTransformTarget()
-        setStatus(
-          primary.entity,
+        setStatus(primary.entity, [
           `已组合 · ${groupId} · ${selectedIds.length} 个图元`,
-        )
-        showPill(`已组合 · ${selectedIds.length} 个图元`)
+          `Grouped · ${groupId} · ${entityCountLabel(selectedIds.length)}`,
+        ])
+        showPill([
+          `已组合 · ${selectedIds.length} 个图元`,
+          `Grouped · ${entityCountLabel(selectedIds.length)}`,
+        ])
       } catch (error) {
-        showOrganizationError(error)
+        reportOrganizationError(error)
       }
     }
 
@@ -731,19 +819,29 @@ export function useCadDemo(
           registry.targetById.get(selectedTargetIdRef.current) ??
           registry.targetById.get(canvas.getSelectedIds()[0] ?? '') ??
           getTransformTarget()
-        setStatus(primary.entity, `已取消组合 · 释放 ${releasedCount} 个图元`)
-        showPill(`取消组合 · ${releasedCount} 个图元`)
+        setStatus(primary.entity, [
+          `已取消组合 · 释放 ${releasedCount} 个图元`,
+          `Ungrouped · Released ${entityCountLabel(releasedCount)}`,
+        ])
+        showPill([
+          `取消组合 · ${releasedCount} 个图元`,
+          `Ungrouped · ${entityCountLabel(releasedCount)}`,
+        ])
       } catch (error) {
-        showOrganizationError(error)
+        reportOrganizationError(error)
       }
     }
 
     function createBlockFromSelection(): void {
+      const selectedIds = canvas.getSelectedIds()
+      if (selectedIds.length === 0) {
+        showOrganizationError([
+          '请先选择至少一个图元',
+          'Select at least one entity first',
+        ])
+        return
+      }
       try {
-        const selectedIds = canvas.getSelectedIds()
-        if (selectedIds.length === 0) {
-          throw new RangeError('请先选择至少一个图元')
-        }
         let name = ''
         do {
           name = `BLOCK-${String(nextBlockNumberRef.current).padStart(2, '0')}`
@@ -760,22 +858,29 @@ export function useCadDemo(
           registry.targetById.get(selectedTargetIdRef.current) ??
           registry.targetById.get(selectedIds[0] ?? '') ??
           getTransformTarget()
-        setStatus(
-          primary.entity,
+        setStatus(primary.entity, [
           `已创建块 ${definition.name} · ${definition.entities.length} 个图元`,
-        )
-        showPill(`创建块 · ${definition.name}`)
+          `Created block ${definition.name} · ${entityCountLabel(definition.entities.length)}`,
+        ])
+        showPill([
+          `创建块 · ${definition.name}`,
+          `Created block · ${definition.name}`,
+        ])
       } catch (error) {
-        showOrganizationError(error)
+        reportOrganizationError(error)
       }
     }
 
     function insertSelectedBlock(): void {
+      const blockName = selectedBlockRef.current
+      if (!blockName) {
+        showOrganizationError([
+          '尚无块定义，请先选择图元并创建块',
+          'No block definition exists. Select entities and create a block first.',
+        ])
+        return
+      }
       try {
-        const blockName = selectedBlockRef.current
-        if (!blockName) {
-          throw new RangeError('尚无块定义，请先选择图元并创建块')
-        }
         const instanceCount = canvas.getBlockInstances().length
         const insertionPoint: CadPoint = [
           1130 + Math.floor(instanceCount / 3) * 150,
@@ -803,13 +908,13 @@ export function useCadDemo(
         const primary =
           registry.targetById.get(instance.entityIds[0] ?? '') ??
           getTransformTarget()
-        setStatus(
-          primary.entity,
+        setStatus(primary.entity, [
           `已插入块 ${blockName} · ${instance.entityIds.length} 个图元`,
-        )
-        showPill(`插入块 · ${blockName}`)
+          `Inserted block ${blockName} · ${entityCountLabel(instance.entityIds.length)}`,
+        ])
+        showPill([`插入块 · ${blockName}`, `Inserted block · ${blockName}`])
       } catch (error) {
-        showOrganizationError(error)
+        reportOrganizationError(error)
       }
     }
 
@@ -822,7 +927,11 @@ export function useCadDemo(
             instance.entityIds.some((entityId) => selectedSet.has(entityId)),
           )
         if (instances.length === 0) {
-          throw new RangeError('请先选择要分解的块实例')
+          showOrganizationError([
+            '请先选择要分解的块实例',
+            'Select a block instance to explode first',
+          ])
+          return
         }
         const releasedIds: string[] = []
         for (const instance of instances) {
@@ -838,13 +947,16 @@ export function useCadDemo(
           registry.targetById.get(canvas.getSelectedIds()[0] ?? '') ??
           getTransformTarget()
         chooseTarget(primary.id)
-        setStatus(
-          primary.entity,
+        setStatus(primary.entity, [
           `已分解块 · 释放 ${releasedIds.length} 个图元`,
-        )
-        showPill(`分解块 · 释放 ${releasedIds.length} 个图元`)
+          `Exploded block · Released ${entityCountLabel(releasedIds.length)}`,
+        ])
+        showPill([
+          `分解块 · 释放 ${releasedIds.length} 个图元`,
+          `Exploded block · Released ${entityCountLabel(releasedIds.length)}`,
+        ])
       } catch (error) {
-        showOrganizationError(error)
+        reportOrganizationError(error)
       }
     }
 
@@ -861,8 +973,18 @@ export function useCadDemo(
       refreshTransformOptions()
       syncLayers()
       const target = registry.targetById.get(selectedTargetIdRef.current)
-      if (target) setStatus(target.entity, `样式 · ${preset.label}`)
-      showPill(`实体样式 · ${preset.label}`)
+      if (target)
+        setStatus(
+          target.entity,
+          formatDemoMessage(
+            (t) => `${t('样式', 'Style')} · ${t(...preset.label)}`,
+          ),
+        )
+      showPill(
+        formatDemoMessage(
+          (t) => `${t('实体样式', 'Entity style')} · ${t(...preset.label)}`,
+        ),
+      )
     }
 
     function mirrorSelectionHorizontally(targetIds: readonly string[]): void {
@@ -878,23 +1000,37 @@ export function useCadDemo(
       }
       if (changed === 0) return
       const primary = registry.targetById.get(targetIds[0] ?? '')?.entity
-      if (primary) setStatus(primary, `水平镜像 · ${changed} 个图元`)
-      showPill(`水平镜像 · ${changed} 个图元`)
+      const detail: DemoMessage = [
+        `水平镜像 · ${changed} 个图元`,
+        `Mirrored horizontally · ${entityCountLabel(changed)}`,
+      ]
+      if (primary) setStatus(primary, detail)
+      showPill(detail)
     }
 
     function bindCanvasEvents(): void {
       const handlers: CadCanvasEventHandlers = {
         hover: ({ entity }) => {
-          showPill(`悬停 · ${labelFor(entity)}`, true)
+          showPill(
+            formatDemoMessage(
+              (t) => `${t('悬停', 'Hover')} · ${t(...labelFor(entity))}`,
+            ),
+            'hover',
+          )
         },
         hoverEnd: () => {
-          if (pillTextRef.current.startsWith('悬停')) hidePill()
+          if (pillKindRef.current === 'hover') hidePill()
         },
         click: ({ entity }) => {
-          showPill(`单击 · ${labelFor(entity)}`)
+          showPill(
+            formatDemoMessage(
+              (t) => `${t('单击', 'Clicked')} · ${t(...labelFor(entity))}`,
+            ),
+          )
         },
         selectionChange: (event: CadSelectionChangeEvent) => {
           refreshOrganizationControls()
+          const count = event.selectedIds.length
           const lastId = event.selectedIds.at(-1) ?? null
           if (lastId !== null) {
             const target = registry.targetById.get(lastId)
@@ -903,24 +1039,34 @@ export function useCadDemo(
               if (activeDragIdRef.current === null) {
                 setStatus(
                   target.entity,
-                  event.selectedIds.length > 1
-                    ? `多选 ${event.selectedIds.length} 个 · 当前 ${target.label}`
-                    : '已选择 · 单击夹点编辑',
+                  count > 1
+                    ? [
+                        `多选 ${count} 个 · 当前 ${target.label[0]}`,
+                        `${entityCountLabel(count)} selected · Current: ${target.label[1]}`,
+                      ]
+                    : SELECTED_FOR_GRIPS,
                 )
               }
             }
             if (activeDragIdRef.current === null) {
               showPill(
-                event.selectedIds.length > 1
-                  ? `已选择 ${event.selectedIds.length} 个实体`
-                  : `已选择 · ${target?.label ?? lastId}`,
+                count > 1
+                  ? [
+                      `已选择 ${count} 个实体`,
+                      `Selected ${entityCountLabel(count)}`,
+                    ]
+                  : formatDemoMessage(
+                      (t) =>
+                        `${t('已选择', 'Selected')} · ${target ? t(...target.label) : lastId}`,
+                    ),
               )
             }
           } else if (activeDragIdRef.current === null) {
             const target = registry.targetById.get(selectedTargetIdRef.current)
-            if (target) setStatus(target.entity, '未选中对象')
-            else setTransformStatus('CadCanvas · 未选中对象')
-            showPill('选择已清空')
+            if (target)
+              setStatus(target.entity, ['未选中对象', 'No entity selected'])
+            else setTransformStatus(NO_SELECTION)
+            showPill(['选择已清空', 'Selection cleared'])
           }
         },
         dragStart: ({ entity, affectedIds }) => {
@@ -930,45 +1076,79 @@ export function useCadDemo(
           setStatus(
             entity,
             movedCount > 1
-              ? `拖动中 · 编组 ${movedCount} 个图元 · 松开以放置，Esc 取消`
-              : '拖动中 · 松开以放置，Esc 取消',
+              ? [
+                  `拖动中 · 编组 ${movedCount} 个图元 · 松开以放置，Esc 取消`,
+                  `Dragging · ${entityCountLabel(movedCount)} · Release to place or press Esc to cancel`,
+                ]
+              : [
+                  '拖动中 · 松开以放置，Esc 取消',
+                  'Dragging · Release to place or press Esc to cancel',
+                ],
           )
           showPill(
-            movedCount > 1
-              ? `拖动开始 · ${labelFor(entity)} 等 ${movedCount} 个图元`
-              : `拖动开始 · ${labelFor(entity)}`,
+            formatDemoMessage((t) => {
+              const label = t(...labelFor(entity))
+              const subject =
+                movedCount > 1
+                  ? t(
+                      `${label} 等 ${movedCount} 个图元`,
+                      `${label} and ${entityCountLabel(movedCount - 1)}`,
+                    )
+                  : label
+              return `${t('拖动开始', 'Drag started')} · ${subject}`
+            }),
+            'action',
             true,
           )
         },
         drag: ({ entity, delta, affectedIds }) => {
           const detail = `Δ (${formatSigned(delta[0])}, ${formatSigned(delta[1])}) mm`
-          setStatus(
-            entity,
-            affectedIds.length > 1
-              ? `拖动中 · ${affectedIds.length} 个图元 · ${detail}`
-              : `拖动中 · ${detail}`,
-          )
+          const count = affectedIds.length
+          const message =
+            count > 1
+              ? ([
+                  `拖动中 · ${count} 个图元 · ${detail}`,
+                  `Dragging · ${entityCountLabel(count)} · ${detail}`,
+                ] as const)
+              : ([`拖动中 · ${detail}`, `Dragging · ${detail}`] as const)
+          setStatus(entity, message)
           showPill(
-            affectedIds.length > 1
-              ? `拖动中 · ${affectedIds.length} 个图元 · ${detail}`
-              : `拖动中 · ${labelFor(entity)} · ${detail}`,
-            true,
+            count > 1
+              ? message
+              : formatDemoMessage(
+                  (t) =>
+                    `${t('拖动中', 'Dragging')} · ${t(...labelFor(entity))} · ${detail}`,
+                ),
+            'drag',
           )
         },
         dragEnd: (event) => {
           activeDragIdRef.current = null
           const { entity, delta, canceled, affectedIds } = event
+          const count = affectedIds.length
           if (canceled) {
             setStatus(
               entity,
-              affectedIds.length > 1
-                ? `已取消拖动 · ${affectedIds.length} 个图元 · 几何未变更`
-                : '已取消拖动 · 几何未变更',
+              count > 1
+                ? [
+                    `已取消拖动 · ${count} 个图元 · 几何未变更`,
+                    `Drag canceled · ${entityCountLabel(count)} · Geometry unchanged`,
+                  ]
+                : [
+                    '已取消拖动 · 几何未变更',
+                    'Drag canceled · Geometry unchanged',
+                  ],
             )
             showPill(
-              affectedIds.length > 1
-                ? `已取消拖动 · ${affectedIds.length} 个图元`
-                : `已取消拖动 · ${labelFor(entity)}`,
+              count > 1
+                ? [
+                    `已取消拖动 · ${count} 个图元`,
+                    `Drag canceled · ${entityCountLabel(count)}`,
+                  ]
+                : formatDemoMessage(
+                    (t) =>
+                      `${t('已取消拖动', 'Drag canceled')} · ${t(...labelFor(entity))}`,
+                  ),
             )
             return
           }
@@ -978,32 +1158,50 @@ export function useCadDemo(
           const target = registry.targetById.get(entity.id)
           const committed = target?.entity ?? entity
           const detail = `Δ (${formatSigned(delta[0])}, ${formatSigned(delta[1])}) mm`
-          setStatus(
-            committed,
-            affectedIds.length > 1
-              ? `拖动完成 · ${affectedIds.length} 个图元 · ${detail}`
-              : `拖动完成 · ${detail}`,
-          )
+          const message =
+            count > 1
+              ? ([
+                  `拖动完成 · ${count} 个图元 · ${detail}`,
+                  `Drag complete · ${entityCountLabel(count)} · ${detail}`,
+                ] as const)
+              : ([`拖动完成 · ${detail}`, `Drag complete · ${detail}`] as const)
+          setStatus(committed, message)
           showPill(
-            affectedIds.length > 1
-              ? `拖动完成 · ${affectedIds.length} 个图元 · ${detail}`
-              : `拖动完成 · ${labelFor(committed)} · ${detail}`,
+            count > 1
+              ? message
+              : formatDemoMessage(
+                  (t) =>
+                    `${t('拖动完成', 'Drag complete')} · ${t(...labelFor(committed))} · ${detail}`,
+                ),
           )
         },
         doubleClick: ({ entity }) => {
           const target = registry.targetById.get(entity.id)
           if (!target) return
-          resetSelectedEntities(entity.id, '双击复位 · 已还原初始几何')
-          showPill(`双击复位 · ${target.label}`)
+          resetSelectedEntities(entity.id, [
+            '双击复位 · 已还原初始几何',
+            'Double-click reset · Original geometry restored',
+          ])
+          showPill(
+            formatDemoMessage(
+              (t) =>
+                `${t('双击复位', 'Double-click reset')} · ${t(...target.label)}`,
+            ),
+          )
         },
         contextMenu: ({ entity, point }) => {
           const target = registry.targetById.get(entity.id)
           if (!target) return
-          setStatus(
-            target.entity,
-            `右键 · (${formatCoordinate(point[0])}, ${formatCoordinate(point[1])}) mm`,
+          const coordinates = `(${formatCoordinate(point[0])}, ${formatCoordinate(point[1])}) mm`
+          setStatus(target.entity, [
+            `右键 · ${coordinates}`,
+            `Right-click · ${coordinates}`,
+          ])
+          showPill(
+            formatDemoMessage(
+              (t) => `${t('右键菜单', 'Context menu')} · ${t(...target.label)}`,
+            ),
           )
-          showPill(`右键菜单 · ${target.label}`)
         },
         contextMenuRequest: (event) => {
           openContextMenu(event)
@@ -1021,15 +1219,19 @@ export function useCadDemo(
         },
         layersChange: syncLayers,
         boxSelect: (event: CadBoxSelectEvent) => {
-          const label = event.mode === 'window' ? '窗口' : '交叉'
+          const label: DemoMessage =
+            event.mode === 'window' ? ['窗口', 'Window'] : ['交叉', 'Crossing']
           const count = event.entityIds.length
-          showPill(`框选完成 · ${label} · ${count} 个图元`)
+          showPill([
+            `框选完成 · ${label[0]} · ${count} 个图元`,
+            `Box selection complete · ${label[1]} · ${entityCountLabel(count)}`,
+          ])
           const target = registry.targetById.get(selectedTargetIdRef.current)
           if (target) {
-            setStatus(
-              target.entity,
-              `框选 · ${label} · ${count} 个图元 · 已选 ${event.selectedIds.length} 个`,
-            )
+            setStatus(target.entity, [
+              `框选 · ${label[0]} · ${count} 个图元 · 已选 ${event.selectedIds.length} 个`,
+              `Box selection · ${label[1]} · ${entityCountLabel(count)} · ${event.selectedIds.length} selected`,
+            ])
           }
         },
       }
@@ -1055,14 +1257,18 @@ export function useCadDemo(
       subscribe('documentChange', handlers.documentChange)
     }
 
-    function setDataFeedback(message: string, state: DataFeedbackState): void {
+    function setDataFeedback(
+      message: DemoMessage,
+      state: DataFeedbackState,
+    ): void {
       setFeedback({ message, state })
     }
 
-    function reportDataError(action: string, error: unknown): void {
+    function reportDataError(action: DemoMessage, error: unknown): void {
       const message = error instanceof Error ? error.message : String(error)
-      setDataFeedback(`${action} · ${message}`, 'error')
-      showPill(`${action} · ${message}`)
+      const detail = formatDemoMessage((t) => `${t(...action)} · ${message}`)
+      setDataFeedback(detail, 'error')
+      showPill(detail)
     }
 
     function createDownloadName(extension: string): string {
@@ -1101,12 +1307,15 @@ export function useCadDemo(
         downloadBlob(blob, filename)
         const kilobytes = (blob.size / 1024).toFixed(1)
         setDataFeedback(
-          `已导出 ${filename} · ${kilobytes} KB · 格式版本 1`,
+          [
+            `已导出 ${filename} · ${kilobytes} KB · 格式版本 1`,
+            `Exported ${filename} · ${kilobytes} KB · Format version 1`,
+          ],
           'success',
         )
-        showPill('已导出 JSON')
+        showPill(['已导出 JSON', 'JSON exported'])
       } catch (error) {
-        reportDataError('导出失败', error)
+        reportDataError(['导出失败', 'Export failed'], error)
       }
     }
 
@@ -1123,12 +1332,15 @@ export function useCadDemo(
         downloadBlob(blob, filename)
         const kilobytes = (blob.size / 1024).toFixed(1)
         setDataFeedback(
-          `已导出 ${filename} · ${kilobytes} KB · PNG · 2×`,
+          [
+            `已导出 ${filename} · ${kilobytes} KB · PNG · 2×`,
+            `Exported ${filename} · ${kilobytes} KB · PNG · 2×`,
+          ],
           'success',
         )
-        showPill('已导出 PNG 图片')
+        showPill(['已导出 PNG 图片', 'PNG exported'])
       } catch (error) {
-        reportDataError('导出图片失败', error)
+        reportDataError(['导出图片失败', 'Image export failed'], error)
       }
     }
 
@@ -1150,14 +1362,27 @@ export function useCadDemo(
       setImporting(true)
       try {
         const text = await file.text()
+        if (disposed) return
         // Validate before asking to replace the current drawing, so malformed
         // files report their error without prompting or changing anything.
         const document = parseCadDocument(text)
         if (
-          !window.confirm(`导入“${file.name}”将替换当前画布内容，是否继续？`)
+          !window.confirm(
+            demoText(
+              currentLocale.current,
+              `导入“${file.name}”将替换当前画布内容，是否继续？`,
+              `Importing “${file.name}” will replace the current drawing. Continue?`,
+            ),
+          )
         ) {
-          setDataFeedback(`已取消导入 ${file.name} · 当前画布保持不变`, 'idle')
-          showPill('已取消导入 JSON')
+          setDataFeedback(
+            [
+              `已取消导入 ${file.name} · 当前画布保持不变`,
+              `Import canceled for ${file.name} · Drawing unchanged`,
+            ],
+            'idle',
+          )
+          showPill(['已取消导入 JSON', 'JSON import canceled'])
           return
         }
         // The canvas builds the whole document before swapping it in, so an
@@ -1166,19 +1391,36 @@ export function useCadDemo(
         refreshAfterImport()
         const bytes = new Blob([text]).size
         const kilobytes = (bytes / 1024).toFixed(1)
+        const count = canvas.getEntities().length
         setDataFeedback(
-          `已导入 ${file.name} · ${kilobytes} KB · ${canvas.getEntities().length} 个图元`,
+          [
+            `已导入 ${file.name} · ${kilobytes} KB · ${count} 个图元`,
+            `Imported ${file.name} · ${kilobytes} KB · ${entityCountLabel(count)}`,
+          ],
           'success',
         )
         const primary = registry.targetById.get(selectedTargetIdRef.current)
         if (primary) {
-          setStatus(primary.entity, '已导入 JSON · 请选择或拖动对象')
+          setStatus(primary.entity, [
+            '已导入 JSON · 请选择或拖动对象',
+            'JSON imported · Select or drag an entity',
+          ])
         } else {
-          setTransformStatus('CadCanvas · 已导入 JSON · 当前文档没有实体')
+          setTransformStatus([
+            'CadCanvas · 已导入 JSON · 当前文档没有实体',
+            'CadCanvas · JSON imported · Drawing is empty',
+          ])
         }
-        showPill(`已导入 JSON · ${file.name}`)
+        showPill([`已导入 JSON · ${file.name}`, `JSON imported · ${file.name}`])
       } catch (error) {
-        reportDataError(`导入 JSON 失败（${file.name}）`, error)
+        if (!disposed)
+          reportDataError(
+            [
+              `导入 JSON 失败（${file.name}）`,
+              `JSON import failed (${file.name})`,
+            ],
+            error,
+          )
       } finally {
         if (!disposed) setImporting(false)
       }
@@ -1190,7 +1432,12 @@ export function useCadDemo(
       if (!layer || serializeCadColor(layer.color) === color) return
       canvas.updateLayer(layerName, { color })
       const detail = typeof color === 'number' ? `ACI ${color}` : color
-      announceLayerAction(`图层颜色 · ${demoLayerLabel(layerName)} · ${detail}`)
+      const label = demoLayerLabel(layerName)
+      announceLayerAction(
+        formatDemoMessage(
+          (t) => `${t('图层颜色', 'Layer color')} · ${t(...label)} · ${detail}`,
+        ),
+      )
     }
 
     function toggleLayerLock(layerId: string): void {
@@ -1198,8 +1445,12 @@ export function useCadDemo(
       if (!layer) return
       const locked = !layer.locked
       canvas.updateLayer(layerId, { locked })
+      const label = demoLayerLabel(layerId)
       announceLayerAction(
-        `${locked ? '锁定图层' : '解锁图层'} · ${demoLayerLabel(layerId)}`,
+        formatDemoMessage(
+          (t) =>
+            `${locked ? t('锁定图层', 'Layer locked') : t('解锁图层', 'Layer unlocked')} · ${t(...label)}`,
+        ),
       )
     }
 
@@ -1208,8 +1459,12 @@ export function useCadDemo(
       if (!layer) return
       const visible = !layer.visible
       canvas.updateLayer(layerId, { visible })
+      const label = demoLayerLabel(layerId)
       announceLayerAction(
-        `${visible ? '显示图层' : '隐藏图层'} · ${demoLayerLabel(layerId)}`,
+        formatDemoMessage(
+          (t) =>
+            `${visible ? t('显示图层', 'Layer shown') : t('隐藏图层', 'Layer hidden')} · ${t(...label)}`,
+        ),
       )
     }
 
@@ -1229,7 +1484,11 @@ export function useCadDemo(
           canvas.updateLayer(layer.name, { visible: !anyVisible })
         }
       }
-      announceLayerAction(anyVisible ? '已隐藏全部图层' : '已显示全部图层')
+      announceLayerAction(
+        anyVisible
+          ? ['已隐藏全部图层', 'All layers hidden']
+          : ['已显示全部图层', 'All layers shown'],
+      )
     }
 
     function setSelectedBlock(name: string): void {
@@ -1246,8 +1505,15 @@ export function useCadDemo(
       resetSelected: () => {
         if (canvas.getSelectedIds().length === 0) return
         const target = getTransformTarget()
-        resetSelectedEntities(target.id, '已重置到初始几何')
-        showPill(`重置对象 · ${target.label}`)
+        resetSelectedEntities(target.id, [
+          '已重置到初始几何',
+          'Original geometry restored',
+        ])
+        showPill(
+          formatDemoMessage(
+            (t) => `${t('重置对象', 'Entity reset')} · ${t(...target.label)}`,
+          ),
+        )
       },
       applyStylePreset,
       setLayerColor,
@@ -1285,18 +1551,19 @@ export function useCadDemo(
     }
     canvas.registerAction({
       id: 'demo-mirror-horizontal',
-      label: '水平镜像',
+      label: () =>
+        demoText(currentLocale.current, '水平镜像', 'Mirror horizontally'),
       icon: '⇋',
       shortcut: 'Shift+H',
       contextMenu: {
-        label: '水平镜像',
         visible: ({ targetIds }) => targetIds.length > 0,
       },
       action: ({ targetIds }) => mirrorSelectionHorizontally(targetIds),
     })
     bindCanvasEvents()
     syncLayers()
-    setTransformStatus('CadCanvas · 未选中对象')
+    setTransformStatus(NO_SELECTION)
+    setPill(HIDDEN_PILL)
     setActions(controller)
 
     const onKeyDown = (event: KeyboardEvent): void => {
@@ -1441,6 +1708,7 @@ export function useCadDemo(
   }, [modules.ribbon, modules.toolbar, modules.inspector, modules.statusBar])
 
   useEffect(() => {
+    currentLocale.current = locale
     canvasRef.current?.workbench?.setLocale(locale)
     drawingPropertiesFormRef.current?.setLocale(locale)
     if (renderTypeCaptionRef.current) {
@@ -1467,6 +1735,7 @@ export function useCadDemo(
     }
   }, [theme])
 
+  const translate = (...message: DemoMessage) => demoText(locale, ...message)
   return {
     hostRef,
     resetInspectorLayout: () =>
@@ -1477,19 +1746,43 @@ export function useCadDemo(
     },
     actions,
     errorMessage,
-    layers,
+    layers: layers.map((layer) => ({
+      ...layer,
+      label: translate(...layer.label),
+      meta: translate(...layer.meta),
+    })),
     visibleCount,
     layerCount,
-    targetGroups,
+    targetGroups: targetGroups.map((group) => ({
+      ...group,
+      label: translate(...group.label),
+      options: group.options.map((option) => ({
+        ...option,
+        label: translate(...option.label),
+      })),
+    })),
     selectedTargetId,
-    transformStatus,
+    transformStatus: translate(...transformStatus),
     stylePreset,
     selection,
     blocks,
     selectedBlockName,
-    dataFeedback,
-    pill,
+    dataFeedback: {
+      ...dataFeedback,
+      message: translate(...dataFeedback.message),
+    },
+    pill: {
+      text: translate(...pill.message),
+      visible: pill.visible,
+      passive: pill.kind !== 'action',
+    },
     importing,
-    contextMenu,
+    contextMenu: contextMenu && {
+      ...contextMenu,
+      data: {
+        ...contextMenu.data,
+        items: localizeMenuItems(contextMenu.data.items, locale),
+      },
+    },
   }
 }

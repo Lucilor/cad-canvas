@@ -67,7 +67,9 @@ export function TransformPanel({
     >
       <div className={`${sectionHead} mb-1.5`}>
         <div>
-          <p className={sectionKicker}>TRANSFORM &amp; STYLE</p>
+          <p className={sectionKicker}>
+            {t('几何与外观', 'TRANSFORM & STYLE')}
+          </p>
           <h2 id="transform-heading" className={sectionHeading}>
             {t('变形与样式', 'Transforms and styles')}
           </h2>
@@ -139,7 +141,7 @@ export function TransformPanel({
               }
               onClick={() => onStylePreset(preset.id)}
             >
-              {preset.label}
+              {t(...preset.label)}
             </Button>
           ))}
         </div>

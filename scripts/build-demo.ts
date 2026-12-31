@@ -1,6 +1,7 @@
 import { rm } from 'node:fs/promises'
 import { join, relative } from 'node:path'
 import tailwind from 'bun-plugin-tailwind'
+import { buildWiki } from './wiki'
 
 const root = join(import.meta.dir, '..')
 const outdir = join(root, 'dist-demo')
@@ -24,6 +25,8 @@ const result = await Bun.build({
 
 for (const log of result.logs) console.log(log)
 if (!result.success) process.exit(1)
+
+await buildWiki(outdir)
 
 for (const output of result.outputs) {
   console.log(relative(root, output.path))

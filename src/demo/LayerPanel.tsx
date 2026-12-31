@@ -31,7 +31,7 @@ export function LayerPanel({
     <section aria-labelledby="layer-heading">
       <div className={`${sectionHead} mb-2`}>
         <div>
-          <p className={sectionKicker}>DEMO DRAWING</p>
+          <p className={sectionKicker}>{t('示例图纸', 'DEMO DRAWING')}</p>
           <h2 id="layer-heading" className={sectionHeading}>
             {t('图层', 'Layers')}
           </h2>
@@ -53,7 +53,7 @@ export function LayerPanel({
             <Button
               aria-label={t(
                 `更改图层 ${layer.label} 的颜色`,
-                `Change color for layer ${layer.name}`,
+                `Change color for layer ${layer.label}`,
               )}
               aria-haspopup="dialog"
               title={t(
@@ -66,7 +66,7 @@ export function LayerPanel({
                   locale,
                   label: t(
                     `图层 ${layer.label} 的颜色`,
-                    `Color for layer ${layer.name}`,
+                    `Color for layer ${layer.label}`,
                   ),
                   value: layer.color,
                   commonColors: demoCommonColors,
@@ -100,8 +100,8 @@ export function LayerPanel({
               aria-pressed={layer.visible}
               aria-label={
                 layer.visible
-                  ? t(`隐藏图层 ${layer.label}`, `Hide layer ${layer.name}`)
-                  : t(`显示图层 ${layer.label}`, `Show layer ${layer.name}`)
+                  ? t(`隐藏图层 ${layer.label}`, `Hide layer ${layer.label}`)
+                  : t(`显示图层 ${layer.label}`, `Show layer ${layer.label}`)
               }
               title={
                 layer.visible
@@ -114,10 +114,10 @@ export function LayerPanel({
             >
               <span className="flex min-w-0 flex-1 flex-col gap-0.5">
                 <span className="truncate text-[12px] leading-[1.28] font-semibold">
-                  {t(layer.label, layer.name)}
+                  {layer.label}
                 </span>
                 <span className="workbench-muted truncate font-mono text-[10px] leading-[1.35] font-medium">
-                  {t(layer.meta, `${layer.entityCount} entities`)}
+                  {layer.meta}
                 </span>
               </span>
               <span
@@ -135,8 +135,8 @@ export function LayerPanel({
               aria-pressed={layer.locked}
               aria-label={
                 layer.locked
-                  ? t(`解锁图层 ${layer.label}`, `Unlock layer ${layer.name}`)
-                  : t(`锁定图层 ${layer.label}`, `Lock layer ${layer.name}`)
+                  ? t(`解锁图层 ${layer.label}`, `Unlock layer ${layer.label}`)
+                  : t(`锁定图层 ${layer.label}`, `Lock layer ${layer.label}`)
               }
               title={
                 layer.locked

@@ -8,6 +8,11 @@ import {
   type CadSerializedColor,
   type CadStyle,
 } from '../index'
+import {
+  entityCountLabel,
+  formatDemoMessage,
+  type DemoMessage,
+} from './feedbackText'
 
 export const FIT_PADDING = 50
 
@@ -32,7 +37,7 @@ export type StylePresetId = 'neon' | 'blueprint' | 'contrast'
 export interface TransformTarget {
   layerId: string
   id: string
-  label: string
+  label: DemoMessage
   entity: CadEntity
 }
 
@@ -52,7 +57,7 @@ export interface StylePalette {
 
 export interface StylePreset {
   id: StylePresetId
-  label: string
+  label: DemoMessage
   palette: Record<string, StylePalette> | null
 }
 
@@ -75,10 +80,10 @@ export const entityClassNames: Record<CadEntityType, string> = {
 }
 
 export const stylePresets: readonly StylePreset[] = [
-  { id: 'neon', label: '工程图', palette: null },
+  { id: 'neon', label: ['工程图', 'Engineering'], palette: null },
   {
     id: 'blueprint',
-    label: '蓝图',
+    label: ['蓝图', 'Blueprint'],
     palette: {
       frame: { stroke: '#537597', fill: '' },
       flange: {
@@ -96,7 +101,7 @@ export const stylePresets: readonly StylePreset[] = [
   },
   {
     id: 'contrast',
-    label: '高对比',
+    label: ['高对比', 'High contrast'],
     palette: {
       frame: { stroke: '#283548', fill: '' },
       flange: {
@@ -124,22 +129,46 @@ export function formatSigned(value: number): string {
   return `${rounded >= 0 ? '+' : ''}${rounded.toFixed(1)}`
 }
 
-export function demoLayerLabel(layerName: string): string {
-  return demoLayers.find((layer) => layer.id === layerName)?.label ?? layerName
+const englishLayerDetails: Readonly<
+  Record<string, readonly [label: string, meta: string]>
+> = {
+  frame: ['Drawing frame', 'Polyline ×2 · Double-line border'],
+  flange: ['Flange body', 'Circle ×9 · Outer circles, bore, and bolt holes'],
+  annotations: [
+    'Centerlines and dimensions',
+    'Line ×2 · Dimension ×3 · Linear / Aligned / Angular',
+  ],
+  profile: ['Stepped profile', 'Polyline · Closed stepped section'],
+  ellipse: ['Rotated ellipse', 'Ellipse · Rotated 28°'],
+  arcs: ['Concentric arcs', 'Arc ×2 · 140° counterclockwise'],
+  mtext: ['Multiline text', 'MText · Multiline Chinese text'],
+  spline: ['Splines', 'Spline ×2 · Open / Closed samples'],
+  blocks: ['Block instances', ''],
+}
+
+export function demoLayerLabel(layerName: string): DemoMessage {
+  const layer = demoLayers.find((layer) => layer.id === layerName)
+  if (!layer) return [layerName, layerName]
+  return [layer.label, englishLayerDetails[layerName]?.[0] ?? layerName]
 }
 
 export function layerMetaText(
   layerName: string,
   entityCount: number,
   blockInstanceCount: number,
-): string {
+): DemoMessage {
   if (layerName === 'blocks') {
-    return `Block ×${blockInstanceCount} · 插入 / 分解`
+    return [
+      `Block ×${blockInstanceCount} · 插入 / 分解`,
+      `Block ×${blockInstanceCount} · Insert / Explode`,
+    ]
   }
-  return (
-    demoLayers.find((layer) => layer.id === layerName)?.meta ??
-    `${entityCount} 个图元`
-  )
+  const layer = demoLayers.find((layer) => layer.id === layerName)
+  return [
+    layer?.meta ?? `${entityCount} 个图元`,
+    (layer && englishLayerDetails[layerName]?.[1]) ??
+      entityCountLabel(entityCount),
+  ]
 }
 
 export function isDisplayedLayer(
@@ -153,15 +182,28 @@ export function isDisplayedLayer(
   )
 }
 
-export function getEntityLabel(entity: CadEntity, fallback: string): string {
+export function getEntityLabel(
+  entity: CadEntity,
+  fallback: DemoMessage,
+): DemoMessage {
   const name = entity.properties?.name
-  if (typeof name === 'string' && name.trim() !== '') return name
-  if (entity.blockName) return `${entity.blockName} · 块成员`
+  if (typeof name === 'string' && name.trim() !== '') return [name, name]
+  if (entity.blockName) {
+    return [
+      `${entity.blockName} · 块成员`,
+      `${entity.blockName} · Block member`,
+    ]
+  }
   return fallback
 }
 
-export function entityStatus(entity: CadEntity, detail: string): string {
-  return `${entityClassNames[entity.type]} · ${detail}`
+export function entityStatus(
+  entity: CadEntity,
+  detail: DemoMessage,
+): DemoMessage {
+  return formatDemoMessage(
+    (t) => `${entityClassNames[entity.type]} · ${t(...detail)}`,
+  )
 }
 
 export function createRegistry(): TargetRegistry {

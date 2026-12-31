@@ -6,11 +6,31 @@
 }
 
 .perf-topbar {
+  gap: 12px 20px;
   background: rgba(7, 12, 18, 0.68);
 }
 
 .perf-nav {
   gap: 15px;
+  margin-inline-start: auto;
+}
+
+.perf-locale {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+}
+
+.perf-locale select {
+  min-block-size: 32px;
+  padding-inline: 8px;
+  border: 1px solid var(--hairline);
+  border-radius: 8px;
+  background: #101d2a;
+  color: #e7f0f9;
+  color-scheme: dark;
+  font: inherit;
 }
 
 .perf-nav .toplink.is-current {
@@ -54,6 +74,12 @@
 
 .perf-hero .eyebrow {
   margin-bottom: 10px;
+}
+
+.perf-hero .eyebrow [data-copy] {
+  width: auto;
+  height: auto;
+  background: none;
 }
 
 .perf-hero h1 {
@@ -350,11 +376,22 @@
 }
 
 .perf-stage-head .drawing-chip i {
+  flex: none;
   width: 5px;
   height: 5px;
   border-radius: 50%;
   background: #55d6ff;
   box-shadow: 0 0 8px #55d6ff;
+}
+
+.perf-stage-head .drawing-chip [data-copy] {
+  width: auto;
+  height: auto;
+  overflow: hidden;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+  text-overflow: ellipsis;
 }
 
 .perf-stage-count {
@@ -366,7 +403,7 @@
   white-space: nowrap;
 }
 
-.perf-stage-count span {
+.perf-stage-count #stage-count {
   color: #b3edff;
 }
 
@@ -712,13 +749,18 @@
   }
 }
 
-@media (max-width: 600px) {
-  .perf-home-link {
-    display: none;
+@media (max-width: 700px) {
+  .perf-topbar {
+    flex-wrap: wrap;
+    height: auto;
+    min-height: 58px;
+    padding-block: 10px;
   }
 
   .perf-nav {
-    gap: 7px;
+    flex-wrap: wrap;
+    gap: 2px 7px;
+    margin-inline-start: 0;
   }
 }
 
@@ -862,12 +904,6 @@
 
   .perf-card {
     padding: 13px 14px;
-  }
-}
-
-@media (max-width: 420px) {
-  .perf-nav .toplink.is-current {
-    display: none;
   }
 }
 

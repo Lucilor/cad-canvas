@@ -41,7 +41,9 @@ export function DataPanel({
     >
       <div className={`${sectionHead} mb-1.5`}>
         <div>
-          <p className={sectionKicker}>PORTABLE DOCUMENT</p>
+          <p className={sectionKicker}>
+            {t('可移植文档', 'PORTABLE DOCUMENT')}
+          </p>
           <h2 id="data-heading" className={sectionHeading}>
             {t('数据与图片', 'Data and images')}
           </h2>
@@ -117,9 +119,7 @@ export function DataPanel({
         data-state={feedback.state}
         className={`mx-0.5 mt-1.25 mb-0 text-[10px] leading-[1.45] wrap-anywhere ${feedbackTone[feedback.state]}`}
       >
-        {feedback.state === 'idle'
-          ? t(feedback.message, 'No import or export yet')
-          : feedback.message}
+        {feedback.message}
       </p>
     </section>
   )

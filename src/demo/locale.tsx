@@ -1,17 +1,6 @@
 import { createContext, useContext } from 'react'
 import type { CadWorkbenchLocale } from '../index'
-
-export const demoLocaleStorageKey = 'cadcanvas:demo-locale:v1'
-export const defaultDemoLocale: CadWorkbenchLocale = 'zh-CN'
-
-export function readDemoLocale(): CadWorkbenchLocale {
-  try {
-    if (window.localStorage.getItem(demoLocaleStorageKey) === 'en') return 'en'
-  } catch {
-    // Browser storage can be unavailable.
-  }
-  return defaultDemoLocale
-}
+import { defaultDemoLocale } from './localePreference'
 
 export const DemoLocaleContext =
   createContext<CadWorkbenchLocale>(defaultDemoLocale)

@@ -29,6 +29,10 @@ const server = Bun.serve({
       const url = new URL(request.url)
       let pathname = decodeURIComponent(url.pathname)
       if (pathname === '/perf') pathname = '/perf.html'
+      if (/^\/wiki(?:\/(?:en|zh-CN))?$/.test(pathname)) {
+        url.pathname += '/'
+        return Response.redirect(url.href, 308)
+      }
       if (pathname.endsWith('/')) pathname += 'index.html'
 
       const filePath = join(root, pathname)

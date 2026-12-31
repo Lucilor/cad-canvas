@@ -44,7 +44,7 @@ export function OrganizationPanel({
     >
       <div className={`${sectionHead} mb-1.5`}>
         <div>
-          <p className={sectionKicker}>SELECTION &amp; BLOCKS</p>
+          <p className={sectionKicker}>{t('选择与块', 'SELECTION & BLOCKS')}</p>
           <h2 id="organization-heading" className={sectionHeading}>
             {t('框选与块', 'Selection and blocks')}
           </h2>

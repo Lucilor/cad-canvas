@@ -1,5 +1,6 @@
 import indexHtml from '../index.html'
 import perfHtml from '../perf.html'
+import { buildWikiAssets, renderWikiPage, wikiRoutes } from './wiki'
 
 function readPort(): number {
   const raw = process.env.PORT
@@ -12,6 +13,7 @@ function readPort(): number {
   return port
 }
 
+const wikiAssets = await buildWikiAssets()
 const server = Bun.serve({
   port: readPort(),
   development: true,
@@ -20,6 +22,25 @@ const server = Bun.serve({
     '/index.html': indexHtml,
     '/perf': perfHtml,
     '/perf.html': perfHtml,
+    ...Object.fromEntries(
+      wikiRoutes.flatMap(({ route, locale, automatic }) => [
+        [
+          route,
+          async () =>
+            new Response(await renderWikiPage(locale, automatic), {
+              headers: { 'content-type': 'text/html; charset=utf-8' },
+            }),
+        ],
+        [route.slice(0, -1), () => Response.redirect(route, 308)],
+        [`${route}index.html`, () => Response.redirect(route, 308)],
+      ]),
+    ),
+    ...Object.fromEntries(
+      wikiAssets.map(({ name, data }) => [
+        `/wiki/assets/${name}`,
+        () => new Response(data, { headers: { 'content-type': data.type } }),
+      ]),
+    ),
   },
   fetch() {
     return new Response('Not Found', { status: 404 })
@@ -28,3 +49,4 @@ const server = Bun.serve({
 
 console.log(`CadCanvas demo:  ${server.url}`)
 console.log(`CadCanvas stress: ${new URL('/perf.html', server.url)}`)
+console.log(`CadCanvas wiki:   ${new URL('/wiki/', server.url)}`)

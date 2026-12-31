@@ -4,13 +4,13 @@ import { TopBar } from './TopBar'
 import { Sidebar, type InspectorPanel } from './Sidebar'
 import { Stage } from './Stage'
 import { ContextMenu } from './ContextMenu'
+import { DemoLocaleContext, demoText } from './locale'
 import {
-  defaultDemoLocale,
-  DemoLocaleContext,
   demoLocaleStorageKey,
-  demoText,
   readDemoLocale,
-} from './locale'
+  resetDemoLocale,
+  saveDemoLocale,
+} from './localePreference'
 import {
   defaultWorkbenchModules,
   readWorkbenchModules,
@@ -39,7 +39,7 @@ export function App() {
   )
   const resetDemoPreferences = useCallback(() => {
     setModules(defaultWorkbenchModules)
-    setLocale(defaultDemoLocale)
+    setLocale(resetDemoLocale())
     setTheme(defaultWorkbenchTheme)
   }, [])
   const demo = useCadDemo(
@@ -62,12 +62,37 @@ export function App() {
 
   useEffect(() => {
     document.documentElement.lang = locale
-    try {
-      window.localStorage.setItem(demoLocaleStorageKey, locale)
-    } catch {
-      // A storage error does not prevent live switching.
-    }
+    document.title = demoText(
+      locale,
+      'CAD 绘图工作台 · CadCanvas',
+      'CAD drafting workspace · CadCanvas',
+    )
+    document
+      .querySelector('meta[name="description"]')
+      ?.setAttribute(
+        'content',
+        demoText(
+          locale,
+          '基于 Leafer UI 的 TypeScript CAD 实体渲染器。',
+          'A TypeScript CAD entity renderer built on Leafer UI.',
+        ),
+      )
   }, [locale])
+
+  useEffect(() => {
+    const refresh = () => setLocale(readDemoLocale())
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === demoLocaleStorageKey || event.key === null) refresh()
+    }
+    window.addEventListener('pageshow', refresh)
+    window.addEventListener('languagechange', refresh)
+    window.addEventListener('storage', onStorage)
+    return () => {
+      window.removeEventListener('pageshow', refresh)
+      window.removeEventListener('languagechange', refresh)
+      window.removeEventListener('storage', onStorage)
+    }
+  }, [])
 
   useEffect(() => {
     try {
@@ -93,7 +118,10 @@ export function App() {
         <TopBar
           modules={modules}
           locale={locale}
-          onSetLocale={setLocale}
+          onSetLocale={(nextLocale) => {
+            saveDemoLocale(nextLocale)
+            setLocale(nextLocale)
+          }}
           theme={theme}
           onSetTheme={setTheme}
           onSetModule={setModule}

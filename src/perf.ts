@@ -11,6 +11,18 @@ import type {
   CadViewport,
 } from './cad/types'
 import {
+  demoLocaleStorageKey,
+  readDemoLocale,
+  saveDemoLocale,
+  type DemoLocale,
+} from './demo/localePreference'
+import {
+  perfCopy,
+  type PerfAction,
+  type PerfBatchKey,
+  type PerfCopyTextKey,
+} from './perf-copy'
+import {
   PERF_BATCH_SIZE,
   PERF_MAX_BATCH_SIZE,
   PERF_MIN_BATCH_SIZE,
@@ -21,7 +33,6 @@ import {
 } from './perf-data'
 import { installCadWebAwesomeTheme } from './webAwesomeTheme'
 
-const DEFAULT_BATCH_LABEL = PERF_BATCH_SIZE.toLocaleString('en-US')
 const PRESET_BATCH_COUNTS = [1_000, 5_000, 10_000, 25_000, 50_000] as const
 const INITIAL_VIEWPORT: CadViewport = {
   center: [
@@ -31,19 +42,16 @@ const INITIAL_VIEWPORT: CadViewport = {
   zoom: 0.5,
 }
 
-type PerfAction = 'add' | 'remove' | 'clear'
-type PerfBatchKey = 'add' | 'remove'
-
 const INTERACTIONS = [
-  { key: 'hover', label: '悬停' },
-  { key: 'click', label: '单击' },
-  { key: 'doubleClick', label: '双击' },
-  { key: 'drag', label: '拖动' },
-  { key: 'boxSelect', label: '框选' },
-  { key: 'contextMenu', label: '右键' },
+  'hover',
+  'click',
+  'doubleClick',
+  'drag',
+  'boxSelect',
+  'contextMenu',
 ] as const
 
-type PerfInteractionKey = (typeof INTERACTIONS)[number]['key']
+type PerfInteractionKey = (typeof INTERACTIONS)[number]
 type PerfInteractionState = Record<PerfInteractionKey, boolean>
 
 const DEFAULT_INTERACTION: PerfInteractionState = {
@@ -55,14 +63,10 @@ const DEFAULT_INTERACTION: PerfInteractionState = {
   contextMenu: false,
 }
 
-function formatCount(value: number): string {
-  return value.toLocaleString('en-US')
-}
-
 function isPerfInteractionKey(
   value: string | undefined,
 ): value is PerfInteractionKey {
-  return INTERACTIONS.some(({ key }) => key === value)
+  return INTERACTIONS.some((key) => key === value)
 }
 
 const icons = {
@@ -79,58 +83,69 @@ const icons = {
     '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 11.5 11.5 4.5M6 4.5h5.5V10"/></svg>',
 } as const
 
-const root = document.querySelector<HTMLDivElement>('#perf-app')
-if (!root) throw new Error('Missing #perf-app root element')
+function getElement<K extends keyof HTMLElementTagNameMap>(
+  id: string,
+  tag: K,
+): HTMLElementTagNameMap[K] {
+  const element = document.getElementById(id)
+  if (element?.localName !== tag) throw new Error(`Missing ${tag}#${id}`)
+  return element as HTMLElementTagNameMap[K]
+}
+
+const root = getElement('perf-app', 'div')
 root.classList.add('wa-dark')
 installCadWebAwesomeTheme(root)
 
 root.innerHTML = `
   <div class="app-shell perf-shell">
     <header class="topbar perf-topbar">
-      <a class="brand" href="/" aria-label="CadCanvas 演示页">
+      <a class="brand" href="./index.html" data-copy-label="brandLabel">
         <span class="brand-mark">${icons.brand}</span>
         <span class="brand-name">Cad<span>Canvas</span></span>
-        <span class="brand-badge">Stress Lab</span>
+        <span class="brand-badge" data-copy="brandBadge"></span>
       </a>
-      <nav class="topnav perf-nav" aria-label="页面导航">
-        <a class="toplink perf-home-link" href="/">演示页</a>
-        <a class="toplink is-current" href="/perf.html" aria-current="page">性能测试</a>
+      <nav class="topnav perf-nav" data-copy-label="navigation">
+        <a class="toplink" href="./index.html" data-copy="demoLink"></a>
+        <a class="toplink is-current" href="./perf.html" aria-current="page" data-copy="performanceLink"></a>
+        <a class="toplink" href="./wiki/" data-copy="wikiLink"></a>
         <a
           class="toplink perf-external"
           href="https://www.leaferjs.com/"
           target="_blank"
           rel="noreferrer"
         >
-          Leafer 官网 ${icons.arrow}
+          <span data-copy="leaferLink"></span> ${icons.arrow}
         </a>
       </nav>
+      <div class="perf-locale">
+        <label for="perf-locale" data-copy="language"></label>
+        <select id="perf-locale">
+          <option lang="en" value="en">English</option>
+          <option lang="zh-CN" value="zh-CN">简体中文</option>
+        </select>
+      </div>
     </header>
 
     <main class="perf-main">
       <section class="perf-hero" aria-labelledby="perf-title">
         <div>
-          <p class="eyebrow"><span aria-hidden="true"></span>CAD STRESS LAB / CUSTOM BATCH</p>
-          <h1 id="perf-title">海量实体，<br class="perf-title-break" /><em>一键压测。</em></h1>
+          <p class="eyebrow"><span aria-hidden="true"></span><span data-copy="eyebrow"></span></p>
+          <h1 id="perf-title"><span data-copy="heading"></span><br class="perf-title-break" /> <em data-copy="headingAccent"></em></h1>
         </div>
         <div class="perf-hero-copy">
-          <p>
-            CadCanvas 用 Leafer UI 绘制 CAD 实体。自定义每次新增或移除的批量数量，
-            实时查看校验、克隆与渲染耗时。
-          </p>
-          <p>
-            画布默认关闭实体拾取，仅保留平移与缩放；按需开启悬停、点击、拖动与框选。
-          </p>
+          <p data-copy="intro"></p>
+          <p data-copy="introInteractions"></p>
         </div>
       </section>
 
-      <section class="perf-controls" aria-label="性能测试操作">
+      <section class="perf-controls" data-copy-label="controls">
         <div class="perf-controls-top">
           <div class="perf-actions">
             <wa-button id="add-batch" class="perf-button" variant="brand" appearance="filled-outlined">
               <span slot="start" class="perf-button-icon">${icons.plus}</span>
               <span class="perf-button-copy">
-                <strong>随机新增 <span data-add-count>${DEFAULT_BATCH_LABEL}</span></strong>
-                <small>五种实体 · 随机几何与颜色</small>
+                <strong id="add-action-label"></strong>
+                <small data-copy="addDescription"></small>
               </span>
             </wa-button>
             <wa-button
@@ -142,29 +157,29 @@ root.innerHTML = `
             >
               <span slot="start" class="perf-button-icon">${icons.minus}</span>
               <span class="perf-button-copy">
-                <strong>随机删除 <span data-remove-count>${DEFAULT_BATCH_LABEL}</span></strong>
-                <small>从当前实体中无放回抽样</small>
+                <strong id="remove-action-label"></strong>
+                <small data-copy="removeDescription"></small>
               </span>
             </wa-button>
             <wa-button id="clear-scene" class="perf-button perf-button--ghost" appearance="outlined" disabled>
               <span slot="start" class="perf-button-icon">${icons.clear}</span>
-              <span>清空</span>
+              <span data-copy="clear"></span>
             </wa-button>
           </div>
           <div class="perf-progress" aria-live="polite">
-            <span>BATCH <strong id="batch-count">000</strong></span>
+            <span><span data-copy="batch"></span> <strong id="batch-count">000</strong></span>
             <i aria-hidden="true"></i>
-            <span id="control-note">准备就绪</span>
+            <span id="control-note"></span>
           </div>
         </div>
 
         <div class="perf-options">
           <div class="perf-option-group perf-quantities" role="group" aria-labelledby="quantity-caption">
-            <span class="perf-option-caption" id="quantity-caption">每次数量</span>
+            <span class="perf-option-caption" id="quantity-caption" data-copy="quantityCaption"></span>
             <wa-input
                 class="perf-number"
                 id="add-count"
-                label="每次新增个数"
+                 data-copy-input="addInput"
                 type="number"
                 size="s"
                 min="${PERF_MIN_BATCH_SIZE}"
@@ -175,11 +190,11 @@ root.innerHTML = `
                 autocomplete="off"
                 aria-describedby="quantity-hint"
                 without-spin-buttons
-              ><span slot="start" aria-hidden="true">新增</span></wa-input>
+               ><span slot="start" aria-hidden="true" data-copy="add"></span></wa-input>
             <wa-input
                 class="perf-number"
                 id="remove-count"
-                label="每次删除个数"
+                 data-copy-input="removeInput"
                 type="number"
                 size="s"
                 min="${PERF_MIN_BATCH_SIZE}"
@@ -190,17 +205,15 @@ root.innerHTML = `
                 autocomplete="off"
                 aria-describedby="quantity-hint"
                 without-spin-buttons
-              ><span slot="start" aria-hidden="true">删除</span></wa-input>
-            <div class="perf-presets" role="group" aria-label="快捷数量">
+               ><span slot="start" aria-hidden="true" data-copy="remove"></span></wa-input>
+            <div class="perf-presets" role="group" data-copy-label="presets">
               ${PRESET_BATCH_COUNTS.map(
                 (count) => `<wa-button
                   class="perf-preset"
                   appearance="plain"
                   size="xs"
                   data-batch-preset="${count}"
-                  aria-label="同时将新增和删除个数设为 ${formatCount(count)}"
                   aria-pressed="false"
-                  title="新增和删除都设为 ${formatCount(count)}"
                 >${count / 1_000}k</wa-button>`,
               ).join('')}
             </div>
@@ -209,83 +222,82 @@ root.innerHTML = `
 
           <div class="perf-option-group perf-interactions" role="group" aria-labelledby="interaction-caption">
             <span class="perf-option-caption" id="interaction-caption">
-              实体交互 <small id="interaction-summary">全关</small>
+              <span data-copy="interactionCaption"></span><small id="interaction-summary"></small>
             </span>
             ${INTERACTIONS.map(
-              ({ key, label }) =>
-                `<wa-switch class="perf-switch" size="s" data-interaction="${key}">${label}</wa-switch>`,
+              (key) =>
+                `<wa-switch class="perf-switch" size="s" data-interaction="${key}" data-copy="${key}"></wa-switch>`,
             ).join('')}
             <wa-button
               id="clear-interactions"
               class="perf-clear-interactions"
               appearance="outlined"
               size="xs"
-              aria-label="关闭全部实体交互"
-              title="关闭全部实体交互"
+              data-copy="clearInteractions"
               disabled
-            >全关</wa-button>
+            ></wa-button>
           </div>
         </div>
       </section>
 
       <section class="perf-grid">
-        <div id="perf-stage" class="perf-stage" role="region" aria-label="性能测试画布">
+        <div id="perf-stage" class="perf-stage" role="region" data-copy-label="canvasLabel">
           <div class="perf-stage-head">
-            <span class="drawing-chip"><i aria-hidden="true"></i>PERF / RANDOM SCENE</span>
-            <span class="perf-stage-count"><span id="stage-count">0</span> ENTITIES</span>
+            <span class="drawing-chip"><i aria-hidden="true"></i><span data-copy="stageChip"></span></span>
+            <span class="perf-stage-count"><span id="stage-count">0</span> <span data-copy="entities"></span></span>
           </div>
           <div id="perf-canvas" class="perf-canvas"></div>
           <div id="empty-state" class="perf-empty">
             <span class="perf-empty-mark">${icons.target}</span>
-            <strong>空场景</strong>
-            <p>点击「随机新增 <span data-add-count>${DEFAULT_BATCH_LABEL}</span>」开始压测</p>
+            <strong data-copy="empty"></strong>
+            <p id="empty-hint"></p>
           </div>
           <div class="perf-stage-foot">
-            <span>滚轮缩放 · 中键拖动平移</span>
+            <span data-copy="stageHint"></span>
             <span class="zoom-readout"><i aria-hidden="true"></i><span id="perf-zoom">50%</span></span>
           </div>
         </div>
 
-        <aside class="perf-side" aria-label="性能统计">
+        <aside class="perf-side" data-copy-label="metricsLabel">
           <dl class="perf-metrics">
             <div>
-              <dt>实体总数</dt>
+              <dt data-copy="metricCount"></dt>
               <dd id="metric-count">0</dd>
             </div>
             <div>
-              <dt>操作次数</dt>
+              <dt data-copy="metricActions"></dt>
               <dd id="metric-actions">0</dd>
             </div>
             <div>
-              <dt>上次渲染</dt>
+              <dt data-copy="metricRender"></dt>
               <dd><span id="metric-render">—</span><small>ms</small></dd>
             </div>
             <div>
-              <dt>随机生成 / 采样</dt>
+              <dt data-copy="metricPrepare"></dt>
               <dd><span id="metric-prepare">—</span><small>ms</small></dd>
             </div>
           </dl>
 
           <section class="perf-card perf-run" aria-labelledby="run-title">
             <header>
-              <h2 id="run-title">最近一次操作</h2>
-              <wa-badge id="run-badge" pill>待运行</wa-badge>
+              <h2 id="run-title" data-copy="runTitle"></h2>
+              <wa-badge id="run-badge" pill></wa-badge>
             </header>
             <dl>
               <div>
-                <dt>动作</dt>
+                <dt data-copy="runAction"></dt>
                 <dd id="run-action">—</dd>
               </div>
               <div>
-                <dt>Canvas.render()</dt>
+                <dt>CadCanvas.render()</dt>
                 <dd id="run-render">—</dd>
               </div>
               <div>
-                <dt>端到端耗时</dt>
+                <dt data-copy="runTotal"></dt>
                 <dd id="run-total">—</dd>
               </div>
               <div>
-                <dt>已用 JS 堆</dt>
+                <dt data-copy="runMemory"></dt>
                 <dd id="run-memory">—</dd>
               </div>
             </dl>
@@ -293,14 +305,14 @@ root.innerHTML = `
 
           <section class="perf-card perf-notes" aria-labelledby="notes-title">
             <header>
-              <h2 id="notes-title">测试口径</h2>
-              <span>INFO</span>
+              <h2 id="notes-title" data-copy="notesTitle"></h2>
+              <span data-copy="info"></span>
             </header>
             <ul>
-              <li>每批随机生成 <span data-add-count>${DEFAULT_BATCH_LABEL}</span> 个实体，覆盖 Line、Polyline、Circle、Arc、Ellipse 五种类型。</li>
-              <li>删除会从当前实体中无放回随机抽取 <span data-remove-count>${DEFAULT_BATCH_LABEL}</span> 个；当前数量不足时删除按钮禁用。</li>
-              <li>交互默认全部关闭；开启悬停、单击、双击、拖动、框选或右键后，指针命中与状态重绘不计入 <code>CadCanvas.render()</code> 的纯渲染计时。</li>
-              <li>渲染耗时仅统计 <code>CadCanvas.render()</code>；生成/采样与端到端耗时另列。数量支持 1–50,000 的整数，首次新增自动适配视图。</li>
+              <li id="notes-add"></li>
+              <li id="notes-remove"></li>
+              <li id="notes-interaction"></li>
+              <li id="notes-timing"></li>
             </ul>
           </section>
         </aside>
@@ -309,21 +321,16 @@ root.innerHTML = `
   </div>
 `
 
-function getElement<K extends keyof HTMLElementTagNameMap>(
-  id: string,
-  tag: K,
-): HTMLElementTagNameMap[K] {
-  const element = document.getElementById(id)
-  if (element?.localName !== tag) throw new Error(`Missing ${tag}#${id}`)
-  return element as HTMLElementTagNameMap[K]
-}
-
 const canvasHost = getElement('perf-canvas', 'div')
 const stageHost = getElement('perf-stage', 'div')
 const addButton = getElement('add-batch', 'wa-button')
 const deleteButton = getElement('delete-batch', 'wa-button')
 const clearButton = getElement('clear-scene', 'wa-button')
+const addActionLabel = getElement('add-action-label', 'strong')
+const removeActionLabel = getElement('remove-action-label', 'strong')
+const localeInput = getElement('perf-locale', 'select')
 const emptyState = getElement('empty-state', 'div')
+const emptyHint = getElement('empty-hint', 'p')
 const aggregateBatch = getElement('batch-count', 'strong')
 const controlNote = getElement('control-note', 'span')
 const stageCount = getElement('stage-count', 'span')
@@ -342,6 +349,10 @@ const removeCountInput = getElement('remove-count', 'wa-input')
 const quantityHint = getElement('quantity-hint', 'span')
 const interactionSummary = getElement('interaction-summary', 'small')
 const clearInteractionsButton = getElement('clear-interactions', 'wa-button')
+const notesAdd = getElement('notes-add', 'li')
+const notesRemove = getElement('notes-remove', 'li')
+const notesInteraction = getElement('notes-interaction', 'li')
+const notesTiming = getElement('notes-timing', 'li')
 const presetButtons = Array.from(
   root.querySelectorAll<HTMLElementTagNameMap['wa-button']>(
     '[data-batch-preset]',
@@ -377,7 +388,27 @@ let nextEntityIndex = 0
 let actionCount = 0
 let busy = false
 let hasFitted = false
-let statusMessage = '准备就绪'
+let locale: DemoLocale = readDemoLocale()
+let copy = perfCopy[locale]
+
+type PerfStatus =
+  | { kind: 'ready' }
+  | { kind: 'running' | 'complete'; action: PerfAction; count: number }
+  | { kind: 'preset'; count: number }
+  | { kind: 'failed'; details: string }
+
+interface PerfResult {
+  action: PerfAction
+  batchCount: number
+  renderMs: number
+  prepareMs: number
+  totalMs: number
+  memoryMb: number | null
+}
+
+let status: PerfStatus = { kind: 'ready' }
+let lastResult: PerfResult | null = null
+const initialMemoryMb = getMemoryMb()
 const batchSizes: Record<PerfBatchKey, number> = {
   add: PERF_BATCH_SIZE,
   remove: PERF_BATCH_SIZE,
@@ -400,8 +431,66 @@ function getMemoryMb(): number | null {
 
 function formatMs(value: number | null): string {
   if (value === null || !Number.isFinite(value)) return '—'
-  if (value >= 100) return Math.round(value).toLocaleString('en-US')
-  return value.toFixed(1)
+  if (value >= 100) return formatCount(Math.round(value))
+  return formatDecimal(value)
+}
+
+function formatDecimal(value: number): string {
+  return value.toLocaleString(locale, {
+    minimumFractionDigits: 1,
+    maximumFractionDigits: 1,
+  })
+}
+
+function formatCount(value: number): string {
+  return value.toLocaleString(locale)
+}
+
+function updateLocalizedCopy(): void {
+  document.documentElement.lang = locale
+  document.title = copy.pageTitle
+  document
+    .querySelector('meta[name="description"]')
+    ?.setAttribute('content', copy.description)
+  localeInput.value = locale
+
+  for (const element of root.querySelectorAll<HTMLElement>('[data-copy]')) {
+    element.textContent = copy[element.dataset.copy as PerfCopyTextKey]
+  }
+  for (const element of root.querySelectorAll<HTMLElement>(
+    '[data-copy-label]',
+  )) {
+    element.setAttribute(
+      'aria-label',
+      copy[element.dataset.copyLabel as PerfCopyTextKey],
+    )
+  }
+  for (const element of root.querySelectorAll<HTMLElement>(
+    '[data-copy-input]',
+  )) {
+    element.setAttribute(
+      'label',
+      copy[element.dataset.copyInput as PerfCopyTextKey],
+    )
+  }
+  // These two strings are fixed translations containing only trusted <code> markup.
+  notesInteraction.innerHTML = copy.notesInteraction
+  notesTiming.innerHTML = copy.notesTiming(
+    formatCount(PERF_MIN_BATCH_SIZE),
+    formatCount(PERF_MAX_BATCH_SIZE),
+  )
+}
+
+function updateLocale(nextLocale: DemoLocale): void {
+  locale = nextLocale
+  copy = perfCopy[locale]
+  updateLocalizedCopy()
+  updateCounters()
+  updateQuantityUi()
+  updateInteractionUi()
+  updateControls()
+  updateZoom()
+  updateResult()
 }
 
 function updateCounters(): void {
@@ -414,28 +503,43 @@ function updateCounters(): void {
   emptyState.hidden = currentCount > 0
 }
 
-function updateQuantityLabels(): void {
+function updateQuantityUi(): void {
   const addLabel = formatCount(batchSizes.add)
   const removeLabel = formatCount(batchSizes.remove)
-  document
-    .querySelectorAll<HTMLElement>('[data-add-count]')
-    .forEach((element) => {
-      element.textContent = addLabel
-    })
-  document
-    .querySelectorAll<HTMLElement>('[data-remove-count]')
-    .forEach((element) => {
-      element.textContent = removeLabel
-    })
+  const addAction = copy.action('add', addLabel)
+  addActionLabel.textContent = addAction
+  removeActionLabel.textContent = copy.action('remove', removeLabel)
+  emptyHint.textContent = copy.emptyHint(addAction)
+  notesAdd.textContent = copy.notesAdd(addLabel)
+  notesRemove.textContent = copy.notesRemove(removeLabel)
+
   const bothValid = invalidBatchKeys.size === 0
   for (const button of presetButtons) {
     const preset = Number(button.dataset.batchPreset)
+    const label = copy.presetLabel(`${preset / 1_000}k`, formatCount(preset))
     const pressed =
       bothValid && batchSizes.add === preset && batchSizes.remove === preset
+    button.setAttribute('aria-label', label)
+    button.title = label
     button.setAttribute('aria-pressed', String(pressed))
     button.appearance = pressed ? 'filled' : 'plain'
     button.variant = pressed ? 'brand' : 'neutral'
   }
+
+  const invalidKey = invalidBatchKeys.has('add')
+    ? 'add'
+    : invalidBatchKeys.has('remove')
+      ? 'remove'
+      : null
+  quantityHint.hidden = invalidKey === null
+  quantityHint.textContent =
+    invalidKey === null
+      ? ''
+      : copy.invalidQuantity(
+          invalidKey,
+          formatCount(PERF_MIN_BATCH_SIZE),
+          formatCount(PERF_MAX_BATCH_SIZE),
+        )
 }
 
 function refreshBatchSizes(): void {
@@ -453,19 +557,7 @@ function refreshBatchSizes(): void {
       input.removeAttribute('aria-invalid')
     }
   }
-  const invalidKey = invalidBatchKeys.has('add')
-    ? 'add'
-    : invalidBatchKeys.has('remove')
-      ? 'remove'
-      : null
-  if (invalidKey === null) {
-    quantityHint.hidden = true
-    quantityHint.textContent = ''
-  } else {
-    quantityHint.hidden = false
-    quantityHint.textContent = `${invalidKey === 'add' ? '新增' : '删除'}个数需为 1–${formatCount(PERF_MAX_BATCH_SIZE)} 的整数`
-  }
-  updateQuantityLabels()
+  updateQuantityUi()
   updateControls()
 }
 
@@ -474,25 +566,38 @@ function updateInteractionUi(): void {
     const key = input.dataset.interaction
     if (isPerfInteractionKey(key)) input.checked = interactionState[key]
   }
-  const activeLabels = INTERACTIONS.filter(
-    ({ key }) => interactionState[key],
-  ).map(({ label }) => label)
+  const activeKeys = INTERACTIONS.filter((key) => interactionState[key])
   interactionSummary.textContent =
-    activeLabels.length === 0
-      ? '全关'
-      : activeLabels.length === INTERACTIONS.length
-        ? '全开'
-        : `${activeLabels.length} 项开启`
-  clearInteractionsButton.disabled = activeLabels.length === 0
-  stageHost.classList.toggle('is-interactive', activeLabels.length > 0)
+    activeKeys.length === 0
+      ? copy.interactionsOff
+      : activeKeys.length === INTERACTIONS.length
+        ? copy.interactionsOn
+        : copy.activeInteractions(formatCount(activeKeys.length))
+  clearInteractionsButton.disabled = activeKeys.length === 0
+  stageHost.classList.toggle('is-interactive', activeKeys.length > 0)
   stageHost.dataset.interactions =
-    activeLabels.length === 0 ? 'none' : activeLabels.join('、')
+    activeKeys.length === 0 ? 'none' : activeKeys.join(',')
 }
 
 function applyCanvasInteractions(): void {
   const options: CadInteractionOptions = { ...interactionState }
   canvas.setInteractionOptions(options)
   updateInteractionUi()
+}
+
+function getStatusText(): string {
+  switch (status.kind) {
+    case 'ready':
+      return copy.ready
+    case 'preset':
+      return copy.presetApplied(formatCount(status.count))
+    case 'running':
+      return copy.running(status.action, formatCount(status.count))
+    case 'complete':
+      return copy.complete(status.action, formatCount(status.count))
+    case 'failed':
+      return copy.failed(status.details)
+  }
 }
 
 function updateControls(): void {
@@ -503,54 +608,32 @@ function updateControls(): void {
     currentCount === 0 ||
     currentCount < batchSizes.remove
   clearButton.disabled = busy || currentCount === 0
-  controlNote.textContent = statusMessage
+  controlNote.textContent = getStatusText()
 }
 
 function updateZoom(): void {
-  zoomReadout.textContent = `${Math.round(canvas.getViewport().zoom * 100)}%`
+  zoomReadout.textContent = canvas.getViewport().zoom.toLocaleString(locale, {
+    style: 'percent',
+  })
 }
 
-function updateMemory(): void {
-  const memoryMb = getMemoryMb()
+function updateResult(): void {
+  const memoryMb = lastResult ? lastResult.memoryMb : initialMemoryMb
   runMemory.textContent =
-    memoryMb === null ? '当前环境不可用' : `${memoryMb.toFixed(1)} MB`
-}
-
-function publishResult(
-  action: PerfAction,
-  batchCount: number,
-  renderMs: number,
-  prepareMs: number,
-  totalMs: number,
-): void {
-  const batchLabel = formatCount(batchCount)
-  const labels: Record<
-    PerfAction,
-    { badge: string; action: string; status: string }
-  > = {
-    add: {
-      badge: '新增',
-      action: `随机新增 ${batchLabel}`,
-      status: `已新增 ${batchLabel} 个随机实体`,
-    },
-    remove: {
-      badge: '删除',
-      action: `随机删除 ${batchLabel}`,
-      status: `已随机移除 ${batchLabel} 个实体`,
-    },
-    clear: { badge: '清空', action: '清空场景', status: '场景已清空' },
+    memoryMb === null ? copy.memoryUnavailable : `${formatDecimal(memoryMb)} MB`
+  if (!lastResult) {
+    runBadge.textContent = copy.runWaiting
+    return
   }
-  const label = labels[action]
-  runBadge.textContent = label.badge
+  const { action, batchCount, renderMs, prepareMs, totalMs } = lastResult
+  runBadge.textContent = copy[action]
   runBadge.variant =
     action === 'add' ? 'success' : action === 'remove' ? 'danger' : 'neutral'
-  runActionLabel.textContent = label.action
+  runActionLabel.textContent = copy.action(action, formatCount(batchCount))
   runRender.textContent = `${formatMs(renderMs)} ms`
   runTotal.textContent = `${formatMs(totalMs)} ms`
   metricRender.textContent = formatMs(renderMs)
   metricPrepare.textContent = formatMs(prepareMs)
-  statusMessage = label.status
-  updateMemory()
 }
 
 function nextFrame(): Promise<void> {
@@ -571,13 +654,7 @@ async function runAction(action: PerfAction): Promise<void> {
   if (action === 'clear' && currentCount === 0) return
 
   busy = true
-  const batchLabel = formatCount(batchCount)
-  const pendingLabels: Record<PerfAction, string> = {
-    add: `正在随机生成并渲染 ${batchLabel} 个实体…`,
-    remove: `正在随机移除 ${batchLabel} 个实体…`,
-    clear: '正在清空场景…',
-  }
-  statusMessage = pendingLabels[action]
+  status = { kind: 'running', action, count: batchCount }
   updateControls()
   await nextFrame()
 
@@ -622,10 +699,21 @@ async function runAction(action: PerfAction): Promise<void> {
     currentCount = nextEntities.length
     actionCount += 1
     const totalMs = performance.now() - startedAt
-    publishResult(action, batchCount, renderMs, prepareMs, totalMs)
+    lastResult = {
+      action,
+      batchCount,
+      renderMs,
+      prepareMs,
+      totalMs,
+      memoryMb: getMemoryMb(),
+    }
+    status = { kind: 'complete', action, count: batchCount }
+    updateResult()
   } catch (error) {
-    statusMessage = `操作失败：${error instanceof Error ? error.message : String(error)}`
-    controlNote.textContent = statusMessage
+    status = {
+      kind: 'failed',
+      details: error instanceof Error ? error.message : String(error),
+    }
   } finally {
     busy = false
     updateCounters()
@@ -661,9 +749,8 @@ for (const button of presetButtons) {
     }
     batchInputs.add.value = String(preset)
     batchInputs.remove.value = String(preset)
+    status = { kind: 'preset', count: preset }
     refreshBatchSizes()
-    statusMessage = `批量数量已设为 ${formatCount(preset)}`
-    updateControls()
   })
 }
 
@@ -677,7 +764,7 @@ for (const input of interactionInputs) {
 }
 
 clearInteractionsButton.addEventListener('click', () => {
-  for (const { key } of INTERACTIONS) interactionState[key] = false
+  for (const key of INTERACTIONS) interactionState[key] = false
   applyCanvasInteractions()
 })
 
@@ -689,14 +776,32 @@ canvasHost.addEventListener(
   { passive: true },
 )
 
-updateCounters()
-refreshBatchSizes()
-updateInteractionUi()
-updateControls()
-updateZoom()
-updateMemory()
-controlNote.textContent = statusMessage
+localeInput.addEventListener('change', () => {
+  const selected = localeInput.value
+  if (selected !== 'en' && selected !== 'zh-CN') return
+  saveDemoLocale(selected)
+  updateLocale(selected)
+})
+
+function syncLocale(): void {
+  const preference = readDemoLocale()
+  if (preference !== locale) updateLocale(preference)
+}
+
+window.addEventListener('pageshow', syncLocale)
+window.addEventListener('languagechange', syncLocale)
+function syncStoredLocale(event: StorageEvent): void {
+  if (event.key === demoLocaleStorageKey || event.key === null) syncLocale()
+}
+window.addEventListener('storage', syncStoredLocale)
+
+updateLocale(locale)
 
 if (import.meta.hot) {
-  import.meta.hot.dispose(() => canvas.destroy())
+  import.meta.hot.dispose(() => {
+    window.removeEventListener('pageshow', syncLocale)
+    window.removeEventListener('languagechange', syncLocale)
+    window.removeEventListener('storage', syncStoredLocale)
+    canvas.destroy()
+  })
 }

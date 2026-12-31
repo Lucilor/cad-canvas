@@ -36,7 +36,7 @@ export function TopBar({
     <header className="workbench-header">
       <div className="workbench-titlebar">
         <a
-          href="/"
+          href="./"
           className="workbench-brand"
           aria-label={t('CadCanvas 首页', 'CadCanvas home')}
         >
@@ -50,7 +50,8 @@ export function TopBar({
           className="workbench-nav"
           aria-label={t('工作台导航', 'Workspace navigation')}
         >
-          <a href="/perf.html">{t('性能测试', 'Performance')}</a>
+          <a href="./perf.html">{t('性能测试', 'Performance')}</a>
+          <a href="./wiki/">{t('API 文档', 'API Wiki')}</a>
           <a
             href="https://www.leaferjs.com/"
             target="_blank"
