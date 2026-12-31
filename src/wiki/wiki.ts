@@ -1,4 +1,10 @@
+import '@awesome.me/webawesome/dist/components/code-highlighter/code-highlighter.js'
+import '@awesome.me/webawesome/dist/translations/zh-cn.js'
 import { readDemoLocale, saveDemoLocale } from '../demo/localePreference'
+import { installCadWebAwesomeTheme } from '../webAwesomeTheme'
+
+const reference = document.querySelector<HTMLElement>('.reference')
+if (reference) installCadWebAwesomeTheme(reference)
 
 const localeLinks = Array.from(
   document.querySelectorAll<HTMLAnchorElement>('.languages a[data-locale]'),

@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { renderWikiPage } from '../scripts/wiki'
+import { buildWikiAssets, renderWikiPage } from '../scripts/wiki'
 
 test('the wiki renders localized static HTML with matching deep links', async () => {
   const [en, zh] = await Promise.all([
@@ -21,13 +21,47 @@ test('the wiki renders localized static HTML with matching deep links', async ()
   for (const html of [en, zh]) {
     expect(html).toContain('<h1 id="reference" tabindex="-1">')
     expect(html).toContain('<table>')
-    expect(html).toContain('<pre tabindex="0"')
     const targets = new Set(
       Array.from(html.matchAll(/\bid="([^"]+)"/g), ([, id]) => id),
     )
     for (const [, id] of html.matchAll(/href="#([^"]+)"/g)) {
       expect(targets.has(id)).toBe(true)
     }
+  }
+})
+
+test('both Wiki editions preserve fenced code in localized highlighters', async () => {
+  for (const [locale, label] of [
+    ['en', 'Code example'],
+    ['zh-CN', '代码示例'],
+  ] as const) {
+    const markdown = await Bun.file(
+      new URL(`../docs/wiki.${locale}.md`, import.meta.url),
+    ).text()
+    const original = Bun.markdown.html(markdown, { tagFilter: true })
+    const html = await renderWikiPage(locale)
+    const expected = Array.from(
+      original.matchAll(
+        /<pre><code class="language-(\w+)">([\s\S]*?)<\/code><\/pre>/g,
+      ),
+      ([, language, code]) => [language, code],
+    )
+    const rendered = Array.from(
+      html.matchAll(
+        /<wa-code-highlighter language="(\w+)" label="([^"]+)" without-dedent>([\s\S]*?)<\/wa-code-highlighter>/g,
+      ),
+      ([, language, actualLabel, code]) => {
+        expect(actualLabel).toBe(label)
+        return [language, code]
+      },
+    )
+    expect(expected.length).toBeGreaterThan(0)
+    expect(new Set(expected.map(([language]) => language))).toEqual(
+      new Set(['bash', 'ts']),
+    )
+    expect(rendered).toEqual(expected)
+    expect(html).not.toContain('<pre>')
+    expect(html).toContain('<code>') // Inline code remains inline.
   }
 })
 
@@ -50,5 +84,15 @@ test('the wiki landing and explicit locale pages work under a project prefix', a
     expect(urls).toContain(`${projectBase}/wiki/zh-CN/`)
     expect(urls).toContain(`${projectBase}/wiki/assets/wiki.js`)
     expect(urls).toContain(`${projectBase}/wiki/assets/wiki.css`)
+    const [, base] = /data-webawesome="([^"]+)"/.exec(html) ?? []
+    expect(base).toBeDefined()
+    expect(new URL(base, projectBase + route).href).toBe(`${projectBase}/wiki/`)
   }
+})
+
+test('the wiki ships the Bash grammar at the Web Awesome asset path', async () => {
+  const assets = await buildWikiAssets()
+  const bash = assets.find(({ name }) => name === 'grammars/bash.js')
+  expect(bash).toBeDefined()
+  expect(await bash?.data.text()).toContain('source.shell')
 })

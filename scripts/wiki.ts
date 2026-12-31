@@ -1,9 +1,11 @@
 import { mkdir } from 'node:fs/promises'
-import { basename, join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import type { DemoLocale } from '../src/demo/localePreference'
 
 const root = join(import.meta.dir, '..')
 const source = join(root, 'src', 'wiki')
+const webAwesomePackage = import.meta
+  .resolve('@awesome.me/webawesome/package.json')
 
 export const wikiRoutes = [
   { route: '/wiki/', locale: 'en', automatic: true },
@@ -62,9 +64,12 @@ export async function renderWikiPage(locale: DemoLocale, automatic = false) {
     .replaceAll('<table>', '<div class="table-scroll"><table>')
     .replaceAll('</table>', '</table></div>')
     .replaceAll(/<th(?=[\s>])/g, '<th scope="col"')
+    // Bun has already HTML-escaped the code. Keep it as text in the light DOM
+    // so the examples are readable even before the component upgrades.
     .replaceAll(
-      '<pre>',
-      `<pre tabindex="0" role="region" aria-label="${text.code}">`,
+      /<pre><code(?: class="language-([\w+-]+)")?>([\s\S]*?)<\/code><\/pre>/g,
+      (_, language: string | undefined, code: string) =>
+        `<wa-code-highlighter${language ? ` language="${language}"` : ''} label="${text.code}" without-dedent>${code}</wa-code-highlighter>`,
     )
 
   return `<!doctype html>
@@ -76,7 +81,7 @@ export async function renderWikiPage(locale: DemoLocale, automatic = false) {
   <title>${text.title} · CadCanvas</title>
   <link rel="icon" href="${wikiRoot}assets/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="${wikiRoot}assets/wiki.css">
-  <script type="module" src="${wikiRoot}assets/wiki.js"></script>
+  <script type="module" src="${wikiRoot}assets/wiki.js" data-webawesome="${wikiRoot}"></script>
 </head>
 <body>
   <a class="skip-link" href="#reference">${text.skip}</a>
@@ -123,15 +128,25 @@ export async function buildWikiAssets() {
       name: 'favicon.svg',
       data: Bun.file(join(root, 'public', 'favicon.svg')),
     },
+    // Web Awesome bundles TypeScript, but loads the Bash grammar on demand.
+    {
+      name: 'grammars/bash.js',
+      data: Bun.file(
+        new URL('./dist/assets/grammars/bash.js', webAwesomePackage),
+      ),
+    },
   ]
 }
 
 export async function buildWiki(outdir: string) {
   const assets = await buildWikiAssets()
   const assetsDir = join(outdir, 'wiki', 'assets')
-  await mkdir(assetsDir, { recursive: true })
   await Promise.all([
-    ...assets.map(({ name, data }) => Bun.write(join(assetsDir, name), data)),
+    ...assets.map(async ({ name, data }) => {
+      const path = join(assetsDir, name)
+      await mkdir(dirname(path), { recursive: true })
+      await Bun.write(path, data)
+    }),
     ...wikiRoutes.map(async ({ route, locale, automatic }) => {
       const dir = join(outdir, route)
       await mkdir(dir, { recursive: true })

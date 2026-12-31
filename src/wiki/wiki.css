@@ -197,7 +197,18 @@ a {
   background: var(--accent-surface);
 }
 
-.reference pre,
+.reference wa-code-highlighter {
+  display: block;
+  margin-block: 1em;
+  overflow-wrap: normal;
+  color-scheme: light dark;
+  font: 0.88rem / 1.6 var(--mono);
+  --syntax-background: var(--surface);
+  --syntax-foreground: var(--ink);
+}
+
+.reference wa-code-highlighter::part(pre),
+.reference wa-code-highlighter:not(:defined),
 .table-scroll {
   max-inline-size: 100%;
   overflow: auto;
@@ -206,9 +217,18 @@ a {
   background: var(--surface);
 }
 
-.reference pre {
+.reference wa-code-highlighter::part(pre),
+.reference wa-code-highlighter:not(:defined) {
   padding: 0.875rem 1rem;
-  overflow-wrap: normal;
+  font: inherit;
+}
+
+.reference wa-code-highlighter::part(pre) {
+  padding-inline-end: 3.25rem;
+}
+
+.reference wa-code-highlighter:not(:defined) {
+  white-space: pre;
 }
 
 .reference table {
