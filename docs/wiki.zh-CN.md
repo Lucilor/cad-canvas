@@ -915,7 +915,7 @@ interface CadInteractionOptions {
 - **右键**：在实体上先触发 `contextMenu`，监听器 `preventDefault()` 可阻止后续菜单数据请求；否则发出 `contextMenuRequest`，其负载含完整菜单数据，外部界面据此自行渲染。在空白处右键不触发 `contextMenu`，直接发出 `contextMenuRequest`，`targetIds` 取当前选择。若 `items` 中没有非分隔线条目，画布不阻止浏览器原生菜单；只要存在可显示条目且监听器没有调用 `preventDefault()`，画布会阻止原生菜单。监听器也可主动调用 `event.preventDefault()` 以接管原生菜单。`button`/`buttons` 与修饰键状态会随事件提供，右键本身不改变当前选择。
 - **框选**：在空白处按住主键并移动超过 `dragThreshold` 后激活。指针从左向右移动是 `window`（窗口）模式，用实线矩形选中被完全包围的实体；从右向左是 `crossing`（交叉）模式，用虚线矩形选中与矩形接触（相交或位于其内）的实体。单选模式下框选结果替换当前选择；多选模式下不带 `Alt` 的框选默认把匹配结果并入当前选择。`Shift`/`Ctrl`/`Cmd` 始终把匹配结果加入当前选择，`Alt` 从当前选择中移除匹配项（`Alt` 优先）；匹配结果会自动扩展到完整编组/块实例。松开后触发 `boxSelect`，其 `additive` 表示本次是否累加（修饰键或非 `Alt` 的多选框选），`selectionMode` 为当时的模式；`Escape`、`pointercancel`、丢失指针捕获或窗口失焦会取消框选并保持原选择，不触发 `boxSelect`。`interaction.boxSelect: false` 可关闭此功能。
 - **各能力的独立性**：关闭 `hover` 只影响悬停样式和悬停事件，不关闭命中检测，实体仍可点击。关闭 `click` 会同时关闭默认选择（包括空白处清空选择），但拖动仍可单独启用。`doubleClick`、`contextMenu`、`drag`、`boxSelect` 分别控制对应事件或手势；关闭某目标的能力不会把输入转交给下层目标。`boxSelect` 在实体级控制该实体是否进入框选结果，在画布级控制是否允许从空白处开始框选；自定义部件不改变按 CAD 几何框选的规则。
-- **平移与缩放**：`pan` 默认开启，按住鼠标中键拖拽平移画布；`zoom` 默认开启，滚轮以指针为锚点缩放。关闭后对应的指针或滚轮输入不再改变视口，可用 `setInteractionOptions()` 随时切换；`setViewport()`、`fitToView()` 等编程接口不受影响。
+- **平移与缩放**：`pan` 默认开启，按住鼠标中键拖拽平移画布；`zoom` 默认开启，滚轮以指针为锚点缩放。在画布上双击中键可适应视图，与菜单中的「适应视图」一致，即使未启用工作台界面也可使用。画布级 `zoom: false` 会同时禁用滚轮缩放和双击中键；可用 `setInteractionOptions()` 随时切换，`setViewport()`、`fitToView()` 等编程接口不受影响。
 
 ```ts
 const options: CadInteractionOptions = {

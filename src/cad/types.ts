@@ -584,7 +584,7 @@ export interface CadInteractionOptions {
   boxSelect?: boolean
   /** Enable viewport panning by dragging with the middle mouse button. Defaults to `true`. */
   pan?: boolean
-  /** Enable wheel zooming around the pointer. Defaults to `true`. */
+  /** Enable pointer-centered wheel zooming and, at canvas level, middle-button double-click to fit. Defaults to `true`. */
   zoom?: boolean
   /** Extra hit-test tolerance around outlines, in CSS pixels. Defaults to `6`. */
   hitTolerance?: number

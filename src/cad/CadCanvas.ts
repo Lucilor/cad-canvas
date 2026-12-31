@@ -972,6 +972,8 @@ export class CadCanvas {
   private objectSnapEnabled = false
   private orthoEnabled = false
   private gesture: PointerGesture | null = null
+  private middleClickDown?: PointerEvent
+  private previousMiddleClick?: PointerEvent
   private draggingIds = new Set<string>()
   private commandSelection = false
   private resettingIds = false
@@ -3271,6 +3273,7 @@ export class CadCanvas {
       ...this.interaction,
       ...options,
     })
+    if (!this.interaction.zoom) this.resetMiddleClick()
     this.applyViewportInteractionOptions()
     this.pointerInteraction = undefined
     this.pointerEntityId = null
@@ -5559,6 +5562,18 @@ export class CadCanvas {
     this.host.addEventListener('dblclick', this.onDoubleClick, options)
     this.host.addEventListener('contextmenu', this.onContextMenu, options)
     this.host.addEventListener(
+      'mousedown',
+      (event) => {
+        // Prevent browser autoscroll without blocking native pointer panning.
+        if (
+          event.button === 1 &&
+          (this.interaction.pan || this.interaction.zoom)
+        )
+          event.preventDefault()
+      },
+      { ...options, capture: true },
+    )
+    this.host.addEventListener(
       'pointerdown',
       this.onViewportPointerDownCapture,
       { ...options, capture: true },
@@ -5576,6 +5591,16 @@ export class CadCanvas {
   private readonly onViewportPointerDownCapture = (
     event: PointerEvent,
   ): void => {
+    if (
+      this.interaction.zoom &&
+      event.button === 1 &&
+      event.pointerType === 'mouse' &&
+      !event.defaultPrevented
+    ) {
+      this.middleClickDown = event
+    } else {
+      this.resetMiddleClick()
+    }
     if (event.button !== 1 || !this.needsNavigationHitTest('pan')) return
     const pointer = this.pointerInfo(event.clientX, event.clientY)
     const hit = this.findHitTarget(pointer.point)
@@ -5584,6 +5609,38 @@ export class CadCanvas {
     // Stopping it here also prevents a blocked target from falling through.
     event.preventDefault()
     event.stopImmediatePropagation()
+  }
+
+  private resetMiddleClick(): void {
+    this.middleClickDown = undefined
+    this.previousMiddleClick = undefined
+  }
+
+  private finishMiddleClick(event: PointerEvent): void {
+    const down = this.middleClickDown
+    if (!down || down.pointerId !== event.pointerId || event.button !== 1)
+      return
+    this.middleClickDown = undefined
+    const withinClickSlop = (start: PointerEvent) =>
+      Math.hypot(
+        event.clientX - start.clientX,
+        event.clientY - start.clientY,
+      ) <= 4
+    if (!withinClickSlop(down) || event.timeStamp - down.timeStamp > 500) {
+      this.resetMiddleClick()
+      return
+    }
+    const previous = this.previousMiddleClick
+    if (
+      previous?.pointerId === event.pointerId &&
+      event.timeStamp - previous.timeStamp <= 500 &&
+      withinClickSlop(previous)
+    ) {
+      this.resetMiddleClick()
+      this.fitToView()
+    } else {
+      this.previousMiddleClick = event
+    }
   }
 
   private readonly onViewportWheelCapture = (event: WheelEvent): void => {
@@ -5707,6 +5764,12 @@ export class CadCanvas {
   }
 
   private readonly onPointerMove = (event: PointerEvent): void => {
+    const down = this.middleClickDown
+    if (
+      down?.pointerId === event.pointerId &&
+      Math.hypot(event.clientX - down.clientX, event.clientY - down.clientY) > 4
+    )
+      this.resetMiddleClick()
     const pointer = this.pointerInfo(event.clientX, event.clientY)
     this.lastPointerScreen = pointer.screenPoint
     const gesture = this.gesture
@@ -5755,6 +5818,7 @@ export class CadCanvas {
   }
 
   private readonly onPointerUp = (event: PointerEvent): void => {
+    this.finishMiddleClick(event)
     const pointer = this.pointerInfo(event.clientX, event.clientY)
     this.lastPointerScreen = pointer.screenPoint
     const gesture = this.gesture
@@ -5890,6 +5954,7 @@ export class CadCanvas {
   }
 
   private readonly onPointerCancel = (event: PointerEvent): void => {
+    this.resetMiddleClick()
     const gesture = this.gesture
     if (gesture === null || gesture.pointerId !== event.pointerId) return
     this.cancelActiveGesture(gesture, event, gesture.lastPointer)
@@ -5909,6 +5974,7 @@ export class CadCanvas {
   }
 
   private readonly onPointerLeave = (event: PointerEvent): void => {
+    this.resetMiddleClick()
     const busy =
       (this.gesture?.kind === 'entity' && this.gesture.dragging) ||
       (this.gesture?.kind === 'marquee' && this.gesture.active)
@@ -6135,6 +6201,7 @@ export class CadCanvas {
   }
 
   private readonly onWindowBlur = (): void => {
+    this.resetMiddleClick()
     const gesture = this.gesture
     if (gesture !== null) {
       const active =

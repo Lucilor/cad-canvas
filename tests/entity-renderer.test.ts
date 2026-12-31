@@ -208,6 +208,7 @@ interface CanvasInternals {
   onPointerDown(event: PointerEvent): void
   onPointerMove(event: PointerEvent): void
   onPointerUp(event: PointerEvent): void
+  onPointerCancel(event: PointerEvent): void
   onKeyDown(event: KeyboardEvent): void
   onKeyUp(event: KeyboardEvent): void
   onClick(event: MouseEvent): void
@@ -2170,6 +2171,53 @@ function navigationEvent(button: number) {
   })
   return event
 }
+
+test('middle double-click on a standalone canvas fits like the menu command', () => {
+  const line = makeLine('middle-fit', [10, 20], [130, 40], 'Fit target')
+  const initial = { center: [300, 200] as [number, number], zoom: 2 }
+  const { canvas } = mount({ entities: [line], viewport: initial, ui: false })
+  const scene = internals(canvas)
+  canvas.fitToView()
+  const fitted = canvas.getViewport()
+  canvas.setViewport(initial)
+  const changes: string[] = []
+  canvas.on('viewportChange', ({ reason }) => changes.push(reason))
+
+  const event = (timeStamp: number, clientX = 400) =>
+    Object.assign(navigationEvent(1), {
+      pointerType: 'mouse',
+      timeStamp,
+      clientX,
+    })
+  const click = (time: number) => {
+    scene.onViewportPointerDownCapture(event(time))
+    scene.onPointerUp(event(time + 10))
+  }
+  click(10)
+  expect(canvas.getViewport()).toEqual(initial)
+  scene.onViewportPointerDownCapture(event(100))
+  scene.onPointerMove(event(110, 420))
+  scene.onPointerUp(event(120))
+  click(200)
+  expect(changes).toEqual([])
+  click(800)
+  expect(changes).toEqual([])
+  scene.onPointerCancel(event(820))
+  click(900)
+  expect(changes).toEqual([])
+  click(1000)
+  expect(changes).toEqual(['fit'])
+  expect(canvas.getViewport()).toEqual(fitted)
+  click(1100)
+  expect(changes).toEqual(['fit'])
+
+  canvas.setInteractionOptions({ zoom: false })
+  canvas.setViewport(initial)
+  click(1200)
+  click(1300)
+  expect(canvas.getViewport()).toEqual(initial)
+  canvas.destroy()
+})
 
 test('skips geometry picking for unrestricted navigation and inactive pointer tracking', () => {
   const line = makeLine('skip-navigation-pick', [-60, 0], [60, 0], '线段')

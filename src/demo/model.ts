@@ -14,8 +14,6 @@ import {
   type DemoMessage,
 } from './feedbackText'
 
-export const FIT_PADDING = 50
-
 export const demoCommonColors = [
   7,
   1,

@@ -341,6 +341,7 @@ function builtInMenus(
               id: ids.fit,
               label: t('fit', 'Fit to View'),
               icon: 'fit',
+              shortcut: locale === 'zh-CN' ? '双击中键' : 'Middle double-click',
               action: ({ canvas }) => canvas.fitToView(),
             },
           ],

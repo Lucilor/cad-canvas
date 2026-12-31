@@ -50,7 +50,6 @@ import {
   demoLayerLabel,
   entityClassNames,
   entityStatus,
-  FIT_PADDING,
   formatCoordinate,
   formatSigned,
   getEntityLabel,
@@ -358,11 +357,6 @@ export function useCadDemo(
             },
           ],
           menuOverrides: {
-            [CAD_WORKBENCH_MENU_IDS.fit]: {
-              action: ({ canvas }) => {
-                canvas.fitToView(FIT_PADDING)
-              },
-            },
             [CAD_WORKBENCH_MENU_IDS.resetSettings]: {
               action: ({ canvas }) => {
                 canvas.resetSettings()
@@ -372,7 +366,6 @@ export function useCadDemo(
           },
         },
       })
-      canvas.fitToView(FIT_PADDING)
       syncTargetRegistry(registry, canvas.getEntities())
     } catch (error) {
       setErrorMessage(error instanceof Error ? error.message : String(error))
@@ -595,10 +588,6 @@ export function useCadDemo(
         center: viewport.center,
         zoom: viewport.zoom * factor,
       })
-    }
-
-    function fitVisible(): void {
-      canvas.fitToView(FIT_PADDING)
     }
 
     function getTransformTarget(): TransformTarget {
@@ -904,7 +893,7 @@ export function useCadDemo(
         refreshBlockOptions(blockName)
         syncLayers()
         canvas.setSelectedIds(instance.entityIds)
-        fitVisible()
+        canvas.fitToView()
         const primary =
           registry.targetById.get(instance.entityIds[0] ?? '') ??
           getTransformTarget()
@@ -1355,7 +1344,7 @@ export function useCadDemo(
       syncTargetRegistry(registry, canvas.getEntities())
       refreshTransformOptions()
       syncLayers()
-      fitVisible()
+      canvas.fitToView()
     }
 
     async function importJsonFile(file: File): Promise<void> {
@@ -1598,85 +1587,8 @@ export function useCadDemo(
     }
     window.addEventListener('keydown', onKeyDown)
 
-    const drawingHost =
-      container.querySelector<HTMLElement>('[data-cad-canvas]')
-    const middleFit = new AbortController()
-    const listen = { capture: true, signal: middleFit.signal }
-    const clickSlop = 4
-    let down: PointerEvent | undefined
-    let previous: PointerEvent | undefined
-    const distance = (a: PointerEvent, b: PointerEvent) =>
-      Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY)
-    function resetMiddleClick() {
-      down = undefined
-      previous = undefined
-    }
-    drawingHost?.addEventListener(
-      'mousedown',
-      (event) => {
-        // Prevent browser autoscroll; Leafer still receives pointer events for panning.
-        if (event.button === 1) event.preventDefault()
-      },
-      listen,
-    )
-    drawingHost?.addEventListener(
-      'pointerdown',
-      (event) => {
-        if (event.button === 1 && event.pointerType === 'mouse') down = event
-        else resetMiddleClick()
-      },
-      listen,
-    )
-    drawingHost?.addEventListener(
-      'pointermove',
-      (event) => {
-        if (
-          down &&
-          event.pointerId === down.pointerId &&
-          distance(down, event) > clickSlop
-        )
-          resetMiddleClick()
-      },
-      listen,
-    )
-    drawingHost?.addEventListener(
-      'pointerup',
-      (event) => {
-        if (!down || event.pointerId !== down.pointerId || event.button !== 1)
-          return
-        const start = down
-        down = undefined
-        if (
-          distance(start, event) > clickSlop ||
-          event.timeStamp - start.timeStamp > 500
-        ) {
-          resetMiddleClick()
-          return
-        }
-        if (
-          previous &&
-          event.timeStamp - previous.timeStamp <= 500 &&
-          distance(previous, event) <= clickSlop
-        ) {
-          resetMiddleClick()
-          fitVisible()
-        } else previous = event
-      },
-      listen,
-    )
-    drawingHost?.addEventListener(
-      'pointerleave',
-      (event) => {
-        if (event.target === drawingHost) resetMiddleClick()
-      },
-      listen,
-    )
-    drawingHost?.addEventListener('pointercancel', resetMiddleClick, listen)
-    window.addEventListener('blur', resetMiddleClick, listen)
-
     return () => {
       disposed = true
-      middleFit.abort()
       window.removeEventListener('keydown', onKeyDown)
       if (pillTimerRef.current !== null) {
         window.clearTimeout(pillTimerRef.current)
