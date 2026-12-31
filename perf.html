@@ -8,7 +8,14 @@
       name="description"
       content="Benchmark CadCanvas rendering and memory use with custom add and remove batches and optional entity interactions."
     />
-    <meta name="theme-color" content="#0d1117" />
+    <meta name="color-scheme" content="light dark" />
+    <script>
+      try {
+        const scheme = localStorage.getItem('cadcanvas:site-theme:v1')
+        if (scheme === 'light' || scheme === 'dark')
+          document.querySelector('meta[name="color-scheme"]').content = scheme
+      } catch {}
+    </script>
     <title>CadCanvas · Performance Lab</title>
   </head>
   <body>

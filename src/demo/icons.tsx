@@ -53,35 +53,3 @@ export function LockIcon(props: IconProps) {
     </svg>
   )
 }
-
-export function ArrowIcon(props: IconProps) {
-  return (
-    <svg viewBox="0 0 16 16" {...strokeProps} strokeWidth="1.4" {...props}>
-      <path d="M4.5 11.5 11.5 4.5M6 4.5h5.5V10" />
-    </svg>
-  )
-}
-
-export function BrandIcon(props: IconProps) {
-  return (
-    <svg viewBox="0 0 32 32" aria-hidden="true" {...props}>
-      <path
-        d="M16 5.5v21M5.5 16h21"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1.1"
-        strokeLinecap="round"
-        opacity="0.36"
-      />
-      <path
-        d="m9.5 22 6.5-12 6.5 12"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="2"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-      <circle cx="16" cy="16" r="2.6" fill="currentColor" />
-    </svg>
-  )
-}

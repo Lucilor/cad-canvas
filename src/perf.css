@@ -1,51 +1,8 @@
-/* Performance lab: reuses the demo page tokens, topbar, and brand styles. */
+/* Performance lab controls, benchmark stage, and results. */
 
 .perf-shell {
   min-height: 100vh;
   min-height: 100dvh;
-}
-
-.perf-topbar {
-  gap: 12px 20px;
-  background: rgba(7, 12, 18, 0.68);
-}
-
-.perf-nav {
-  gap: 15px;
-  margin-inline-start: auto;
-}
-
-.perf-locale {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 12px;
-}
-
-.perf-locale select {
-  min-block-size: 32px;
-  padding-inline: 8px;
-  border: 1px solid var(--hairline);
-  border-radius: 8px;
-  background: #101d2a;
-  color: #e7f0f9;
-  color-scheme: dark;
-  font: inherit;
-}
-
-.perf-nav .toplink.is-current {
-  position: relative;
-  color: #e2f7ff;
-}
-
-.perf-nav .toplink.is-current::after {
-  position: absolute;
-  right: 4px;
-  bottom: 1px;
-  left: 4px;
-  height: 1px;
-  background: linear-gradient(90deg, #65dcff, rgba(101, 220, 255, 0.15));
-  content: '';
 }
 
 .perf-main {
@@ -61,7 +18,7 @@
   margin: 0 auto;
   padding: 19px 28px 20px;
   overflow-y: auto;
-  scrollbar-color: rgba(111, 148, 180, 0.3) transparent;
+  scrollbar-color: var(--perf-scrollbar) transparent;
   scrollbar-width: thin;
 }
 
@@ -90,13 +47,6 @@
   letter-spacing: -0.055em;
 }
 
-.perf-hero h1 em {
-  background: linear-gradient(95deg, #7fe4ff 4%, #73b5ff 50%, #d0a4ff 100%);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-}
-
 .perf-title-break {
   display: none;
 }
@@ -105,7 +55,7 @@
   justify-self: end;
   max-width: 43em;
   padding-bottom: 2px;
-  color: var(--muted);
+  color: var(--perf-muted);
   font-size: 12.5px;
   line-height: 1.75;
 }
@@ -116,11 +66,11 @@
 
 .perf-hero-copy p:last-child {
   margin-bottom: 0;
-  color: var(--faint);
+  color: var(--perf-subtle);
 }
 
 .perf-hero-copy strong {
-  color: #dff8ff;
+  color: var(--perf-heading);
   font-family: var(--mono);
   font-size: 0.93em;
   font-weight: 600;
@@ -128,18 +78,20 @@
 }
 
 .perf-controls {
+  --controls-tint: light-dark(#eef6fe, rgb(17 35 52 / 76%));
+  --controls-shadow: light-dark(rgb(34 67 100 / 9%), rgb(0 0 0 / 16%));
   display: flex;
   flex-direction: column;
   align-items: stretch;
   gap: 10px;
   padding: 11px 14px 10px;
-  border: 1px solid rgba(148, 178, 210, 0.13);
+  border: 1px solid var(--perf-line);
   border-radius: 18px;
   background:
-    linear-gradient(120deg, rgba(17, 35, 52, 0.76), rgba(8, 17, 28, 0.74)),
-    rgba(7, 12, 18, 0.6);
+    linear-gradient(120deg, var(--controls-tint), transparent),
+    var(--perf-surface);
   box-shadow:
-    0 18px 48px rgba(0, 0, 0, 0.16),
+    0 18px 48px var(--controls-shadow),
     inset 0 1px 0 rgba(255, 255, 255, 0.035);
 }
 
@@ -157,7 +109,7 @@
   align-items: center;
   gap: 9px 22px;
   padding-top: 10px;
-  border-top: 1px solid rgba(148, 178, 210, 0.1);
+  border-top: 1px solid var(--perf-line);
 }
 
 .perf-option-group {
@@ -181,7 +133,7 @@
   display: inline-flex;
   align-items: baseline;
   gap: 6px;
-  color: #7b9ab3;
+  color: var(--perf-subtle);
   font-family: var(--mono);
   font-size: 9.5px;
   font-weight: 600;
@@ -190,7 +142,7 @@
 }
 
 .perf-option-caption small {
-  color: #77dff6;
+  color: var(--perf-accent);
   font-family: inherit;
   font-size: 9px;
   font-weight: 500;
@@ -228,7 +180,7 @@
 
 .perf-option-hint {
   flex-basis: 100%;
-  color: #ffb4a8;
+  color: light-dark(#a02620, #ffb4a8);
   font-size: 10px;
   line-height: 1.35;
 }
@@ -285,7 +237,6 @@
 }
 
 .perf-button-copy small {
-  color: #7189a1;
   font-size: 10.5px;
   line-height: 1.2;
 }
@@ -296,7 +247,7 @@
   align-items: center;
   gap: 10px;
   padding-right: 4px;
-  color: var(--faint);
+  color: var(--perf-subtle);
   font-family: var(--mono);
   font-size: 10px;
   letter-spacing: 0.06em;
@@ -304,7 +255,7 @@
 }
 
 .perf-progress strong {
-  color: #8fe7ff;
+  color: var(--perf-accent);
   font-size: 11px;
   font-weight: 600;
   letter-spacing: 0.1em;
@@ -314,7 +265,7 @@
   width: 3px;
   height: 3px;
   border-radius: 50%;
-  background: rgba(148, 178, 210, 0.4);
+  background: var(--perf-subtle);
 }
 
 .perf-grid {
@@ -326,6 +277,10 @@
 }
 
 .perf-stage {
+  /* Keep the benchmark scene and overlay colors independent of page theme. */
+  --stage-hud-surface: rgb(8 15 24 / 85%);
+  color-scheme: only dark;
+  color: var(--perf-ink);
   position: relative;
   min-height: clamp(400px, 58vh, 600px);
   overflow: hidden;
@@ -395,7 +350,9 @@
 }
 
 .perf-stage-count {
-  color: #7e98b2;
+  padding: 4px 6px;
+  border-radius: 5px;
+  color: var(--perf-muted);
   font-family: var(--mono);
   font-size: 9.5px;
   font-weight: 600;
@@ -417,10 +374,22 @@
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  color: #7f94ab;
+  color: var(--perf-muted);
   font-size: 10.5px;
   line-height: 1.2;
   pointer-events: none;
+}
+
+.perf-stage-foot > [data-copy] {
+  padding: 4px 6px;
+  border-radius: 5px;
+}
+
+.perf-stage-head .drawing-chip,
+.perf-stage-count,
+.perf-stage-foot > [data-copy],
+.perf-stage-foot .zoom-readout {
+  background: var(--stage-hud-surface);
 }
 
 .perf-stage-foot .zoom-readout {
@@ -486,7 +455,7 @@
 
 .perf-empty p {
   margin: 0;
-  color: #7b94ad;
+  color: var(--perf-muted);
   font-size: 11.5px;
 }
 
@@ -503,9 +472,9 @@
   flex: none;
   margin: 0;
   overflow: hidden;
-  border: 1px solid rgba(148, 178, 210, 0.13);
+  border: 1px solid var(--perf-line);
   border-radius: 17px;
-  background: rgba(10, 21, 33, 0.65);
+  background: var(--perf-surface);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.035);
 }
 
@@ -515,16 +484,16 @@
 }
 
 .perf-metrics div:nth-child(even) {
-  border-left: 1px solid rgba(148, 178, 210, 0.1);
+  border-left: 1px solid var(--perf-line);
 }
 
 .perf-metrics div:nth-child(n + 3) {
-  border-top: 1px solid rgba(148, 178, 210, 0.1);
+  border-top: 1px solid var(--perf-line);
 }
 
 .perf-metrics dt {
   margin-bottom: 6px;
-  color: #6f87a1;
+  color: var(--perf-subtle);
   font-size: 10.5px;
   line-height: 1.2;
   letter-spacing: 0.035em;
@@ -537,7 +506,7 @@
   min-width: 0;
   margin: 0;
   overflow: hidden;
-  color: #f1f8ff;
+  color: var(--perf-heading);
   font-family: var(--mono);
   font-size: clamp(19px, 1.7vw, 25px);
   font-weight: 600;
@@ -548,7 +517,7 @@
 }
 
 .perf-metrics dd small {
-  color: #6f89a2;
+  color: var(--perf-subtle);
   font-family: var(--mono);
   font-size: 10px;
   font-weight: 500;
@@ -558,9 +527,9 @@
 .perf-card {
   flex: none;
   padding: 14px 15px;
-  border: 1px solid rgba(148, 178, 210, 0.13);
+  border: 1px solid var(--perf-line);
   border-radius: 16px;
-  background: rgba(10, 21, 33, 0.62);
+  background: var(--perf-surface);
 }
 
 .perf-card > header {
@@ -573,14 +542,14 @@
 
 .perf-card h2 {
   margin: 0;
-  color: #d6e5f6;
+  color: var(--perf-heading);
   font-size: 12px;
   font-weight: 650;
   letter-spacing: 0.015em;
 }
 
 .perf-card > header > span {
-  color: #66819c;
+  color: var(--perf-subtle);
   font-family: var(--mono);
   font-size: 8.5px;
   font-weight: 600;
@@ -601,14 +570,14 @@
 }
 
 .perf-run dt {
-  color: #7089a4;
+  color: var(--perf-subtle);
   font-size: 10.5px;
   line-height: 1.35;
 }
 
 .perf-run dd {
   margin: 0;
-  color: #d9e9fa;
+  color: var(--perf-ink);
   font-family: var(--mono);
   font-size: 10.5px;
   line-height: 1.35;
@@ -616,7 +585,7 @@
 }
 
 .perf-run dl div:first-child dd {
-  color: #b6efff;
+  color: var(--perf-accent);
 }
 
 .perf-notes {
@@ -631,7 +600,7 @@
   gap: 7px;
   margin: 0;
   padding: 0;
-  color: #8098b2;
+  color: var(--perf-muted);
   font-size: 10.5px;
   line-height: 1.65;
   list-style: none;
@@ -649,12 +618,12 @@
   width: 3px;
   height: 3px;
   border-radius: 50%;
-  background: rgba(111, 197, 228, 0.6);
+  background: var(--perf-accent);
   content: '';
 }
 
 .perf-notes code {
-  color: #aedff4;
+  color: var(--perf-accent);
   font-family: var(--mono);
   font-size: 0.94em;
 }
@@ -746,21 +715,6 @@
 
   .perf-notes {
     flex: none;
-  }
-}
-
-@media (max-width: 700px) {
-  .perf-topbar {
-    flex-wrap: wrap;
-    height: auto;
-    min-height: 58px;
-    padding-block: 10px;
-  }
-
-  .perf-nav {
-    flex-wrap: wrap;
-    gap: 2px 7px;
-    margin-inline-start: 0;
   }
 }
 

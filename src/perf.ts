@@ -1,5 +1,6 @@
 import './perf-base.css'
 import './perf.css'
+import './site/header.css'
 import '@awesome.me/webawesome/dist/components/badge/badge.js'
 import '@awesome.me/webawesome/dist/components/button/button.js'
 import '@awesome.me/webawesome/dist/components/input/input.js'
@@ -10,12 +11,7 @@ import type {
   CadInteractionOptions,
   CadViewport,
 } from './cad/types'
-import {
-  demoLocaleStorageKey,
-  readDemoLocale,
-  saveDemoLocale,
-  type DemoLocale,
-} from './demo/localePreference'
+import { readDemoLocale, type DemoLocale } from './demo/localePreference'
 import {
   perfCopy,
   type PerfAction,
@@ -32,6 +28,8 @@ import {
   removeRandomPerfEntities,
 } from './perf-data'
 import { installCadWebAwesomeTheme } from './webAwesomeTheme'
+import { renderSiteHeader } from './site/header'
+import { bindSiteHeader } from './site/preferences'
 
 const PRESET_BATCH_COUNTS = [1_000, 5_000, 10_000, 25_000, 50_000] as const
 const INITIAL_VIEWPORT: CadViewport = {
@@ -77,10 +75,6 @@ const icons = {
     '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h14M9 7V4.5h6V7m-8 0 .8 12h8.4L17 7M10 10.5v5m4-5v5"/></svg>',
   target:
     '<svg viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="32" r="22"/><circle cx="32" cy="32" r="12"/><path d="M32 4v12m0 32v12M4 32h12m32 0h12"/><path d="m40 24 10-10M14 50l10-10"/></svg>',
-  brand:
-    '<svg viewBox="0 0 32 32" aria-hidden="true"><path d="M16 5.5v21M5.5 16h21" stroke="currentColor" stroke-width="1.1" opacity=".36"/><path d="m9.5 22 6.5-12 6.5 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><circle cx="16" cy="16" r="2.6" fill="currentColor"/></svg>',
-  arrow:
-    '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 11.5 11.5 4.5M6 4.5h5.5V10"/></svg>',
 } as const
 
 function getElement<K extends keyof HTMLElementTagNameMap>(
@@ -93,38 +87,12 @@ function getElement<K extends keyof HTMLElementTagNameMap>(
 }
 
 const root = getElement('perf-app', 'div')
-root.classList.add('wa-dark')
 installCadWebAwesomeTheme(root)
+let locale: DemoLocale = readDemoLocale()
 
 root.innerHTML = `
   <div class="app-shell perf-shell">
-    <header class="topbar perf-topbar">
-      <a class="brand" href="./index.html" data-copy-label="brandLabel">
-        <span class="brand-mark">${icons.brand}</span>
-        <span class="brand-name">Cad<span>Canvas</span></span>
-        <span class="brand-badge" data-copy="brandBadge"></span>
-      </a>
-      <nav class="topnav perf-nav" data-copy-label="navigation">
-        <a class="toplink" href="./index.html" data-copy="demoLink"></a>
-        <a class="toplink is-current" href="./perf.html" aria-current="page" data-copy="performanceLink"></a>
-        <a class="toplink" href="./wiki/" data-copy="wikiLink"></a>
-        <a
-          class="toplink perf-external"
-          href="https://www.leaferjs.com/"
-          target="_blank"
-          rel="noreferrer"
-        >
-          <span data-copy="leaferLink"></span> ${icons.arrow}
-        </a>
-      </nav>
-      <div class="perf-locale">
-        <label for="perf-locale" data-copy="language"></label>
-        <select id="perf-locale">
-          <option lang="en" value="en">English</option>
-          <option lang="zh-CN" value="zh-CN">简体中文</option>
-        </select>
-      </div>
-    </header>
+    ${renderSiteHeader('performance', './', locale)}
 
     <main class="perf-main">
       <section class="perf-hero" aria-labelledby="perf-title">
@@ -328,7 +296,6 @@ const deleteButton = getElement('delete-batch', 'wa-button')
 const clearButton = getElement('clear-scene', 'wa-button')
 const addActionLabel = getElement('add-action-label', 'strong')
 const removeActionLabel = getElement('remove-action-label', 'strong')
-const localeInput = getElement('perf-locale', 'select')
 const emptyState = getElement('empty-state', 'div')
 const emptyHint = getElement('empty-hint', 'p')
 const aggregateBatch = getElement('batch-count', 'strong')
@@ -388,7 +355,6 @@ let nextEntityIndex = 0
 let actionCount = 0
 let busy = false
 let hasFitted = false
-let locale: DemoLocale = readDemoLocale()
 let copy = perfCopy[locale]
 
 type PerfStatus =
@@ -452,7 +418,6 @@ function updateLocalizedCopy(): void {
   document
     .querySelector('meta[name="description"]')
     ?.setAttribute('content', copy.description)
-  localeInput.value = locale
 
   for (const element of root.querySelectorAll<HTMLElement>('[data-copy]')) {
     element.textContent = copy[element.dataset.copy as PerfCopyTextKey]
@@ -776,32 +741,17 @@ canvasHost.addEventListener(
   { passive: true },
 )
 
-localeInput.addEventListener('change', () => {
-  const selected = localeInput.value
-  if (selected !== 'en' && selected !== 'zh-CN') return
-  saveDemoLocale(selected)
-  updateLocale(selected)
-})
-
-function syncLocale(): void {
-  const preference = readDemoLocale()
-  if (preference !== locale) updateLocale(preference)
-}
-
-window.addEventListener('pageshow', syncLocale)
-window.addEventListener('languagechange', syncLocale)
-function syncStoredLocale(event: StorageEvent): void {
-  if (event.key === demoLocaleStorageKey || event.key === null) syncLocale()
-}
-window.addEventListener('storage', syncStoredLocale)
-
 updateLocale(locale)
+const header = root.querySelector<HTMLElement>('[data-site-header]')
+if (!header) throw new Error('Missing performance lab site header')
+const unbindHeader = bindSiteHeader(header, ({ locale: selected, scheme }) => {
+  root.classList.toggle('wa-dark', scheme === 'dark')
+  if (selected !== locale) updateLocale(selected)
+})
 
 if (import.meta.hot) {
   import.meta.hot.dispose(() => {
-    window.removeEventListener('pageshow', syncLocale)
-    window.removeEventListener('languagechange', syncLocale)
-    window.removeEventListener('storage', syncStoredLocale)
+    unbindHeader()
     canvas.destroy()
   })
 }

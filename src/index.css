@@ -20,7 +20,7 @@
 
 @layer base {
   html {
-    background-color: #070c12;
+    background-color: light-dark(#f5f8fc, #070c12);
     font-synthesis: none;
     text-rendering: optimizeLegibility;
     -webkit-font-smoothing: antialiased;
@@ -29,19 +29,7 @@
   body {
     min-height: 100vh;
     min-height: 100dvh;
-    background:
-      radial-gradient(
-        980px 640px at 86% -12%,
-        rgba(29, 126, 181, 0.24),
-        transparent 64%
-      ),
-      radial-gradient(
-        760px 580px at -8% 112%,
-        rgba(48, 190, 146, 0.09),
-        transparent 66%
-      ),
-      #070c12;
-    color: var(--color-ink);
+    color: light-dark(#172b41, #e7f0f9);
   }
 
   :where(button, a) {

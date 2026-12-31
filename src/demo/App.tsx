@@ -1,16 +1,18 @@
-import { useCallback, useEffect, useState, type CSSProperties } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+  type CSSProperties,
+} from 'react'
 import { useCadDemo } from './useCadDemo'
 import { TopBar } from './TopBar'
 import { Sidebar, type InspectorPanel } from './Sidebar'
 import { Stage } from './Stage'
 import { ContextMenu } from './ContextMenu'
 import { DemoLocaleContext, demoText } from './locale'
-import {
-  demoLocaleStorageKey,
-  readDemoLocale,
-  resetDemoLocale,
-  saveDemoLocale,
-} from './localePreference'
+import { readDemoLocale } from './localePreference'
+import { readSiteColorScheme, resetSitePreferences } from '../site/preferences'
 import {
   defaultWorkbenchModules,
   readWorkbenchModules,
@@ -20,7 +22,7 @@ import {
 import './workbench.css'
 import {
   defaultWorkbenchTheme,
-  readWorkbenchTheme,
+  readWorkbenchAccent,
   workbenchThemeStorageKey,
 } from './workbenchTheme'
 
@@ -28,7 +30,9 @@ export function App() {
   const [modules, setModules] = useState(readWorkbenchModules)
   const [panel, setPanel] = useState<InspectorPanel | null>(null)
   const [locale, setLocale] = useState(readDemoLocale)
-  const [theme, setTheme] = useState(readWorkbenchTheme)
+  const [colorScheme, setColorScheme] = useState(readSiteColorScheme)
+  const [accent, setAccent] = useState(readWorkbenchAccent)
+  const theme = useMemo(() => ({ colorScheme, accent }), [colorScheme, accent])
   const setModule = useCallback(
     (id: keyof WorkbenchModules, visible: boolean) => {
       setModules((current) =>
@@ -39,8 +43,8 @@ export function App() {
   )
   const resetDemoPreferences = useCallback(() => {
     setModules(defaultWorkbenchModules)
-    setLocale(resetDemoLocale())
-    setTheme(defaultWorkbenchTheme)
+    resetSitePreferences()
+    setAccent(defaultWorkbenchTheme.accent)
   }, [])
   const demo = useCadDemo(
     modules,
@@ -80,30 +84,15 @@ export function App() {
   }, [locale])
 
   useEffect(() => {
-    const refresh = () => setLocale(readDemoLocale())
-    const onStorage = (event: StorageEvent) => {
-      if (event.key === demoLocaleStorageKey || event.key === null) refresh()
-    }
-    window.addEventListener('pageshow', refresh)
-    window.addEventListener('languagechange', refresh)
-    window.addEventListener('storage', onStorage)
-    return () => {
-      window.removeEventListener('pageshow', refresh)
-      window.removeEventListener('languagechange', refresh)
-      window.removeEventListener('storage', onStorage)
-    }
-  }, [])
-
-  useEffect(() => {
     try {
       window.localStorage.setItem(
         workbenchThemeStorageKey,
-        JSON.stringify(theme),
+        JSON.stringify({ accent }),
       )
     } catch {
       // The theme remains usable when browser storage is blocked.
     }
-  }, [theme])
+  }, [accent])
 
   return (
     <DemoLocaleContext.Provider value={locale}>
@@ -117,13 +106,10 @@ export function App() {
       >
         <TopBar
           modules={modules}
-          locale={locale}
-          onSetLocale={(nextLocale) => {
-            saveDemoLocale(nextLocale)
-            setLocale(nextLocale)
-          }}
+          onSetLocale={setLocale}
+          onSetColorScheme={setColorScheme}
           theme={theme}
-          onSetTheme={setTheme}
+          onSetAccent={setAccent}
           onSetModule={setModule}
           onResetModules={() => {
             demo.resetInspectorLayout()

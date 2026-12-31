@@ -1,8 +1,7 @@
-/* Shared base for the static performance lab (perf.html): design tokens,
-   topbar, brand and stage chrome. The demo page uses React + Tailwind. */
+/* Performance lab base: page palette, layout primitives, and stage chrome. */
 :root {
-  color: #e7f0f9;
-  background: #070c12;
+  color: var(--perf-ink);
+  background: var(--perf-canvas);
   font-family:
     'Avenir Next', 'Segoe UI Variable Text', 'Segoe UI', 'Noto Sans SC',
     'Noto Sans CJK SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei',
@@ -10,11 +9,24 @@
   font-synthesis: none;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
-  --bg: #070c12;
+  --perf-canvas: light-dark(#f5f8fc, #070c12);
+  --perf-ink: light-dark(#172b41, #e7f0f9);
+  --perf-heading: light-dark(#10243a, #f2f7fc);
+  --perf-muted: light-dark(#435c73, #a1b3c8);
+  --perf-subtle: light-dark(#51697f, #91a7be);
+  --perf-accent: light-dark(#075d86, #8fe7ff);
+  --perf-accent-secondary: light-dark(#2855a3, #73b5ff);
+  --perf-accent-tertiary: light-dark(#6d3c9f, #d0a4ff);
+  --perf-focus: light-dark(#03638c, #60d9ff);
+  --perf-line: light-dark(#cbd9e7, rgb(148 178 210 / 17%));
+  --perf-surface: light-dark(#fff, rgb(10 21 33 / 65%));
+  --perf-scrollbar: light-dark(#6a829b, #5e7894);
+  --perf-glow-cool: light-dark(rgb(29 126 181 / 11%), rgb(29 126 181 / 24%));
+  --perf-glow-warm: light-dark(rgb(48 190 146 / 8%), rgb(48 190 146 / 9%));
+  --perf-page-grid: light-dark(rgb(57 96 135 / 7%), rgb(150 184 224 / 5%));
   --hairline: rgba(148, 178, 210, 0.13);
   --muted: #91a4ba;
   --faint: #5e7189;
-  --accent: #60d9ff;
   --mono:
     'JetBrains Mono', 'Cascadia Code', 'SFMono-Regular', 'DejaVu Sans Mono',
     Consolas, monospace;
@@ -24,10 +36,6 @@
   box-sizing: border-box;
 }
 
-html {
-  background: var(--bg);
-}
-
 body {
   margin: 0;
   min-height: 100vh;
@@ -35,15 +43,15 @@ body {
   background:
     radial-gradient(
       980px 640px at 86% -12%,
-      rgba(29, 126, 181, 0.24),
+      var(--perf-glow-cool),
       transparent 64%
     ),
     radial-gradient(
       760px 580px at -8% 112%,
-      rgba(48, 190, 146, 0.09),
+      var(--perf-glow-warm),
       transparent 66%
     ),
-    var(--bg);
+    var(--perf-canvas);
 }
 
 button,
@@ -57,7 +65,7 @@ button {
 }
 
 :where(button, a, select):focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--perf-focus);
   outline-offset: 2px;
 }
 
@@ -76,127 +84,12 @@ button {
   inset: 0;
   z-index: 0;
   background-image:
-    linear-gradient(rgba(150, 184, 224, 0.05) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(150, 184, 224, 0.05) 1px, transparent 1px);
+    linear-gradient(var(--perf-page-grid) 1px, transparent 1px),
+    linear-gradient(90deg, var(--perf-page-grid) 1px, transparent 1px);
   background-size: 46px 46px;
   content: '';
   mask-image: radial-gradient(ellipse at 60% 38%, #000 0%, transparent 76%);
   pointer-events: none;
-}
-
-.topbar {
-  position: relative;
-  z-index: 3;
-  display: flex;
-  flex: none;
-  align-items: center;
-  justify-content: space-between;
-  height: 64px;
-  padding: 0 28px;
-  border-bottom: 1px solid rgba(148, 178, 210, 0.09);
-  background: rgba(7, 12, 18, 0.52);
-  backdrop-filter: blur(14px);
-}
-
-.brand {
-  display: inline-flex;
-  align-items: center;
-  gap: 11px;
-  color: #f1f6fb;
-  text-decoration: none;
-}
-
-.brand-mark {
-  display: grid;
-  flex: none;
-  place-items: center;
-  width: 32px;
-  height: 32px;
-  border: 1px solid rgba(101, 214, 255, 0.3);
-  border-radius: 10px;
-  background: linear-gradient(145deg, #1d3f5a, #102231);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.09),
-    0 8px 20px rgba(0, 0, 0, 0.25);
-  color: #7fe3ff;
-}
-
-.brand-mark svg {
-  width: 22px;
-  height: 22px;
-}
-
-.brand-name {
-  font-size: 18px;
-  font-weight: 700;
-  letter-spacing: -0.025em;
-}
-
-.brand-name span {
-  color: #8fdcfa;
-}
-
-.brand-badge {
-  padding: 5px 8px;
-  border: 1px solid rgba(102, 196, 232, 0.2);
-  border-radius: 999px;
-  background: rgba(41, 99, 123, 0.16);
-  color: #8db6cb;
-  font-family: var(--mono);
-  font-size: 10px;
-  font-weight: 600;
-  line-height: 1;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-}
-
-.topnav {
-  display: flex;
-  align-items: center;
-  gap: 20px;
-  font-size: 12.5px;
-}
-
-.topnav-status {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  color: var(--faint);
-  font-family: var(--mono);
-  font-size: 11px;
-  letter-spacing: 0.02em;
-}
-
-.topnav-status i {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: #4ade80;
-  box-shadow: 0 0 0 4px rgba(74, 222, 128, 0.1);
-}
-
-.toplink {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 7px 4px;
-  color: #c4d3e3;
-  text-decoration: none;
-  transition: color 180ms ease;
-}
-
-.toplink:hover {
-  color: #7fe3ff;
-}
-
-.toplink svg {
-  width: 13px;
-  height: 13px;
-  fill: none;
-  stroke: currentColor;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-  stroke-width: 1.4;
 }
 
 .workspace {
@@ -226,7 +119,7 @@ button {
   align-items: center;
   gap: 9px;
   margin: 0 0 14px;
-  color: #70d5f8;
+  color: var(--perf-accent);
   font-family: var(--mono);
   font-size: 10.5px;
   font-weight: 600;
@@ -237,12 +130,12 @@ button {
 .eyebrow span {
   width: 20px;
   height: 1px;
-  background: linear-gradient(90deg, #4bdcff, transparent);
+  background: linear-gradient(90deg, var(--perf-accent), transparent);
 }
 
 h1 {
   margin: 0 0 12px;
-  color: #f2f7fc;
+  color: var(--perf-heading);
   font-size: clamp(34px, 2.9vw, 41px);
   font-weight: 750;
   line-height: 1.13;
@@ -250,11 +143,23 @@ h1 {
 }
 
 h1 em {
-  background: linear-gradient(95deg, #7fe4ff 5%, #75adff 55%, #c3a4ff 100%);
+  background: linear-gradient(
+    95deg,
+    var(--perf-accent) 5%,
+    var(--perf-accent-secondary) 50%,
+    var(--perf-accent-tertiary) 100%
+  );
   background-clip: text;
   color: transparent;
   font-style: normal;
   -webkit-background-clip: text;
+}
+
+@media (forced-colors: active) {
+  h1 em {
+    background: none;
+    color: CanvasText;
+  }
 }
 
 .lead {
@@ -1229,10 +1134,6 @@ kbd {
 }
 
 @media (max-width: 1160px) {
-  .topbar {
-    padding: 0 22px;
-  }
-
   .workspace {
     grid-template-columns: 326px minmax(0, 1fr);
     gap: 16px;
@@ -1309,32 +1210,6 @@ kbd {
 }
 
 @media (max-width: 560px) {
-  .topbar {
-    height: 58px;
-    padding: 0 16px;
-  }
-
-  .brand {
-    gap: 9px;
-  }
-
-  .brand-badge {
-    display: none;
-  }
-
-  .topnav-status {
-    display: none;
-  }
-
-  .topnav {
-    gap: 4px;
-    font-size: 12px;
-  }
-
-  .topnav .toplink {
-    white-space: nowrap;
-  }
-
   .workspace {
     gap: 16px;
     padding: 18px 14px 24px;
@@ -1393,22 +1268,6 @@ kbd {
 
   .view-hint {
     display: none;
-  }
-}
-
-@media (max-width: 360px) {
-  .topbar {
-    padding-inline: 12px;
-  }
-
-  .topnav {
-    gap: 2px;
-  }
-
-  .toplink {
-    padding-inline: 3px;
-    font-size: 11px;
-    white-space: nowrap;
   }
 }
 

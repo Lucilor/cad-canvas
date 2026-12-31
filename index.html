@@ -8,7 +8,14 @@
       name="description"
       content="A TypeScript CAD entity renderer built on Leafer UI."
     />
-    <meta name="theme-color" content="#0d1117" />
+    <meta name="color-scheme" content="light dark" />
+    <script>
+      try {
+        const scheme = localStorage.getItem('cadcanvas:site-theme:v1')
+        if (scheme === 'light' || scheme === 'dark')
+          document.querySelector('meta[name="color-scheme"]').content = scheme
+      } catch {}
+    </script>
     <title>CAD drafting workspace · CadCanvas</title>
   </head>
   <body>

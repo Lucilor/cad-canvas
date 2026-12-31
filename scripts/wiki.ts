@@ -1,6 +1,8 @@
 import { mkdir } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
 import type { DemoLocale } from '../src/demo/localePreference'
+import { renderSiteHeader } from '../src/site/header'
+import { siteThemeStorageKey } from '../src/site/theme'
 
 const root = join(import.meta.dir, '..')
 const source = join(root, 'src', 'wiki')
@@ -17,9 +19,6 @@ const copy = {
   en: {
     title: 'API Wiki',
     description: 'CadCanvas API reference and browser integration examples.',
-    demo: 'Demo',
-    perf: 'Performance',
-    navigation: 'Site',
     languages: 'Language',
     contents: 'On this page',
     skip: 'Skip to API reference',
@@ -28,9 +27,6 @@ const copy = {
   'zh-CN': {
     title: 'API 文档',
     description: 'CadCanvas API 参考与浏览器集成示例。',
-    demo: '演示页',
-    perf: '性能测试',
-    navigation: '站点',
     languages: '语言',
     contents: '本页目录',
     skip: '跳到 API 参考',
@@ -84,6 +80,13 @@ export async function renderWikiPage(
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
+  <script>
+    try {
+      const scheme = localStorage.getItem('${siteThemeStorageKey}')
+      if (scheme === 'light' || scheme === 'dark')
+        document.querySelector('meta[name="color-scheme"]').content = scheme
+    } catch {}
+  </script>
   <meta name="description" content="${text.description}">
   <title>${text.title} · CadCanvas</title>
   <link rel="icon" href="${wikiRoot}assets/favicon.svg" type="image/svg+xml">
@@ -92,20 +95,13 @@ export async function renderWikiPage(
 </head>
 <body>
   <a class="skip-link" href="#reference">${text.skip}</a>
-  <header class="site-header">
-    <div class="header-inner">
-      <a class="brand" href="${wikiRoot}../"><img src="${wikiRoot}assets/favicon.svg" width="28" height="28" alt=""> CadCanvas</a>
-      <nav class="site-nav" aria-label="${text.navigation}">
-        <a href="${wikiRoot}../">${text.demo}</a>
-        <a href="${wikiRoot}../perf.html">${text.perf}</a>
-        <a href="./" aria-current="page">${text.title}</a>
-      </nav>
-      <nav class="languages" aria-label="${text.languages}">
-        <a href="${wikiRoot}en/" lang="en" hreflang="en" data-locale="en"${locale === 'en' ? ' aria-current="page"' : ''}>English</a>
-        <a href="${wikiRoot}zh-CN/" lang="zh-CN" hreflang="zh-CN" data-locale="zh-CN"${locale === 'zh-CN' ? ' aria-current="page"' : ''}>简体中文</a>
-      </nav>
-    </div>
-  </header>
+  ${renderSiteHeader('wiki', `${wikiRoot}../`, locale)}
+  <noscript>
+    <nav class="wiki-languages" aria-label="${text.languages}">
+      <a href="${wikiRoot}en/" lang="en" hreflang="en"${locale === 'en' ? ' aria-current="page"' : ''}>English</a>
+      <a href="${wikiRoot}zh-CN/" lang="zh-CN" hreflang="zh-CN"${locale === 'zh-CN' ? ' aria-current="page"' : ''}>简体中文</a>
+    </nav>
+  </noscript>
   <div class="layout">
     <nav class="contents" aria-labelledby="contents-title">
       <p id="contents-title">${text.contents}</p>
