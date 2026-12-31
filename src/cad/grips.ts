@@ -488,6 +488,7 @@ export function applyEntityGeometry(
       mtext.width = data.width
       mtext.rotation = data.rotation ?? 0
       mtext.align = data.align ?? 'top-left'
+      mtext.anchor = data.anchor
       mtext.fontFamily = data.fontFamily
       mtext.lineHeight = data.lineHeight ?? 1.2
       return

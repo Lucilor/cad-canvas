@@ -265,6 +265,32 @@ export const cadWorkbenchStyles = `
 .cad-workbench-inspector fieldset { min-inline-size: 0; margin: 0 0 .65rem; border: 1px solid var(--cad-ui-line); border-radius: 5px; padding: 7px; }
 .cad-workbench-inspector legend, .cad-inspector-hint { color: var(--cad-ui-muted); }
 .cad-inspector-field { display: block; margin-block: 6px; }
+.cad-mtext-anchor .cad-inspector-hint { margin-block-start: .4rem; }
+.cad-mtext-anchor-preview {
+  display: block; inline-size: 100%; block-size: 6rem; padding: 12px;
+  border: 1px solid var(--cad-ui-line); border-radius: 4px;
+  background: var(--cad-workbench-input-background, var(--cad-ui-bg));
+  color: var(--cad-ui-muted); box-sizing: border-box;
+}
+.cad-mtext-anchor-preview:not(:disabled) { cursor: grab; touch-action: none; user-select: none; }
+.cad-mtext-anchor-preview[data-dragging] { cursor: grabbing; }
+.cad-mtext-anchor-preview:focus-visible { outline: 2px solid var(--cad-ui-accent); outline-offset: 2px; }
+.cad-mtext-anchor-track {
+  display: block; position: relative; inline-size: 100%; block-size: 100%;
+  outline: 1px solid var(--cad-ui-line); pointer-events: none;
+  background: linear-gradient(var(--cad-ui-line), var(--cad-ui-line)) center / 1px 100% no-repeat,
+    linear-gradient(var(--cad-ui-line), var(--cad-ui-line)) center / 100% 1px no-repeat;
+}
+.cad-mtext-anchor-dot, .cad-mtext-anchor-marker {
+  position: absolute; transform: translate(-50%, -50%); border-radius: 50%;
+}
+.cad-mtext-anchor-dot { inline-size: 5px; block-size: 5px; background: currentColor; }
+.cad-mtext-anchor-marker {
+  inline-size: 12px; block-size: 12px; background: var(--cad-ui-accent);
+  border: 2px solid var(--cad-workbench-input-background, var(--cad-ui-bg));
+}
+.cad-mtext-anchor-coordinates { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-block-start: .45rem; }
+.cad-mtext-anchor-coordinates input { display: block; inline-size: 100%; color: inherit; font: inherit; }
 .cad-inspector-dimension-style { display: flex; flex-wrap: wrap; align-items: end; column-gap: .5rem; }
 .cad-inspector-dimension-style > .cad-inspector-field { flex: 1 1 8rem; min-inline-size: 0; }
 .cad-inspector-dimension-style label { display: block; margin-block-end: .25rem; }

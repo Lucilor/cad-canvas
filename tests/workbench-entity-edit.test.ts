@@ -1,6 +1,10 @@
 import { expect, test } from 'bun:test'
 import type { CadCanvas } from '../src/cad/CadCanvas'
-import type { CadAlignedDimensionData, CadLineData } from '../src/cad/types'
+import type {
+  CadAlignedDimensionData,
+  CadLineData,
+  CadMTextData,
+} from '../src/cad/types'
 import { renderCadInspector } from '../src/cad/workbenchInspector'
 import { createCadInspectorSectionState } from '../src/cad/workbenchInspectorSection'
 import type { CadWorkbenchLocale } from '../src/cad/workbenchLocale'
@@ -14,6 +18,8 @@ class FakeElement {
   readonly listeners = new Map<string, (event: object) => void>()
   readonly validity = { valid: true, badInput: false }
   readonly classList = { add() {} }
+  readonly style = { left: '', top: '' }
+  private pointerId: number | undefined
   children: FakeElement[] = []
   parent: FakeElement | undefined
   className = ''
@@ -39,6 +45,20 @@ class FakeElement {
   }
   dispatch(type: string, event: object = {}) {
     this.listeners.get(type)?.(event)
+  }
+  focus() {}
+  reportValidity() {}
+  getBoundingClientRect() {
+    return { left: 10, top: 20, width: 200, height: 100 }
+  }
+  setPointerCapture(id: number) {
+    this.pointerId = id
+  }
+  hasPointerCapture(id: number) {
+    return this.pointerId === id
+  }
+  releasePointerCapture(id: number) {
+    if (this.hasPointerCapture(id)) this.pointerId = undefined
   }
   get childElementCount() {
     return this.children.length
@@ -370,6 +390,106 @@ test('entity line style fields accept supported values and restore inheritance',
   expect(weight.attrs.get('aria-invalid')).toBeUndefined()
   expect(model.lineWeight).toBeUndefined()
   expect(model.lineType).toBeUndefined()
+})
+
+test('MTEXT anchor editor previews, snaps, cancels, and accepts precise coordinates', () => {
+  const root = new FakeElement('DIV')
+  const initial: CadMTextData = {
+    id: 'note',
+    type: 'mtext',
+    layer: '0',
+    position: [15, 20],
+    text: 'First line\nSecond line',
+    height: 10,
+    width: 40,
+    rotation: 30,
+  }
+  let model = initial
+  const layer = { name: '0', locked: false }
+  const canvas = {
+    getSelectedIds: () => [model.id],
+    getEntity: () => ({ ...model, toObject: () => structuredClone(model) }),
+    getLayers: () => [layer],
+    getLayer: () => layer,
+    updateEntity(_id: string, next: CadMTextData) {
+      model = next
+    },
+  } as unknown as CadCanvas
+  const refresh = () =>
+    renderCadInspector(
+      root as unknown as HTMLElement,
+      canvas,
+      [],
+      (error) => {
+        throw error
+      },
+      false,
+      'zh-CN',
+    )
+  refresh()
+  const preview = root.field('anchor-preview')!
+  const x = root.field('anchor-x')!
+  const y = root.field('anchor-y')!
+  const marker = preview.children[0].children[9]
+  const pointer = (type: string, clientX: number, clientY: number) =>
+    preview.dispatch(type, { pointerId: 1, button: 0, clientX, clientY })
+  expect(preview.parent!.children[0].textContent).toBe('文字锚点')
+  expect([x.value, y.value]).toEqual(['0', '0'])
+  for (const input of [x, y]) {
+    expect(input).toHaveProperty('min', '0')
+    expect(input).toHaveProperty('max', '1')
+  }
+  expect(preview.children[0].children).toHaveLength(10)
+  pointer('pointerdown', 10, 20)
+  pointer('pointermove', 107, 73)
+  expect(preview.hasPointerCapture(1)).toBe(true)
+  expect(marker.style).toEqual({ left: '50%', top: '50%' })
+  expect([x.value, y.value]).toEqual(['0.5', '0.5'])
+  expect(model).toBe(initial)
+  pointer('pointermove', 68, 91)
+  expect(marker.style).toEqual({ left: '29%', top: '71%' })
+  pointer('pointerup', 68, 91)
+  expect(preview.hasPointerCapture(1)).toBe(false)
+  expect(model).toEqual({ ...initial, anchor: [0.29, 0.71] })
+
+  pointer('pointerdown', 68, 91)
+  pointer('pointermove', 205, 116)
+  expect([x.value, y.value]).toEqual(['1', '1'])
+  pointer('pointercancel', 205, 116)
+  expect([x.value, y.value]).toEqual(['0.29', '0.71'])
+  expect(model.anchor).toEqual([0.29, 0.71])
+  pointer('pointerdown', 205, 116)
+  pointer('pointerup', 205, 116)
+  expect(model.anchor).toEqual([1, 1])
+
+  x.value = '0.4925'
+  x.dispatch('change')
+  y.value = '0.25'
+  y.dispatch('keydown', { key: 'Enter', preventDefault() {} })
+  expect(model).toEqual({ ...initial, anchor: [0.4925, 0.25] })
+  expect(marker.style).toEqual({ left: '49.25%', top: '25%' })
+  x.value = '1.01'
+  x.dispatch('change')
+  expect(x.attrs.get('aria-invalid')).toBe('true')
+  expect(model.anchor).toEqual([0.4925, 0.25])
+
+  model = { ...initial, align: 'middle-center' }
+  refresh()
+  expect(root.field('anchor-preview')).toBe(preview)
+  expect([x.value, y.value]).toEqual(['0.5', '0.5'])
+  expect(x.attrs.has('aria-invalid')).toBe(false)
+
+  layer.locked = true
+  refresh()
+  const locked = root.field('anchor-preview')!
+  const lockedX = root.field('anchor-x')!
+  expect(lockedX.value).toBe('0.5')
+  expect(locked.disabled).toBe(true)
+  expect(lockedX).toHaveProperty('readOnly', true)
+  lockedX.value = '0'
+  lockedX.dispatch('change')
+  expect(model.align).toBe('middle-center')
+  expect(model.anchor).toBeUndefined()
 })
 
 test('dimension properties switch named styles and open the editor for the entity, even without a named style', () => {

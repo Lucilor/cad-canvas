@@ -118,6 +118,7 @@ const ENTITY_GEOMETRY_FIELDS: Record<
     'width',
     'rotation',
     'align',
+    'anchor',
     'fontFamily',
     'lineHeight',
   ],
@@ -786,6 +787,12 @@ export function validateEntity(
         }
         align = input.align as CadMTextAlign
       }
+      const anchor =
+        input.anchor === undefined
+          ? undefined
+          : readPoint(input.anchor, fail, 'anchor')
+      if (anchor?.some((value) => value < 0 || value > 1))
+        return fail('anchor coordinates must be between 0 and 1')
       let fontFamily: string | undefined
       if (input.fontFamily !== undefined) {
         if (
@@ -811,6 +818,7 @@ export function validateEntity(
               rotation: readFiniteNumber(input.rotation, fail, 'rotation'),
             }),
         ...(align === undefined ? {} : { align }),
+        ...(anchor === undefined ? {} : { anchor }),
         ...(fontFamily === undefined ? {} : { fontFamily }),
         ...(input.lineHeight === undefined
           ? {}
@@ -929,6 +937,7 @@ export function cloneCadEntity(entity: CadEntityData): CadEntityData {
         ...(entity.width === undefined ? {} : { width: entity.width }),
         ...(entity.rotation === undefined ? {} : { rotation: entity.rotation }),
         ...(entity.align === undefined ? {} : { align: entity.align }),
+        ...(entity.anchor === undefined ? {} : { anchor: [...entity.anchor] }),
         ...(entity.fontFamily === undefined
           ? {}
           : { fontFamily: entity.fontFamily }),

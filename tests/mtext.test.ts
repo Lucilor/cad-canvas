@@ -10,7 +10,7 @@ import {
 import { hitTestEntity } from '../src/cad/hit-test'
 import { matchEntitiesInBox } from '../src/cad/selection'
 import { normalizeCadDocument, serializeCadDocument } from '../src/cad/document'
-import { validateEntity } from '../src/cad/validators'
+import { cloneCadEntity, validateEntity } from '../src/cad/validators'
 import { CadEntityError } from '../src/cad/errors'
 import type { CadMTextData, CadPoint } from '../src/cad/types'
 
@@ -188,6 +188,11 @@ describe('MTEXT validation and geometry', () => {
       [{ ...valid, width: -1 }, 'width must be greater than 0'],
       [{ ...valid, lineHeight: 0 }, 'lineHeight must be greater than 0'],
       [{ ...valid, align: 'center' }, 'align must be one of'],
+      [
+        { ...valid, anchor: [0, 1.01] },
+        'anchor coordinates must be between 0 and 1',
+      ],
+      [{ ...valid, anchor: [NaN, 0] }, 'anchor[0] must be a finite number'],
       [{ ...valid, fontFamily: '' }, 'fontFamily must be a non-empty string'],
     ]
     for (const [input, message] of invalid) {
@@ -264,6 +269,35 @@ describe('MTEXT validation and geometry', () => {
 })
 
 describe('MTEXT documents', () => {
+  it('preserves a custom attachment through layout, cloning, and document serialization', () => {
+    const text = makeMText()
+    text.anchor = [0.25, 0.75]
+    text.rotation = 90
+    const data = text.toObject()
+    const layout = getMTextLayout(data)
+    expect(layout.unrotatedMinX).toBe(5.5)
+    expect(layout.unrotatedMaxY).toBe(29)
+    expectPoint(layout.corners[3], [1, 15.5])
+    expectPoint(text.position, [10, 20])
+    expect(text.element.textAlign).toBe('center')
+    expect(text.element.verticalAlign).toBe('middle')
+    expect(text.clone().anchor).toEqual([0.25, 0.75])
+    const cloned = cloneCadEntity(data) as CadMTextData
+    expect(cloned.anchor).toEqual(data.anchor)
+    expect(cloned.anchor).not.toBe(data.anchor)
+    const document = normalizeCadDocument({
+      format: 'cad-canvas',
+      version: 1,
+      entities: [data],
+    })
+    const restored = normalizeCadDocument(
+      JSON.parse(serializeCadDocument(document)),
+    )
+    expect(restored.entities[0]).toMatchObject({ anchor: [0.25, 0.75] })
+    text.anchor = undefined
+    expect(getMTextLayout(text.toObject()).unrotatedMinX).toBe(1)
+  })
+
   it('round-trips MTEXT in a strict document', () => {
     const document = normalizeCadDocument({
       format: 'cad-canvas',

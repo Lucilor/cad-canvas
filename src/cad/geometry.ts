@@ -1050,6 +1050,18 @@ export interface CadMTextLayout {
   corners: CadPoint[]
 }
 
+/** Returns normalized attachment coordinates, with Y increasing down the box. */
+export function getMTextAnchor(
+  entity: Pick<CadMTextData, 'anchor' | 'align'>,
+): CadPoint {
+  if (entity.anchor !== undefined) return [...entity.anchor]
+  const [vertical, horizontal] = (entity.align ?? 'top-left').split('-')
+  return [
+    horizontal === 'center' ? 0.5 : horizontal === 'right' ? 1 : 0,
+    vertical === 'middle' ? 0.5 : vertical === 'bottom' ? 1 : 0,
+  ]
+}
+
 /** Computes deterministic MTEXT layout geometry without depending on font loading. */
 export function getMTextLayout(entity: CadMTextData): CadMTextLayout {
   const lineHeight =
@@ -1062,15 +1074,10 @@ export function getMTextLayout(entity: CadMTextData): CadMTextLayout {
   )
   const width = entity.width ?? naturalWidth
   const height = Math.max(1, lines.length) * lineHeight
-  const horizontal = (entity.align ?? 'top-left').split('-')[1]
-  const vertical = (entity.align ?? 'top-left').split('-')[0]
-  const minX =
-    entity.position[0] -
-    (horizontal === 'center' ? width / 2 : horizontal === 'right' ? width : 0)
+  const [anchorX, anchorY] = getMTextAnchor(entity)
+  const minX = entity.position[0] - anchorX * width
   const maxX = minX + width
-  const maxY =
-    entity.position[1] +
-    (vertical === 'middle' ? height / 2 : vertical === 'bottom' ? height : 0)
+  const maxY = entity.position[1] + anchorY * height
   const minY = maxY - height
   const baseCorners: CadPoint[] = [
     [minX, minY],

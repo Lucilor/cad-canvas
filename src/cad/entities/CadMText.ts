@@ -35,6 +35,7 @@ export class CadMText extends CadEntity {
   private _width: number | undefined
   private _rotation: number
   private _align: CadMTextAlign
+  private _anchor: CadPoint | undefined
   private _fontFamily: string | undefined
   private _lineHeight: number
 
@@ -48,6 +49,7 @@ export class CadMText extends CadEntity {
     this._width = data.width
     this._rotation = normalizeDegrees(data.rotation ?? 0)
     this._align = data.align ?? 'top-left'
+    this._anchor = data.anchor
     this._fontFamily = data.fontFamily
     this._lineHeight = data.lineHeight ?? 1.2
     this.element = new Text()
@@ -114,6 +116,16 @@ export class CadMText extends CadEntity {
     this.syncElement()
   }
 
+  get anchor(): CadPoint | undefined {
+    return this._anchor && [...this._anchor]
+  }
+
+  set anchor(value: CadPoint | undefined) {
+    const data = this.validateUpdate({ anchor: value })
+    this._anchor = data.anchor
+    this.syncElement()
+  }
+
   get fontFamily(): string | undefined {
     return this._fontFamily
   }
@@ -151,6 +163,7 @@ export class CadMText extends CadEntity {
       ...(this._width === undefined ? {} : { width: this._width }),
       rotation: this._rotation,
       align: this._align,
+      ...(this._anchor === undefined ? {} : { anchor: this.anchor }),
       ...(this._fontFamily === undefined
         ? {}
         : { fontFamily: this._fontFamily }),

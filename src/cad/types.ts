@@ -194,6 +194,8 @@ export interface CadMTextData extends CadEntityDataBase {
   rotation?: number
   /** Alignment of the text box around `position`. Defaults to `top-left`. */
   align?: CadMTextAlign
+  /** Optional [x, y] attachment within the box, from top-left [0, 0] to bottom-right [1, 1]. Overrides the attachment from `align`, not text justification. */
+  anchor?: CadPoint
   fontFamily?: string
   /** Line-height multiplier. Defaults to `1.2`. */
   lineHeight?: number
@@ -332,6 +334,8 @@ export interface CadMTextInputData extends CadEntityInputDataBase {
   width?: number
   rotation?: number
   align?: CadMTextAlign
+  /** Optional normalized attachment coordinates; see `CadMTextData.anchor`. */
+  anchor?: CadPoint
   fontFamily?: string
   lineHeight?: number
 }

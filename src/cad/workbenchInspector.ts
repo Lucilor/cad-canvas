@@ -6,6 +6,7 @@ import {
   type CadInspectorSectionState,
 } from './workbenchInspectorSection'
 import type { CadEntity } from './entities/CadEntity'
+import { getMTextAnchor } from './geometry'
 import {
   CAD_LINE_TYPES,
   parseCadLineType,
@@ -17,6 +18,7 @@ import type {
   CadLineType,
   CadPoint,
 } from './types'
+import { createMTextAnchorEditor } from './workbenchMTextAnchor'
 import type { CadWorkbenchLocale } from './workbenchLocale'
 import { canAssignDimensionStyle } from './workbenchDimensionStyles'
 import {
@@ -155,6 +157,12 @@ const inspectorText = {
     radiusY: 'Y radius',
     rotation: 'Rotation (°)',
     position: 'Position',
+    mtextAnchor: {
+      title: 'Text anchor',
+      hint: 'Drag or click the preview to snap near any of the nine points. For an exact position, enter X and Y from 0 to 1: (0, 0) is the top left.',
+      handle:
+        'Text anchor preview. Use arrow keys to move; hold Shift for larger steps.',
+    },
     text: 'Text',
     height: 'Height',
     wrapWidth: 'Wrap width',
@@ -214,6 +222,11 @@ const inspectorText = {
     radiusY: 'Y 向半径',
     rotation: '旋转角（°）',
     position: '位置',
+    mtextAnchor: {
+      title: '文字锚点',
+      hint: '拖动或点击预览，靠近九个标准点时会吸附。也可输入 0 到 1 的 X、Y 坐标，左上角为 (0, 0)。',
+      handle: '文字锚点预览。用方向键微调，按住 Shift 可加大步长。',
+    },
     text: '文字',
     height: '高度',
     wrapWidth: '换行宽度',
@@ -243,6 +256,7 @@ const inspectorText = {
       Extract<CadEntityData, { type: 'dimension' }>['dimensionType'],
       string
     >
+    mtextAnchor: { title: string; hint: string; handle: string }
   } & Record<string, unknown>
 >
 
@@ -259,6 +273,7 @@ interface InspectorForm {
     { initial: ControlValue; sync(value: ControlValue): void }
   >
   syncDimensionStyles?: (styles: readonly DimensionStyleOption[]) => void
+  syncMTextAnchor?: (point: CadPoint) => void
 }
 const views = new WeakMap<
   HTMLElement,
@@ -480,6 +495,7 @@ function renderEntityDetails(
   form.autocomplete = 'off'
   const bindings: InspectorForm['bindings'] = new Map()
   let syncDimensionStyles: InspectorForm['syncDimensionStyles']
+  let syncMTextAnchor: InspectorForm['syncMTextAnchor']
 
   const previousSections =
     previous?.canvas === canvas && previous.id === entity.id
@@ -900,8 +916,22 @@ function renderEntityDetails(
       numeric('radiusY', text.radiusY, data.radiusY)
       numeric('rotation', text.rotation, data.rotation, true)
       break
-    case 'mtext':
+    case 'mtext': {
       point('position', text.position, data.position)
+      const anchor = createMTextAnchorEditor(
+        doc,
+        `${prefix}-mtext-anchor`,
+        getMTextAnchor(data),
+        editable,
+        text.mtextAnchor,
+        (value) =>
+          context.update((next) => {
+            if (next.type !== 'mtext') throw new Error(text.entityTypeChanged)
+            return { ...next, anchor: value }
+          }),
+      )
+      geometry.append(anchor.node)
+      syncMTextAnchor = anchor.sync
       textarea('text', text.text, data.text, (next, value) => {
         if (next.type === 'mtext') next.text = value
       })
@@ -909,6 +939,7 @@ function renderEntityDetails(
       numeric('width', text.wrapWidth, data.width, true)
       numeric('rotation', text.rotation, data.rotation, true)
       break
+    }
     case 'polyline':
     case 'spline':
       textarea(
@@ -984,6 +1015,8 @@ function renderEntityDetails(
     previousForm?.schema === schema && root.contains(previousForm.node)
   if (reuseForm) {
     previousForm.syncDimensionStyles?.(dimensionStyleOptions)
+    if (data.type === 'mtext')
+      previousForm.syncMTextAnchor?.(getMTextAnchor(data))
     for (const [key, binding] of bindings)
       previousForm.bindings.get(key)?.sync(binding.initial)
     form = previousForm.node
@@ -993,7 +1026,14 @@ function renderEntityDetails(
       if (view.sections.has(key)) view.sections.set(key, section)
     }
   } else
-    view.form = { schema, node: form, notice, bindings, syncDimensionStyles }
+    view.form = {
+      schema,
+      node: form,
+      notice,
+      bindings,
+      syncDimensionStyles,
+      syncMTextAnchor,
+    }
 
   const context: CadInspectorContext = {
     canvas,
