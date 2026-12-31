@@ -896,7 +896,14 @@ export class CadCanvas {
   private readonly workbenchMount?: ReturnType<typeof mountCadWorkbench>
   private readonly persistence: ReturnType<typeof createCadSettingsPersistence>
   private readonly settingsDefaults: Required<
-    Omit<CadCanvasSettings, 'version' | 'inspectorLayout' | 'moduleVisibility'>
+    Omit<
+      CadCanvasSettings,
+      | 'version'
+      | 'inspectorLayout'
+      | 'inspectorTab'
+      | 'inspectorSectionStates'
+      | 'moduleVisibility'
+    >
   > & { moduleVisibility: Record<CadWorkbenchModule, boolean> }
   private readonly leafer: Leafer
   private readonly viewportLayer: Group
@@ -1285,6 +1292,16 @@ export class CadCanvas {
               initial: saved?.inspectorLayout,
               onChange: (inspectorLayout) =>
                 this.persistence?.update({ inspectorLayout }),
+            },
+            inspectorTab: {
+              initial: saved?.inspectorTab,
+              onChange: (inspectorTab) =>
+                this.persistence?.update({ inspectorTab }),
+              sections: {
+                initial: saved?.inspectorSectionStates,
+                onChange: (inspectorSectionStates) =>
+                  this.persistence?.update({ inspectorSectionStates }),
+              },
             },
             onLocaleChange: (locale) => this.persistence?.update({ locale }),
             onThemeChange: (theme) => this.persistence?.update({ theme }),
@@ -2610,6 +2627,7 @@ export class CadCanvas {
         workbench.setModuleVisible(module, defaults.moduleVisibility[module])
       }
       workbench.resetInspectorLayout()
+      this.workbenchMount?.resetInspectorPreferences()
     }
     this.persistence?.reset()
   }

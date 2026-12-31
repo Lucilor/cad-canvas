@@ -11,6 +11,13 @@ import {
   readInspectorLineWeight,
 } from './workbenchInspector'
 import type { CadWorkbenchLocale } from './workbenchLocale'
+import { createCadMenuIcon } from './workbenchMenuIcons'
+import {
+  createCadInspectorSection,
+  createCadInspectorSectionState,
+  type CadInspectorSectionOptions,
+  type CadInspectorSectionState,
+} from './workbenchInspectorSection'
 import {
   workbenchInput,
   workbenchOption,
@@ -19,9 +26,23 @@ import {
 
 const tabs = ['document', 'entity', 'layer'] as const
 export type CadInspectorTab = (typeof tabs)[number]
+const defaultTab: CadInspectorTab = 'document'
+
+export function normalizeCadInspectorTab(value: unknown) {
+  return tabs.find((tab) => tab === value)
+}
+
+export interface CadInspectorTabOptions {
+  initial?: CadInspectorTab
+  onChange?: (tab: CadInspectorTab) => void
+  sections?: CadInspectorSectionOptions
+}
+
 export interface CadInspectorFormOptions {
-  /** A non-blank title wraps the form in a fieldset with a legend. */
+  /** A non-blank title wraps the form in a collapsible section. */
   title?: string
+  /** A stable key, unique within the tab, to retain state when the title changes. */
+  sectionId?: string
 }
 const labels = {
   en: {
@@ -29,6 +50,8 @@ const labels = {
     document: 'Drawing properties',
     entity: 'Entity properties',
     layer: 'Layer properties',
+    expandAll: 'Expand all',
+    collapseAll: 'Collapse all',
     drawingId: 'Drawing ID',
     name: 'Name',
     size: 'Drawing size',
@@ -45,6 +68,8 @@ const labels = {
     document: '图纸属性',
     entity: '实体属性',
     layer: '图层属性',
+    expandAll: '全部展开',
+    collapseAll: '全部折叠',
     drawingId: '图纸 ID',
     name: '名字',
     size: '图纸大小',
@@ -64,11 +89,13 @@ export function mountCadInspectorTabs(
   getBounds: () => CadBounds | null,
   report: (error: unknown) => void,
   commonColors?: readonly CadColorInput[],
+  options?: CadInspectorTabOptions,
 ) {
   const doc = root.ownerDocument
+  const sections = createCadInspectorSectionState(root, options?.sections)
   const list = doc.createElement('wa-tab-group')
   list.className = 'cad-inspector-tabs'
-  let active: CadInspectorTab = 'entity'
+  let active = normalizeCadInspectorTab(options?.initial) ?? defaultTab
   list.active = active
   list.withoutScrollControls = true
   let text: (typeof labels)[CadWorkbenchLocale] = labels.en
@@ -85,8 +112,23 @@ export function mountCadInspectorTabs(
     const builtIn = doc.createElement('div')
     const custom = doc.createElement('div')
     custom.className = 'cad-inspector-custom-forms'
-    panel.append(builtIn, custom)
-    return { key, button, panel, builtIn, custom }
+    const actions = doc.createElement('div')
+    actions.className = 'cad-inspector-section-actions'
+    function action(label: 'expandAll' | 'collapseAll', open: boolean) {
+      const control = doc.createElement('button')
+      control.type = 'button'
+      const icon = createCadMenuIcon(doc, open ? 'expand-all' : 'collapse-all')
+      if (icon) control.append(icon)
+      control.addEventListener('click', () => sections.setAll(panel, open))
+      actions.append(control)
+      return { control, label }
+    }
+    const sectionActions = [
+      action('expandAll', true),
+      action('collapseAll', false),
+    ]
+    panel.append(actions, builtIn, custom)
+    return { key, button, panel, builtIn, custom, sectionActions }
   })
   list.append(...items.map(({ panel }) => panel))
   root.append(list)
@@ -95,19 +137,32 @@ export function mountCadInspectorTabs(
     const selected = items.find(
       ({ key }) => key === (event as WaTabShowEvent).detail.name,
     )
-    if (!selected || selected.key === active) return
-    active = selected.key
-    // Keep the beginning of each panel reachable, including read-only details.
-    for (const { key, panel } of items) panel.tabIndex = key === active ? 0 : -1
+    if (!selected || !setActive(selected.key)) return
+    options?.onChange?.(active)
     onTabChange()
   })
 
+  function setActive(next: CadInspectorTab) {
+    if (next === active) return false
+    active = next
+    // Keep the beginning of each panel reachable, including read-only details.
+    for (const { key, panel } of items) panel.tabIndex = key === active ? 0 : -1
+    return true
+  }
+
   const [drawing, entity, layer] = items.map(({ builtIn }) => builtIn)
   const forms = new WeakMap<HTMLElement, () => void>()
+  const formKeys = new Set<string>()
   const picker = workbenchSelect(doc)
   picker.className = 'cad-inspector-field'
+  const drawingGeneral = createCadInspectorSection(doc, text.general)
+  const layerGeneral = createCadInspectorSection(doc, text.general)
+  sections.bind(drawingGeneral.node, 'document:general')
+  sections.bind(layerGeneral.node, 'layer:general')
   const layerDetails = doc.createElement('div')
-  layer.append(picker, layerDetails)
+  drawing.append(drawingGeneral.node)
+  layerGeneral.body.append(picker, layerDetails)
+  layer.append(layerGeneral.node)
 
   let lastSelection: string | undefined
   let layerId = ''
@@ -124,13 +179,6 @@ export function mountCadInspectorTabs(
     paragraph.className = 'cad-inspector-hint'
     paragraph.textContent = message
     return paragraph
-  }
-  function section(title: string) {
-    const group = doc.createElement('fieldset')
-    const legend = doc.createElement('legend')
-    legend.textContent = title
-    group.append(legend)
-    return group
   }
   function binding(
     label: string,
@@ -207,9 +255,7 @@ export function mountCadInspectorTabs(
       return `${format.format(bounds.maxX - bounds.minX)} × ${format.format(bounds.maxY - bounds.minY)}`
     })
     const fields = [id, name, size]
-    const general = section(text.general)
-    general.append(...fields.map(({ wrapper }) => wrapper))
-    drawing.replaceChildren(general)
+    drawingGeneral.body.replaceChildren(...fields.map(({ wrapper }) => wrapper))
     return fields
   }
   let locale: CadWorkbenchLocale = 'en'
@@ -357,14 +403,24 @@ export function mountCadInspectorTabs(
       const target = items.find(({ key }) => key === tab)?.custom
       if (!target) return undefined
       const title = options?.title?.trim()
-      const group = title ? section(title) : undefined
       forms.get(form)?.()
-      group?.append(form)
-      const node = group ?? form
+      const group = title ? createCadInspectorSection(doc, title) : undefined
+      let formKey: string | undefined
+      if (group) {
+        const id = options?.sectionId?.trim()
+        const prefix = `${tab}:form:${JSON.stringify(id ? ['id', id] : ['title', title])}`
+        formKey = prefix
+        for (let i = 2; formKeys.has(formKey); i++) formKey = `${prefix}:${i}`
+        formKeys.add(formKey)
+        sections.bind(group.node, formKey)
+      }
+      group?.body.append(form)
+      const node = group?.node ?? form
       target.append(node)
       const remove = () => {
         if (forms.get(form) !== remove) return
         forms.delete(form)
+        if (formKey !== undefined) formKeys.delete(formKey)
         if (node.parentNode === target) node.remove()
       }
       forms.set(form, remove)
@@ -381,13 +437,32 @@ export function mountCadInspectorTabs(
           ?.querySelector('[role="tablist"]')
           ?.setAttribute('aria-label', text.inspector)
       })
-      for (const { key, button } of items) button.textContent = text[key]
+      for (const { key, button, sectionActions } of items) {
+        button.textContent = text[key]
+        for (const { control, label } of sectionActions) {
+          control.setAttribute('aria-label', text[label])
+          control.title = text[label]
+        }
+      }
+      drawingGeneral.setTitle(text.general)
+      layerGeneral.setTitle(text.general)
       picker.label = text.chooseLayer
     },
-    refresh(renderEntity: (root: HTMLElement) => void) {
+    reset() {
+      sections.reset()
+      if (!setActive(defaultTab)) return
+      list.active = defaultTab
+      onTabChange()
+    },
+    refresh(
+      renderEntity: (
+        root: HTMLElement,
+        sections: CadInspectorSectionState,
+      ) => void,
+    ) {
       if (active === 'document') refreshDrawing()
       else if (active === 'layer') refreshLayer()
-      else renderEntity(entity)
+      else renderEntity(entity, sections)
     },
   }
 }

@@ -246,13 +246,22 @@ export const cadWorkbenchStyles = `
   display: none;
 }
 .cad-inspector-tab-panel:focus-visible { outline: 2px solid var(--cad-ui-accent); }
+.cad-inspector-section-actions { display: flex; justify-content: end; gap: 4px; margin-block-end: 8px; }
+.cad-inspector-section-actions button { display: grid; place-items: center; padding: 0; min-inline-size: 28px; min-block-size: 28px; }
+.cad-inspector-section-actions svg { inline-size: 16px; block-size: 16px; }
+@media (pointer: coarse) {
+  .cad-inspector-section-actions button { min-inline-size: 40px; min-block-size: 40px; }
+}
 .cad-inspector-selection-count { margin: 0 0 .65rem; font-weight: 600; }
 .cad-inspector-entity-list { display: grid; gap: .45rem; }
-.cad-inspector-entity { min-inline-size: 0; border: 1px solid var(--cad-ui-line); border-radius: 5px; }
-.cad-inspector-entity > summary { cursor: pointer; padding: .45rem .55rem; border-radius: 4px; }
-.cad-inspector-entity > summary:hover { background: var(--cad-module-highlight); }
-.cad-inspector-entity > summary:focus-visible { outline: 2px solid var(--cad-ui-accent); outline-offset: -2px; }
+.cad-inspector-entity, .cad-inspector-section { min-inline-size: 0; border: 1px solid var(--cad-ui-line); border-radius: 5px; }
+:is(.cad-inspector-entity, .cad-inspector-section) > summary { cursor: pointer; padding: .45rem .55rem; border-radius: 4px; }
+:is(.cad-inspector-entity, .cad-inspector-section) > summary:hover { background: var(--cad-module-highlight); }
+:is(.cad-inspector-entity, .cad-inspector-section) > summary:focus-visible { outline: 2px solid var(--cad-ui-accent); outline-offset: -2px; }
 .cad-inspector-entity-body { padding: .4rem .55rem 0; }
+.cad-inspector-section { margin-block-end: .65rem; }
+.cad-inspector-section[open] > summary { border-block-end: 1px solid var(--cad-ui-line); }
+.cad-inspector-section-body { padding: 0 7px; display: flow-root; }
 .cad-workbench-inspector fieldset { min-inline-size: 0; margin: 0 0 .65rem; border: 1px solid var(--cad-ui-line); border-radius: 5px; padding: 7px; }
 .cad-workbench-inspector legend, .cad-inspector-hint { color: var(--cad-ui-muted); }
 .cad-inspector-field { display: block; margin-block: 6px; }

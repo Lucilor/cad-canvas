@@ -1,6 +1,10 @@
 import type { CadCanvas } from './CadCanvas'
 import { serializeCadColor, type CadColorInput } from './color'
 import { createCadColorField } from './workbenchColorPicker'
+import {
+  createCadInspectorSection,
+  type CadInspectorSectionState,
+} from './workbenchInspectorSection'
 import type { CadEntity } from './entities/CadEntity'
 import {
   CAD_LINE_TYPES,
@@ -264,6 +268,7 @@ const views = new WeakMap<
     signature: string
     id: string | undefined
     fields: readonly CadInspectorField[]
+    sections: Map<string, HTMLDetailsElement>
     form?: InspectorForm
   }
 >()
@@ -306,6 +311,7 @@ export function renderCadInspector(
   locale: CadWorkbenchLocale = 'en',
   commonColors?: readonly CadColorInput[],
   openDimensionStyles?: (entityId: string) => void,
+  sections?: CadInspectorSectionState,
 ): void {
   const ids = canvas.getSelectedIds()
   if (ids.length <= 1) {
@@ -320,6 +326,7 @@ export function renderCadInspector(
       commonColors,
       ids[0],
       openDimensionStyles,
+      sections,
     )
     return
   }
@@ -353,6 +360,7 @@ export function renderCadInspector(
       commonColors,
       id,
       openDimensionStyles,
+      sections,
       () => root.contains(row.body) && row.node.open,
     )
   }
@@ -378,10 +386,18 @@ export function renderCadInspector(
       body.className = 'cad-inspector-entity-body'
       node.append(summary, body)
       const disclosure = { node, summary, body }
-      node.addEventListener('toggle', () => {
+      function renderRow() {
         const current = selectionViews.get(root)
         if (current?.rows.get(id) === disclosure) current.render(disclosure, id)
-      })
+      }
+      if (sections)
+        sections.bind(
+          node,
+          `entity:row:${JSON.stringify(id)}`,
+          false,
+          renderRow,
+        )
+      else node.addEventListener('toggle', renderRow)
       rows.set(id, disclosure)
       row = disclosure
     }
@@ -403,7 +419,8 @@ function renderEntityDetails(
   commonColors: readonly CadColorInput[] | undefined,
   id: string | undefined,
   openDimensionStyles: ((entityId: string) => void) | undefined,
-  canEdit = () => true,
+  sections: CadInspectorSectionState | undefined,
+  canEdit?: () => boolean,
 ): void {
   const doc = root.ownerDocument
   const text = inspectorText[locale]
@@ -445,6 +462,7 @@ function renderEntityDetails(
     signature,
     id: entity?.id,
     fields: [...fields],
+    sections: new Map(),
   } as NonNullable<ReturnType<typeof views.get>>
   views.set(root, view)
   root.lang = locale
@@ -463,13 +481,22 @@ function renderEntityDetails(
   const bindings: InspectorForm['bindings'] = new Map()
   let syncDimensionStyles: InspectorForm['syncDimensionStyles']
 
-  function group(label: string, parent: HTMLElement | DocumentFragment) {
-    const fieldset = doc.createElement('fieldset')
-    const legend = doc.createElement('legend')
-    legend.textContent = label
-    fieldset.append(legend)
-    parent.append(fieldset)
-    return fieldset
+  const previousSections =
+    previous?.canvas === canvas && previous.id === entity.id
+      ? previous.sections
+      : undefined
+  const sectionPrefix = canEdit
+    ? `entity:selection:${JSON.stringify(entity.id)}:`
+    : 'entity:'
+  function group(key: string, label: string) {
+    const section = createCadInspectorSection(
+      doc,
+      label,
+      previousSections?.get(key)?.open,
+    )
+    sections?.bind(section.node, `${sectionPrefix}${key}`)
+    view.sections.set(key, section.node)
+    return section
   }
 
   function bind(
@@ -630,7 +657,9 @@ function renderEntityDetails(
     track(control, () => control.checked, apply)
   }
 
-  const general = group(text.general, form)
+  const generalSection = group('general', text.general)
+  form.append(generalSection.node)
+  const general = generalSection.body
   const typeName = inspectorTypeName(data, locale)
   input(general, 'type', text.type, typeName, true)
   input(general, 'id', text.id, entity.id, true)
@@ -697,7 +726,7 @@ function renderEntityDetails(
       edit.addEventListener('click', () => {
         if (
           !root.contains(form) ||
-          !canEdit() ||
+          canEdit?.() === false ||
           !canvas.getSelectedIds().includes(entity.id)
         )
           return
@@ -794,7 +823,9 @@ function renderEntityDetails(
     next.visible = value
   })
 
-  const geometry = group(text.geometry, form)
+  const geometrySection = group('geometry', text.geometry)
+  form.append(geometrySection.node)
+  const geometry = geometrySection.body
   function numeric(
     key: string,
     title: string,
@@ -958,6 +989,9 @@ function renderEntityDetails(
     form = previousForm.node
     notice = previousForm.notice
     view.form = previousForm
+    for (const [key, section] of previousSections ?? []) {
+      if (view.sections.has(key)) view.sections.set(key, section)
+    }
   } else
     view.form = { schema, node: form, notice, bindings, syncDimensionStyles }
 
@@ -968,7 +1002,8 @@ function renderEntityDetails(
     locale,
     update(transform) {
       try {
-        if (!root.contains(form) || !editable || !canEdit()) return false
+        if (!root.contains(form) || !editable || canEdit?.() === false)
+          return false
         if (!canvas.getSelectedIds().includes(entity.id)) return false
         const current = canvas.getEntity(entity.id)
         if (!current || canvas.getLayer(current.layer)?.locked) return false
@@ -991,7 +1026,7 @@ function renderEntityDetails(
   }
   const content = doc.createDocumentFragment()
   if (fields.length > 0) {
-    const extensions = group(text.custom, content)
+    const extensions = group('custom', text.custom)
     for (const field of fields) {
       try {
         const node = field.render(context)
@@ -999,12 +1034,12 @@ function renderEntityDetails(
         const row = doc.createElement('div')
         row.dataset.inspectorField = field.id
         row.append(node)
-        extensions.append(row)
+        extensions.body.append(row)
       } catch (error) {
         report(error)
       }
     }
-    if (extensions.children.length === 1) extensions.remove()
+    if (extensions.body.childElementCount > 0) content.append(extensions.node)
   }
 
   if (reuseForm) {

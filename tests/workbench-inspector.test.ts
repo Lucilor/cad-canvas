@@ -1,5 +1,9 @@
 import { describe, expect, test } from 'bun:test'
 import type { CadCanvas } from '../src/cad/CadCanvas'
+import {
+  createCadSettingsPersistence,
+  type CadCanvasSettings,
+} from '../src/cad/canvasSettings'
 import { renderCadInspector } from '../src/cad/workbenchInspector'
 import { CadLayer } from '../src/cad/CadLayer'
 import { mountCadInspectorTabs } from '../src/cad/workbenchInspectorTabs'
@@ -64,7 +68,10 @@ describe('workbench inspector locale', () => {
 
 test('property tabs show localized live drawing and layer details', () => {
   class Node {
-    ownerDocument = { createElement: (tag: string) => new Node(tag) }
+    ownerDocument = {
+      createElement: (tag: string) => new Node(tag),
+      createElementNS: (_namespace: string, tag: string) => new Node(tag),
+    }
     readonly classList = { add() {} }
     readonly updateComplete = Promise.resolve(true)
     readonly tag: string
@@ -80,6 +87,8 @@ test('property tabs show localized live drawing and layer details', () => {
     attrs = new Map<string, string>()
     listeners = new Map<string, (event?: unknown) => void>()
     hidden = false
+    open = false
+    className = ''
     checked = false
     declare readonly: boolean
     label = ''
@@ -115,6 +124,11 @@ test('property tabs show localized live drawing and layer details', () => {
       )
       this.parentNode = null
     }
+    contains(node: Node): boolean {
+      return (
+        this === node || this.children.some((child) => child.contains(node))
+      )
+    }
     setAttribute(name: string, value: string) {
       this.attrs.set(name, value)
     }
@@ -123,6 +137,15 @@ test('property tabs show localized live drawing and layer details', () => {
     }
     addEventListener(name: string, fn: (event?: unknown) => void) {
       this.listeners.set(name, fn)
+    }
+    querySelectorAll(selector: string): Node[] {
+      const visit = (node: Node): Node[] => [
+        ...(node.tag === 'details' && selector.includes(`.${node.className}`)
+          ? [node]
+          : []),
+        ...node.children.flatMap(visit),
+      ]
+      return this.children.flatMap(visit)
     }
     scrollIntoView() {}
     get text(): string {
@@ -169,6 +192,33 @@ test('property tabs show localized live drawing and layer details', () => {
   } as unknown as CadCanvas
   const root = new Node()
   const errors: unknown[] = []
+  let saved: unknown = {
+    version: 1,
+    inspectorTab: 'invalid',
+    inspectorSectionStates: { 'document:general': 'invalid', '': false },
+    locale: 'zh-CN',
+  }
+  const snapshots: CadCanvasSettings[] = []
+  const persistence = () =>
+    createCadSettingsPersistence(root as unknown as HTMLElement, 'inspector', {
+      storage: {
+        load: () => saved,
+        save: (_: string, settings: CadCanvasSettings) => {
+          saved = settings
+          snapshots.push(settings)
+        },
+      },
+    })!
+  const preferences = persistence()
+  expect(preferences.initial.inspectorSectionStates).toBeUndefined()
+  const sectionOptions = (
+    preferences: NonNullable<ReturnType<typeof persistence>>,
+  ) => ({
+    initial: preferences.initial.inspectorSectionStates,
+    onChange: (
+      inspectorSectionStates: CadCanvasSettings['inspectorSectionStates'],
+    ) => preferences.update({ inspectorSectionStates }),
+  })
   const enter = { key: 'Enter', preventDefault() {}, stopPropagation() {} }
   const renderEntity = (panel: HTMLElement) => {
     panel.textContent = 'entity renderer'
@@ -179,6 +229,12 @@ test('property tabs show localized live drawing and layer details', () => {
     () => controller.refresh(renderEntity),
     () => ({ minX: 2, minY: 1, maxX: 24, maxY: 8 }),
     (error) => errors.push(error),
+    undefined,
+    {
+      initial: preferences.initial.inspectorTab,
+      onChange: (inspectorTab) => preferences.update({ inspectorTab }),
+      sections: sectionOptions(preferences),
+    },
   )
   controller.setLocale('zh-CN')
   controller.refresh(renderEntity)
@@ -192,17 +248,30 @@ test('property tabs show localized live drawing and layer details', () => {
   ).toEqual(['图纸属性', '实体属性', '图层属性'])
   expect(drawingTab.tag).toBe('wa-tab')
   expect(layerTab.tag).toBe('wa-tab')
-  expect(entity.active).toBe(true)
-  expect(entity.children[0].textContent).toBe('entity renderer')
+  expect(drawingTab.active).toBe(true)
+  expect(document.active).toBe(true)
+  expect(snapshots).toHaveLength(0)
+  selectTab('entity')
+  expect(entity.children[1].textContent).toBe('entity renderer')
+  expect(entity.tabIndex).toBe(0)
+  expect(snapshots.at(-1)).toEqual({
+    version: 1,
+    inspectorTab: 'entity',
+    locale: 'zh-CN',
+  })
   selectTab('document')
   expect(entity.tabIndex).toBe(-1)
   expect(document.tabIndex).toBe(0)
-  const [builtInDrawing, extensions] = document.children
+  const [actions, builtInDrawing, extensions] = document.children
+  const [expand, collapse] = actions.children
   const [general] = builtInDrawing.children
-  const [, id, name, size] = general.children
+  const [, body] = general.children
+  const [id, name, size] = body.children
   expect(general.text).toContain('常规')
-  expect(builtInDrawing.children).toEqual([general])
-  expect(general.children).toHaveLength(4)
+  expect(general.open).toBe(true)
+  expect(general.children[0].tag).toBe('summary')
+  expect(expand.attrs.get('aria-label')).toBe('全部展开')
+  expect(collapse.attrs.get('aria-label')).toBe('全部折叠')
   expect(extensions.children).toHaveLength(0)
   const form = new Node()
   form.textContent = '自定义审批表单'
@@ -212,6 +281,35 @@ test('property tabs show localized live drawing and layer details', () => {
     form as unknown as HTMLElement,
   )
   expect(extensions.children[0]).toBe(form)
+  const titled = new Node('form')
+  const removeTitled = controller.addForm(
+    'document',
+    titled as unknown as HTMLElement,
+    { title: ' 审批 ', sectionId: 'approval' },
+  )
+  const [, titledSection] = extensions.children
+  expect(titledSection.open).toBe(true)
+  general.open = false
+  general.listeners.get('toggle')?.()
+  expect(titledSection.open).toBe(true)
+  expect(snapshots.at(-1)?.inspectorSectionStates).toEqual({
+    'document:general': false,
+  })
+  expand.listeners.get('click')?.()
+  expect(general.open).toBe(true)
+  expect(snapshots.at(-1)?.inspectorSectionStates).toBeUndefined()
+  const beforeCollapse = snapshots.length
+  collapse.listeners.get('click')?.()
+  expect(general.open).toBe(false)
+  expect(titledSection.open).toBe(false)
+  expect(snapshots).toHaveLength(beforeCollapse + 1)
+  expect(snapshots.at(-1)?.inspectorSectionStates).toEqual({
+    'document:general': false,
+    'document:form:["id","approval"]': false,
+  })
+  expect(form.parentNode).toBe(extensions)
+  expect(layer.children[1].children[0].open).toBe(true)
+  removeTitled?.()
   expect(id.value).toBe('cad-id')
   expect(id.readonly).toBe(true)
   expect(size.value).toBe('22 × 7')
@@ -225,14 +323,18 @@ test('property tabs show localized live drawing and layer details', () => {
     sheet: { scale: 1, printable: true, tags: ['A3'] },
   })
   controller.refresh(renderEntity)
-  expect(general.children[2]).toBe(name)
+  expect(body.children[1]).toBe(name)
   selectTab('layer')
-  const [builtInLayer, layerForms] = layer.children
-  const picker = builtInLayer.children[0]
+  const beforeReselect = snapshots.length
+  selectTab('layer')
+  expect(snapshots).toHaveLength(beforeReselect)
+  const [, builtInLayer, layerForms] = layer.children
+  const [layerGroup] = builtInLayer.children
+  const [, layerBody] = layerGroup.children
+  const [picker, details] = layerBody.children
   expect(picker.value).toBe('walls')
   layers = [layers[0], layers[1].clone({ locked: true })]
   controller.refresh(renderEntity)
-  const details = builtInLayer.children[1]
   expect(details.children).toHaveLength(7)
   const [, layerName, layerColor, lineType, lineWeight, , locked] =
     details.children
@@ -273,6 +375,7 @@ test('property tabs show localized live drawing and layer details', () => {
   expect(details.children[0].value).toBe('default')
   expect(details.children[1].readonly).toBe(true)
   selectTab('document')
+  expect(general.open).toBe(false)
   expect(extensions.children[0]).toBe(form)
   expect(form.value).toBe('draft')
   const removeMoved = controller.addForm(
@@ -282,11 +385,11 @@ test('property tabs show localized live drawing and layer details', () => {
   )
   removeForm?.()
   expect(extensions.children).toHaveLength(0)
-  const [fieldset] = layerForms.children
-  expect(fieldset.tag).toBe('fieldset')
-  expect(fieldset.children[0].tag).toBe('legend')
-  expect(fieldset.children[0].textContent).toBe('审批')
-  expect(fieldset.children[1]).toBe(form)
+  const [section] = layerForms.children
+  expect(section.tag).toBe('details')
+  expect(section.children[0].tag).toBe('summary')
+  expect(section.children[0].textContent).toBe('审批')
+  expect(section.children[1].children[0]).toBe(form)
   const removeUntitled = controller.addForm(
     'document',
     form as unknown as HTMLElement,
@@ -299,4 +402,52 @@ test('property tabs show localized live drawing and layer details', () => {
   removeUntitled?.()
   expect(extensions.children).toHaveLength(0)
   expect(errors).toHaveLength(0)
+
+  selectTab('layer')
+  layerGroup.open = false
+  layerGroup.listeners.get('toggle')?.()
+  const restoredPreferences = persistence()
+  const restoredRoot = new Node()
+  const restored = mountCadInspectorTabs(
+    restoredRoot as unknown as HTMLElement,
+    canvas,
+    () => {},
+    () => null,
+    (error) => {
+      throw error
+    },
+    undefined,
+    {
+      initial: restoredPreferences.initial.inspectorTab,
+      sections: sectionOptions(restoredPreferences),
+    },
+  )
+  const [restoredList] = restoredRoot.children
+  expect(restoredList.children[2].active).toBe(true)
+  expect(restoredList.children[5].tabIndex).toBe(0)
+  restored.refresh(renderEntity)
+  expect(restoredList.children[5].text).toContain('Layer ID')
+  const [, restoredDrawing, restoredExtensions] =
+    restoredList.children[3].children
+  const restoredLayer = restoredList.children[5].children[1].children[0]
+  expect(restoredDrawing.children[0].open).toBe(false)
+  expect(restoredLayer.open).toBe(false)
+  restored.addForm('document', new Node('form') as unknown as HTMLElement, {
+    title: 'Approval',
+    sectionId: 'approval',
+  })
+  const [restoredForm] = restoredExtensions.children
+  expect(restoredForm.open).toBe(false)
+  restored.reset()
+  const beforeReset = snapshots.length
+  expect(restoredDrawing.children[0].open).toBe(true)
+  expect(restoredLayer.open).toBe(true)
+  expect(restoredForm.open).toBe(true)
+  expect(restoredList.children[3].tabIndex).toBe(0)
+  expect(restoredList.children[5].tabIndex).toBe(-1)
+  restoredForm.listeners.get('toggle')?.()
+  expect(snapshots).toHaveLength(beforeReset)
+  restoredPreferences.reset()
+  expect(persistence().initial.inspectorTab).toBeUndefined()
+  expect(persistence().initial.inspectorSectionStates).toBeUndefined()
 })

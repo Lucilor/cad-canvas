@@ -2,6 +2,8 @@ import { expect, test } from 'bun:test'
 import type { CadCanvas } from '../src/cad/CadCanvas'
 import type { CadAlignedDimensionData, CadLineData } from '../src/cad/types'
 import { renderCadInspector } from '../src/cad/workbenchInspector'
+import { createCadInspectorSectionState } from '../src/cad/workbenchInspectorSection'
+import type { CadWorkbenchLocale } from '../src/cad/workbenchLocale'
 
 class FakeElement {
   readonly ownerDocument = {
@@ -14,6 +16,7 @@ class FakeElement {
   readonly classList = { add() {} }
   children: FakeElement[] = []
   parent: FakeElement | undefined
+  className = ''
   open = false
   disabled = false
   textContent = ''
@@ -96,6 +99,15 @@ class FakeElement {
       if (match) return match
     }
   }
+  querySelectorAll(selector: string): FakeElement[] {
+    return this.children.flatMap((node) => [
+      ...(node.localName === 'details' &&
+      selector.includes(`.${node.className}`)
+        ? [node]
+        : []),
+      ...node.querySelectorAll(selector),
+    ])
+  }
 }
 
 test('multi-selection shows ordered collapsed details and edits only the expanded entity', () => {
@@ -125,10 +137,24 @@ test('multi-selection shows ordered collapsed details and edits only the expande
       models.set(id, data)
     },
   } as unknown as CadCanvas
-  const refresh = () =>
-    renderCadInspector(root as unknown as HTMLElement, canvas, [], (error) => {
-      throw error
-    })
+  function refresh(
+    target = root,
+    sections?: ReturnType<typeof createCadInspectorSectionState>,
+  ) {
+    renderCadInspector(
+      target as unknown as HTMLElement,
+      canvas,
+      [],
+      (error) => {
+        throw error
+      },
+      false,
+      'en',
+      undefined,
+      undefined,
+      sections,
+    )
+  }
   refresh()
   const [count, list] = root.children
   const [second, first] = list.children
@@ -165,6 +191,68 @@ test('multi-selection shows ordered collapsed details and edits only the expande
   selected = ['one']
   refresh()
   expect(root.field('start-x')?.value).toBe('1')
+
+  const original = new FakeElement('DIV')
+  const originalPanel = original as unknown as HTMLElement
+  let saved: Record<string, boolean> | undefined
+  const state = createCadInspectorSectionState(originalPanel, {
+    onChange: (next) => {
+      saved = next
+    },
+  })
+  selected = ['two', 'one']
+  refresh(original, state)
+  const [, originalList] = original.children
+  const [originalRow] = originalList.children
+  originalRow.open = true
+  originalRow.dispatch('toggle')
+  const [originalGeneral] = originalRow.children[1].children[0].children
+  originalGeneral.open = false
+  originalGeneral.dispatch('toggle')
+  expect(Object.values(saved ?? {})).toEqual([true, false])
+
+  const restored = new FakeElement('DIV')
+  const restoredPanel = restored as unknown as HTMLElement
+  const writes: (typeof saved)[] = []
+  const restoredState = createCadInspectorSectionState(restoredPanel, {
+    initial: saved,
+    onChange: (next) => writes.push(next),
+  })
+  refresh(restored, restoredState)
+  const [, restoredList] = restored.children
+  const [restoredRow, closedRow] = restoredList.children
+  const [restoredGeneral] = restoredRow.children[1].children[0].children
+  expect([restoredRow.open, restoredGeneral.open, closedRow.open]).toEqual([
+    true,
+    false,
+    false,
+  ])
+  expect(closedRow.children[1].children).toHaveLength(0)
+  expect(writes).toHaveLength(0)
+  restoredState.setAll(restoredPanel, false)
+  expect([restoredRow.open, restoredGeneral.open, closedRow.open]).toEqual([
+    false,
+    false,
+    false,
+  ])
+  expect(writes).toHaveLength(1)
+  restoredState.setAll(restoredPanel, true)
+  expect([restoredRow.open, restoredGeneral.open, closedRow.open]).toEqual([
+    true,
+    true,
+    true,
+  ])
+  expect(closedRow.field('start-x')?.value).toBe('1')
+  expect(writes).toHaveLength(2)
+  restoredState.reset()
+  expect([restoredRow.open, restoredGeneral.open, closedRow.open]).toEqual([
+    false,
+    true,
+    false,
+  ])
+  restoredRow.dispatch('toggle')
+  restoredGeneral.dispatch('toggle')
+  expect(writes).toHaveLength(2)
 })
 
 test('entity changes commit independently on Enter and blur without replacing the form', () => {
@@ -188,11 +276,21 @@ test('entity changes commit independently on Enter and blur without replacing th
       updates.push(next)
     },
   } as unknown as CadCanvas
-  const refresh = () =>
-    renderCadInspector(root as unknown as HTMLElement, canvas, [], (error) => {
-      throw error
-    })
+  const refresh = (locale?: CadWorkbenchLocale) =>
+    renderCadInspector(
+      root as unknown as HTMLElement,
+      canvas,
+      [],
+      (error) => {
+        throw error
+      },
+      false,
+      locale,
+    )
   refresh()
+  const [general, geometry] = root.children[0].children
+  expect([general.open, geometry.open]).toEqual([true, true])
+  general.open = false
   const x = root.field('start-x')!
   const y = root.field('end-y')!
   expect(x.localName).toBe('wa-input')
@@ -203,6 +301,8 @@ test('entity changes commit independently on Enter and blur without replacing th
   expect(model.start).toEqual([5, 0])
   expect(model.end).toEqual([10, 20])
   refresh()
+  expect(root.children[0].children[0]).toBe(general)
+  expect(general.open).toBe(false)
   expect(root.field('end-y')).toBe(y)
   expect(y.value).toBe('30')
   x.dispatch('blur')
@@ -215,6 +315,10 @@ test('entity changes commit independently on Enter and blur without replacing th
   visible.dispatch('change')
   expect(updates).toHaveLength(3)
   expect(model.visible).toBe(false)
+  refresh('zh-CN')
+  const [localizedGeneral, localizedGeometry] = root.children[0].children
+  expect(localizedGeneral.children[0].textContent).toBe('常规')
+  expect([localizedGeneral.open, localizedGeometry.open]).toEqual([false, true])
 })
 
 test('entity line style fields accept supported values and restore inheritance', () => {

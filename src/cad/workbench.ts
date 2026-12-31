@@ -21,6 +21,7 @@ import {
   mountCadInspectorTabs,
   type CadInspectorFormOptions,
   type CadInspectorTab,
+  type CadInspectorTabOptions,
 } from './workbenchInspectorTabs'
 import {
   renderCadWorkbenchMenu,
@@ -119,10 +120,11 @@ export function mountCadWorkbench(
   drafting: import('./workbenchCreate').CadCreateDrafting,
   settings?: {
     inspectorLayout?: CadInspectorLayoutOptions
+    inspectorTab?: CadInspectorTabOptions
     onLocaleChange?: (locale: CadWorkbenchLocale) => void
     onThemeChange?: (theme: CadWorkbenchTheme) => void
   },
-): CadWorkbench & { destroy(): void } {
+): CadWorkbench & { resetInspectorPreferences(): void; destroy(): void } {
   let locale = resolveCadWorkbenchLocale(options.locale)
   const commonColors = normalizeCommonColors(options.commonColors)
   const modules = new Map(
@@ -261,7 +263,7 @@ export function mountCadWorkbench(
       pending = false
       if (destroyed || inspector.hidden) return
       try {
-        inspectorTabs?.refresh((fields) => {
+        inspectorTabs?.refresh((fields, sections) => {
           const force = forceInspector
           forceInspector = false
           try {
@@ -274,6 +276,7 @@ export function mountCadWorkbench(
               locale,
               commonColors,
               openEntityDimensionStyles,
+              sections,
             )
           } catch (error) {
             fields.replaceChildren()
@@ -367,6 +370,7 @@ export function mountCadWorkbench(
         getBounds,
         report,
         commonColors,
+        settings?.inspectorTab,
       )
     }
     setTheme(options.theme)
@@ -446,6 +450,9 @@ export function mountCadWorkbench(
     },
     resetInspectorLayout() {
       if (!destroyed) inspectorLayout?.reset()
+    },
+    resetInspectorPreferences() {
+      if (!destroyed) inspectorTabs?.reset()
     },
     destroy,
   }

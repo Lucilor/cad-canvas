@@ -13,6 +13,8 @@ const outlineIcons: Readonly<Record<string, string>> = {
   'select-all': 'M6 2H2v4 M12 2h4v4 M16 12v4h-4 M6 16H2v-4 M6 6h6v6H6z',
   'clear-selection':
     'M6 2H2v4 M12 2h4v4 M16 12v4h-4 M6 16H2v-4 M7 7l4 4 M11 7l-4 4',
+  'expand-all': 'M3 8h12 M6 5l3-3 3 3 M3 10h12 M6 13l3 3 3-3',
+  'collapse-all': 'M3 8h12 M6 2l3 3 3-3 M3 10h12 M6 16l3-3 3 3',
   zoom: 'M12 12l4 4 M13 8a5 5 0 1 1-10 0a5 5 0 1 1 10 0',
   fit: 'M7 3H3v4 M11 3h4v4 M15 11v4h-4 M7 15H3v-4 M6 6h6v6H6z',
   'zoom-in': 'M12 12l4 4 M13 8a5 5 0 1 1-10 0a5 5 0 1 1 10 0 M6 8h4 M8 6v4',

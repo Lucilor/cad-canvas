@@ -13,6 +13,11 @@ import {
   normalizeCadInspectorLayout,
   type CadInspectorLayout,
 } from './workbenchInspectorLayout'
+import {
+  normalizeCadInspectorTab,
+  type CadInspectorTab,
+} from './workbenchInspectorTabs'
+import { normalizeCadInspectorSectionStates } from './workbenchInspectorSection'
 import type { CadWorkbenchLocale } from './workbenchLocale'
 import {
   createCadWorkbenchTheme,
@@ -41,6 +46,9 @@ export interface CadCanvasSettings {
   locale?: CadWorkbenchLocale
   theme?: CadWorkbenchTheme
   inspectorLayout?: CadInspectorLayout
+  inspectorTab?: CadInspectorTab
+  /** Inspector disclosure states that differ from their defaults, by section key. */
+  inspectorSectionStates?: Record<string, boolean>
 }
 
 export interface CadCanvasSettingsStorage {
@@ -167,6 +175,8 @@ function normalizeSettings(value: unknown): CadCanvasSettings {
     return theme.getTheme()
   })
   read('inspectorLayout', normalizeCadInspectorLayout)
+  read('inspectorTab', normalizeCadInspectorTab)
+  read('inspectorSectionStates', normalizeCadInspectorSectionStates)
   return settings
 }
 
