@@ -7,7 +7,7 @@ CadCanvas 是一个基于 [Leafer UI](https://www.leaferjs.com/) 的 TypeScript 
 [在线演示](https://lucilor.github.io/cad-canvas/) · [API 文档](https://lucilor.github.io/cad-canvas/wiki/zh-CN/) · [性能演示](https://lucilor.github.io/cad-canvas/perf.html)
 
 ```sh
-npm install @lucilor/cad-canvas@beta
+npm install @lucilor/cad-canvas
 ```
 
 本地运行演示需要 Bun 1.5 或更新版本：先执行 `bun install`，再执行 `bun run dev`。
